@@ -305,6 +305,7 @@ static void cdc_task(void) {}
 /* --------------------------------------------------------- the device --- */
 void web_boot(void);
 int web_boot_anim(void);
+void web_render(uint32_t n);       /* (below) advances the device clock via web_ms */
 static uint32_t web_booted, web_boot_ms, web_boot_t0, web_last_frame, web_anim;
 static int web_anim_played;                   /* P6f: once per power-on, not once per editor */
 static uint32_t web_boot_at;                   /* the device clock at this power-on (web_power_on) */
@@ -340,15 +341,16 @@ int web_boot_anim(void)
     web_anim_played = 1;
     web_boot_req = 1;
     web_boot_seen = 0;
-    /* Arm the splash on the audio thread. In the plugin the audio callback is already advancing the
-     * clock and services the request concurrently; here (and in the headless tests) nothing else
-     * advances it, so drive a render block at a time. Either way web_ms arms it under sk_audio_mtx,
-     * not on the UI thread — that is the M4 data race, gone. */
+    /* web_ms owns the splash state and the screen/pad drawing, so it must be the one to arm the
+     * splash. In the plugin the audio callback already drives web_ms and services the request on
+     * its own; here (and in the headless tests) nothing else advances the clock, so pump the ring.
+     * web_render only *feeds* web_ms (it never touches the splash state directly), so this is the
+     * same thread-safe handoff either way — and it is defined in this file, so native_check.c
+     * (which includes only this TU) links. */
     {
-        float dl[128], dr[128];
-        int i;
+        uint32_t i;
         for (i = 0; i < 400 && !web_boot_seen; i++)   /* ~1 s of device time, 128 frames at a time */
-            sk_host_render_f32(dl, dr, 128);
+            web_render(128);
     }
     web_boot_req = 0;
     return web_boot_seen ? 1 : 0;
