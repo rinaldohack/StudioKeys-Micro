@@ -1802,7 +1802,11 @@ timeout:
 static uint32_t wcal_req;
 static void wheel_cal_pitch(void) { wcal_req = 1u; }
 static void wheel_cal_mod(void) { wcal_req = 2u; }
-int sk_host_wheel_cal_take(void) { int v = (int)wcal_req; wcal_req = 0u; return v; }
+/* M5: same cross-thread drain as sk_test_take (menu_items.c) — atomic exchange, not load-then-store. */
+int sk_host_wheel_cal_take(void)
+{
+    return (int)__atomic_exchange_n(&wcal_req, 0u, __ATOMIC_ACQ_REL);
+}
 #else
 /* this unit's wheel counts (0..1023). On the keyboard the 10 kHz scan (hal/fm1_input.h smk_wheel) keeps
  * them live while the wizard blocks; a build with no panel to measure scripts them (the UI tests) */

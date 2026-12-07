@@ -517,7 +517,14 @@ static void sk_test_start(void)
     sk_test_req = 1;                                    /* (the companion's roast; unreachable on a device) */
 #endif
 }
-static int sk_test_take(void) { int v = (int)sk_test_req; sk_test_req = 0u; return v; }
+/* M5: the firmware menu handler (audio thread) writes sk_test_req and the companion UI thread drains
+ * it through here. A plain load-then-store can lose a second request raised between the two, and it is
+ * a C data race; one atomic exchange is both. The writers keep storing a plain 1 (a single aligned
+ * 32-bit store); the drain side is the one that must not tear. */
+static int sk_test_take(void)
+{
+    return (int)__atomic_exchange_n(&sk_test_req, 0u, __ATOMIC_ACQ_REL) != 0;
+}
 
 #if defined(SKM_SMK_PANEL)
 int sk_host_test_take(void) { return sk_test_take(); }
