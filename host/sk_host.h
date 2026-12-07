@@ -49,6 +49,16 @@ void sk_host_nor_erase(void);
 uint32_t sk_host_flash_writes(void);
 /* Mirror the NOR image to a user-data file so settings survive a process exit. */
 void sk_host_state_save(void);
+/* H3: put a 1 MiB NOR image (a project / preset chunk the DAW hands back) into the device and
+ * make the running firmware adopt it. 0 = applied now (the parsed settings / presets / project
+ * already reflect `src`), 1 = deferred (the device has not booted yet; it is applied by the next
+ * sk_host_init, ahead of the disk image), 2 = bad args. Message-thread safe: it takes the audio
+ * lock around the copy and the reboot, so it never runs alongside sk_host_render_f32. */
+int sk_host_restore(const uint8_t *src, uint32_t n);
+/* 1 once the last sk_host_restore landed in RAM (the desk should repaint), then clears. */
+int sk_host_restore_consumed(void);
+/* 1 once sk_host_init + sk_host_boot have run (sk_host_restore uses it to pick the deferred path). */
+int sk_host_ready(void);
 
 /* DAW MIDI on performance cable (same queue as USB MIDI on device). */
 int sk_host_midi(uint8_t status, uint8_t d1, uint8_t d2);

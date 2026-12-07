@@ -123,6 +123,12 @@ static void sk_undo_reset(void);   /* P18: empty the undo/redo stacks at boot */
  * write the whole NOR image to a user-data file whenever flash is written, and overlay it
  * onto the freshly-erased NOR at init so persist_boot() sees the saved settings. */
 static char g_state_path[512];
+/* H3: a DAW can hand the project's NOR back before the device has booted (setState ahead of the
+ * first OnReset), so stash it and overlay it in sk_host_init ahead of the disk image. */
+static uint8_t sk_restore_nor[SK_HOST_NOR_SIZE];
+static uint32_t sk_restore_len;
+static int sk_restore_pending, sk_restore_consumed_flag;
+static int sk_host_inited;
 static void sk_state_path_init(void)
 {
     const char *home = getenv("HOME");
@@ -191,7 +197,58 @@ void sk_host_init(void)
     if (!g_state_path[0])
         sk_state_path_init();
     sk_state_load();
+    /* H3: a restore that arrived before init wins over the disk image — the DAW's project is the
+     * newer of the two. Applied after sk_state_load, before the reboot parses it into RAM. */
+    if (sk_restore_pending) {
+        memcpy(web_nor(), sk_restore_nor, sk_restore_len);
+        sk_restore_pending = 0;
+        sk_restore_consumed_flag = 1;
+    }
     web_reboot();
+    /* A reboot loads the flash objects and the mixer parts but leaves the live tracks at their
+     * power-on defaults, so a deferred restore also has to put the DAW's project back onto the
+     * live tracks (the same reason sk_host_restore reloads it when the device was already up). */
+    if (sk_restore_consumed_flag)
+        sk_host_snap_load();
+    sk_host_inited = 1;
+}
+
+int sk_host_ready(void) { return sk_host_inited; }
+
+int sk_host_restore(const uint8_t *src, uint32_t n)
+{
+    if (!src || n == 0 || n > SK_HOST_NOR_SIZE)
+        return 2;
+    if (!sk_host_inited) {
+        /* Not booted yet: stash it. sk_host_init overlays it after the disk image and before the
+         * reboot, so the parsed project reflects the DAW's chunk, not nor.bin. */
+        memcpy(sk_restore_nor, src, n);
+        sk_restore_len = n;
+        sk_restore_pending = 1;
+        return 1;
+    }
+    /* Already running: copy under the audio lock, then reboot so persist_boot / settings_init /
+     * upreset re-read the new image into the firmware's RAM. Bounded critical section (a memcpy
+     * plus the boot path's flash reads, no synthesis), so it holds the render off by at most one
+     * block — unlike the per-drag-tick lock that had to go lock-free (sk_host.c:1374).
+     * A reboot alone restores the flash objects and the mixer parts but leaves the *live* tracks at
+     * their power-on defaults (mixer_keep.c), so the DAW's project also has to be loaded back onto
+     * the live tracks — what sk_host_snap_load does, off the same restored NOR. */
+    pthread_mutex_lock(&sk_audio_mtx);
+    memcpy(web_nor(), src, n);
+    web_reboot();
+    sk_undo_reset();                                 /* the stacks describe the old project */
+    sk_host_snap_load();
+    sk_restore_consumed_flag = 1;
+    pthread_mutex_unlock(&sk_audio_mtx);
+    return 0;
+}
+
+int sk_host_restore_consumed(void)
+{
+    int v = sk_restore_consumed_flag;
+    sk_restore_consumed_flag = 0;
+    return v;
 }
 
 void sk_host_boot(void)

@@ -159,6 +159,7 @@ void StudioKEYS::ApplyMintFromHost()
 void StudioKEYS::LayoutUI(IGraphics* pGraphics)
 {
   mHost.Init();
+  ApplyPendingRestore();          /* H3: before the splash, so it shows the restored project */
   mLock.Claim();
   ApplyMintFromHost();
   mLastStateSig = sk_host_state_sig();
@@ -1140,6 +1141,7 @@ void StudioKEYS::OnUIClose()
 void StudioKEYS::OnIdle()
 {
   mMeterSender.TransmitData(*this);
+  ApplyPendingRestore();          /* H3: last-resort retry if every earlier one was deferred */
   /* Mirror the NOR image to disk whenever the firmware wrote flash (a settings save). This is
    * what makes the theme/panel/prefs survive a process exit or a new instance; infer_erase +
    * load happen in sk_host_init(). */
@@ -1446,6 +1448,7 @@ void StudioKEYS::OnReset()
 {
   mHost.Init();
   mHost.SetSampleRate(GetSampleRate());
+  ApplyPendingRestore();          /* H3: the device just booted, so a DAW restore can land now */
   mLock.Claim();
   mMeterSender.Reset(GetSampleRate());
   mMidi.ClearAll();
@@ -1636,7 +1639,12 @@ int StudioKEYS::UnserializeState(const IByteChunk& chunk, int startPos)
   {
     std::vector<uint8_t> tmp(n);
     startPos = chunk.GetBytes(tmp.data(), (int) n, startPos);
-    Librarian::NorWrite(0, tmp.data(), n);
+    /* H3: don't just memcpy into the NOR buffer — a bare NorWrite changed bytes the running
+     * firmware had already parsed, and was wiped by sk_host_init if it came in before boot. Stash
+     * the blob and push it through sk_host_restore(), which reboots the device onto it. */
+    mPendingRestore.assign(tmp.begin(), tmp.end());
+    mRestoreArmed = true;
+    ApplyPendingRestore();
   }
 
   /* P12: the optional tagged MIDI-port block after the NOR blob. */
@@ -1662,6 +1670,24 @@ int StudioKEYS::UnserializeState(const IByteChunk& chunk, int startPos)
     }
   }
   return startPos;
+}
+
+/* H3: push the DAW's stashed NOR blob into the device. Safe to call repeatedly: until sk_host_init
+ * has run, sk_host_restore keeps it deferred and returns 1, so we retry from OnReset / LayoutUI /
+ * OnIdle and the restore wins over the disk image whichever order the host calls things in. */
+void StudioKEYS::ApplyPendingRestore()
+{
+  if (!mRestoreArmed || mPendingRestore.empty())
+    return;
+  const int rc = sk_host_restore(mPendingRestore.data(), (uint32_t) mPendingRestore.size());
+  if (rc == 0)
+  {
+    mRestoreArmed = false;
+    mLastStateSig = sk_host_state_sig();   /* the desk repaints from the restored project */
+    mDeskSynced = false;
+    mLastDeskBuilt = -1;
+  }
+  /* rc == 1 (device not booted yet) leaves mRestoreArmed set for the next retry. */
 }
 
 #if IPLUG_EDITOR

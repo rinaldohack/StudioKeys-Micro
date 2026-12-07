@@ -139,6 +139,10 @@ public:
   bool SerializeState(IByteChunk& chunk) const override;
   int UnserializeState(const IByteChunk& chunk, int startPos) override;
 
+  /* H3: push the DAW's stashed NOR blob into the device once sk_host_init has run. Retried from
+   * OnReset, LayoutUI and OnIdle so it lands whichever order the host does setState / init in. */
+  void ApplyPendingRestore();
+
 private:
   void DrainCableQueues();
   void LayoutUI(IGraphics* pGraphics) override;
@@ -202,6 +206,11 @@ private:
   bool mPendingAbout = false;
   bool mPendingTest = false;         /* MENU > SYSTEM > TEST MODE clicked: the roast, raised in OnIdle (UI thread) */
   int mPendingWcal = 0;              /* the same for CALIBRATE PITCH BEND / MOD WHEEL (1 pitch, 2 mod) */
+  /* H3: the DAW's project NOR blob. UnserializeState only stashes it (message thread); it is pushed
+   * into the device by ApplyPendingRestore(), which retries until sk_host_init has run — so the
+   * restore wins over the disk nor.bin whichever order the host calls setState / OnReset in. */
+  std::vector<uint8_t> mPendingRestore;
+  bool mRestoreArmed = false;
   std::atomic<int> mDeskIndex {0};   /* written from OnParamChange (AUDIO thread), read by OnIdle */
   int mLastDeskBuilt = -1;
   int mLastHostDesk = -2;

@@ -383,6 +383,14 @@ if command -v c++ >/dev/null 2>&1; then
     c++ -O2 -std=c++17 -w -Ihost -Ibuild/gen -Ifirmware/src -Iplugin/StudioKEYS \
         -o "$OUT/host_state_test" tests/host_state_test.cpp "$OUT/sk_host_slots.o" -lm -lpthread
     run "P8b: companion repaint signature (every firmware edit moves it, silence does not)" "$OUT/host_state_test"
+    # H3: a DAW project the host hands back reaches the running firmware, both orderings (its own
+    # throwaway HOME; the test re-execs itself to build the pre-init blob).
+    c++ -O2 -std=c++17 -w -Ihost -Ibuild/gen -Ifirmware/src \
+        -o "$OUT/host_state_restore_test" tests/host_state_restore_test.cpp "$OUT/sk_host_slots.o" -lm -lpthread
+    H3DIR="$(mktemp -d)"
+    run "H3: DAW state restore reaches the running firmware (pre-init + post-init, concurrent render)" \
+        "$OUT/host_state_restore_test" run "$H3DIR"
+    rm -rf "$H3DIR"
     c++ -O2 -std=c++17 -w -Ihost -Ibuild/gen -Ifirmware/src -Iplugin/StudioKEYS \
         -o "$OUT/game_host_test" tests/game_host_test.cpp "$OUT/sk_host_slots.o" -lm -lpthread
     run "P19/P20: companion game API (open/close, mute gate, FLAPPY physics, TETRIS inputs)" "$OUT/game_host_test"
