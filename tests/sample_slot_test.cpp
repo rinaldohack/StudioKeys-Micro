@@ -224,6 +224,7 @@ int main()
   const std::string w16 = std::string(dir) + "/loop_c4.wav";
   const std::string w24 = std::string(dir) + "/bell_24.wav";
   const std::string wf = std::string(dir) + "/pad_f32.wav";
+  const std::string w64 = std::string(dir) + "/pad_f64.wav";
   const std::string wsil = std::string(dir) + "/silent.wav";
   const std::string wlong = std::string(dir) + "/long.wav";
   const std::string wbad = std::string(dir) + "/bad.wav";
@@ -274,6 +275,32 @@ int main()
     const bool ok = skwav::Load(wf.c_str(), a, err);
     check("read float32 stereo", ok && a.rate == 96000 && a.mono.size() == 2000,
           Fmt("%lld samples", (long long) a.mono.size()));
+  }
+  {
+    /* H2: float64 must parse (as a double), and a narrow "float" width must be refused —
+     * Sample() used to read 8 bytes for every non-32 float, overrunning the buffer. */
+    std::vector<uint8_t> b;
+    for (uint32_t i = 0; i < 2000; ++i)
+    {
+      const double s = std::sin(2.0 * M_PI * 440.0 * i / 48000.0) * 0.5;
+      const uint8_t* p = (const uint8_t*) &s;
+      b.insert(b.end(), p, p + 8);
+    }
+    check("WAV float64 mono", WriteWav(w64.c_str(), 3, 1, 48000, 64, b));
+    skwav::Audio a;
+    std::string err;
+    const bool ok = skwav::Load(w64.c_str(), a, err);
+    check("read float64 mono", ok && a.rate == 48000 && a.mono.size() == 2000,
+          Fmt("%lld samples", (long long) a.mono.size()));
+  }
+  {
+    skwav::Audio a;
+    std::string err;
+    std::vector<uint8_t> b(2000, 0);
+    WriteWav(wbad.c_str(), 3, 1, 44100, 16, b);
+    check("refuse a 16-bit float WAV", !skwav::Load(wbad.c_str(), a, err), err);
+    WriteWav(wbad.c_str(), 3, 1, 44100, 24, b);
+    check("refuse a 24-bit float WAV", !skwav::Load(wbad.c_str(), a, err), err);
   }
   {
     std::string err;

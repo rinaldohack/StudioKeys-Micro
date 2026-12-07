@@ -81,9 +81,13 @@ inline float Sample(const uint8_t* p, uint16_t tag, uint32_t bps)
       std::memcpy(&v, p, sizeof v);
       return v;
     }
-    double v;
-    std::memcpy(&v, p, sizeof v);
-    return (float) v;
+    if (bps == 8)
+    {
+      double v;
+      std::memcpy(&v, p, sizeof v);
+      return (float) v;
+    }
+    return 0.f; /* Load rejects other float widths; never read past a narrow buffer */
   }
   switch (bps)
   {
@@ -153,6 +157,13 @@ inline bool Load(const char* path, Audio& out, std::string& err)
   if ((tag != 1 && tag != 3) || !bps || !nch || !rate)
   {
     err = "unsupported WAV format";
+    return false;
+  }
+  if (tag == 3 && bits != 32 && bits != 64)
+  {
+    /* H2: Sample() reads 4 or 8 bytes for a float, so a crafted 16-bit "float"
+     * WAV would overrun the buffer by up to 6 bytes per frame (ASan-confirmed). */
+    err = "unsupported float WAV bit depth";
     return false;
   }
   if (!data.there)
