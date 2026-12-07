@@ -77,6 +77,10 @@ int main(void)
     fprintf(stderr, "pads carry no legend before the splash\n");
     return 1;
   }
+  /* M6 machinery: remember what the page's own legend was, so the post-splash assertion compares
+   * against that instead of a name that is true only on some saved NORs. */
+  static char pre_splash[4] = {0, 0, 0, 0};
+  strncpy(pre_splash, legend, 3);
 
   /* the first editor layout: the splash plays, the pads become the loading bar */
   if (sk_host_boot_anim() != 1)
@@ -116,9 +120,18 @@ int main(void)
     fprintf(stderr, "the pads never left the loading bar (%s)\n", PAD_LEGEND);
     return 1;
   }
-  if (memcmp(legend, "SET", 3) != 0 && memcmp(legend, "TUN", 3) != 0)
+  if (sk_host_pad_abbr(0) == NULL || !sk_host_pad_abbr(0)[0])
   {
-    fprintf(stderr, "pad 1 reads '%s', not the page's legend\n", legend);
+    fprintf(stderr, "the pads never left the loading bar\n");
+    return 1;
+  }
+  /* M6: the legend must be whatever the pre-splash page had, not a hard-coded name. The default
+   * HOME pads are the ANALOG map ("WAV"), the developer's saved NOR may recall a WHEEL desk, so
+   * asserting "SET"/"TUN" failed everywhere except one machine. */
+  if (strcmp(sk_host_pad_abbr(0), pre_splash) != 0)
+  {
+    fprintf(stderr, "pad 1 reads '%s', want the pre-splash legend '%s'\n",
+            sk_host_pad_abbr(0), pre_splash);
     return 1;
   }
 

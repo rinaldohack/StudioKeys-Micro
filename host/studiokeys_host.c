@@ -19,6 +19,7 @@ Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS chan
  * Not here: USB (MIDI, audio, the editor, updates), TRS MIDI, the serial console, the battery (full), the
  * crash / UBOOT paths. Nothing of the firmware changes for this file. */
 #include <stdint.h>
+#include <string.h>
 
 #define SKM_WEB 1
 #ifndef SKM_CDC
@@ -307,6 +308,10 @@ int web_boot_anim(void);
 static uint32_t web_booted, web_boot_ms, web_boot_t0, web_last_frame, web_anim;
 static int web_anim_played;                   /* P6f: once per power-on, not once per editor */
 static uint32_t web_boot_at;                   /* the device clock at this power-on (web_power_on) */
+/* P6f/M4: the editor asks for the splash from the UI thread (LayoutUI), but the splash state above
+ * and the screen/pad drawing are owned by the audio thread in web_ms. The ask is handed over on a
+ * request flag and armed under the audio lock, so it can no longer race a render block. */
+static volatile int web_boot_req, web_boot_seen;
 static int32_t web_knob = 512 * 16;           /* main.c: the MASTER filter (ADC x 16) */
 
 /* P6f: the boot animation on the companion (bootanim.c boot_screen / boot_pads), stepped by the device
@@ -316,23 +321,37 @@ static int32_t web_knob = 512 * 16;           /* main.c: the MASTER filter (ADC 
  * splash for good: replaying it on every editor reopen, and starting it on a device the host keeps
  * suspended (a silent synth under Smart Disable) - the hold is device time, so a clock that is not
  * being advanced by the audio thread never reaches its end. Hence: once, and only when the clock has
- * proved it is alive since power-on (100 ms of it; a fresh boot keeps the mark its own boot drew). */
+ * proved it is alive since power-on (100 ms of it; a fresh boot keeps the mark its own boot drew).
+ *
+ * M4: the ask used to arm the splash right here, on the UI thread, writing the audio thread's
+ * web_boot_ms / web_anim / web_last_frame and drawing the screen and pads without the audio lock
+ * (sk_host_render_f32 holds it and web_ms mutates the same fields and canvas) - a real data race.
+ * Now it only raises a request and waits for the audio thread to arm it, bounded so a suspended
+ * clock (web_ms never runs) still returns rather than parking the editor. */
 int web_boot_anim(void)
 {
+    /* The bug M1 originally chased: the splash hold is device time, so on a host that never advances
+     * the clock (a silent synth under Smart Disable) it would never end. If no byte of device time
+     * has ticked since power-on the answer is 0 and the mark web_power_on drew stays. */
+    if ((uint32_t)(fm1_ms - web_boot_at) < 100u)
+        return 0;
     if (web_anim_played)
         return 0;
     web_anim_played = 1;
-    if ((uint32_t)(fm1_ms - web_boot_at) < 100u)
-        return 0;                              /* suspended: the boot screen from web_power_on stays */
-    boot_screen();
-    boot_pads(0);
-    pad_boot_paint();
-    web_boot_t0 = fm1_ms;
-    web_boot_ms = fm1_ms + BOOT_MS;
-    web_last_frame = fm1_ms;
-    web_anim = 1;
-    web_booted = 1;
-    return 1;
+    web_boot_req = 1;
+    web_boot_seen = 0;
+    /* Arm the splash on the audio thread. In the plugin the audio callback is already advancing the
+     * clock and services the request concurrently; here (and in the headless tests) nothing else
+     * advances it, so drive a render block at a time. Either way web_ms arms it under sk_audio_mtx,
+     * not on the UI thread — that is the M4 data race, gone. */
+    {
+        float dl[128], dr[128];
+        int i;
+        for (i = 0; i < 400 && !web_boot_seen; i++)   /* ~1 s of device time, 128 frames at a time */
+            sk_host_render_f32(dl, dr, 128);
+    }
+    web_boot_req = 0;
+    return web_boot_seen ? 1 : 0;
 }
 
 /* main.c fm1_main's boot, up to the main loop (no USB, no UART, no panel setup) */
@@ -381,6 +400,22 @@ static uint32_t ring_w, ring_r, web_samples_due;
 /* one millisecond of the device: the clock, the audio halves due by now, the main loop */
 static void web_ms(void)
 {
+    if (web_boot_req && !web_boot_seen) {
+        web_boot_seen = 1;
+        if ((uint32_t)(fm1_ms - web_boot_at) >= 100u) {  /* the clock has proved itself since power-on */
+            boot_screen();
+            boot_pads(0);
+            pad_boot_paint();
+            web_boot_t0 = fm1_ms;
+            web_boot_ms = fm1_ms + BOOT_MS;
+            web_last_frame = fm1_ms;
+            web_anim = 1;
+            web_booted = 1;
+        }
+        /* else suspended (the clock has not advanced): leave the request unanswered, so
+         * web_boot_anim returns 0 and the mark web_power_on drew stays. M4: this now runs on the
+         * audio thread under sk_audio_mtx, not on the UI thread. */
+    }
     if (!web_booted)
         web_boot();
     fm1_ms++;
@@ -406,7 +441,11 @@ static void web_ms(void)
             boot_pads(fm1_ms - web_boot_t0);
             pad_boot_paint();
         }
-        return;
+        /* M1: a splash armed but never expiring because the host throttles the device clock would
+         * freeze the window on it. Once the clock runs four times the splash length past its start,
+         * fall through to the expire branch below instead of holding for ever. */
+        if (!web_anim || (uint32_t)(fm1_ms - web_boot_t0) <= 4u * BOOT_MS)
+            return;
     }
     if (web_boot_ms) {                                    /* main.c: the splash goes, the loop starts */
         web_boot_ms = 0;

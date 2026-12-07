@@ -6,6 +6,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 mkdir -p build/host
+# The host keeps its NOR image in $HOME (sk_host.c sk_state_save) and overlays it at init, so a smoke
+# that boots would depend on whatever the player saved last. Give the gate a throwaway HOME: the same
+# checks on the same sources must boot the same way on every machine (M6: the boot-anim check used to
+# read the developer's real NOR and assert a legend only that one machine produced).
+SK_HOME="$(mktemp -d)"
+[ -n "${SK_HOME:-}" ] && export HOME="$SK_HOME"
+trap 'rm -rf "$SK_HOME"' EXIT INT TERM
 GEN=(-Ibuild/gen -Ifirmware/src -Ihost)
 CCFLAGS=(-O2 -ffp-contract=off -w -DVOICE_POOL=128)
 
