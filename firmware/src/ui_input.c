@@ -2164,7 +2164,9 @@ static void tm_faders(void)
             fill = v * bw / 1023;
         } else if (i == TM_FADER) {                       /* pitch: from the middle, either way */
             int32_t d = v - (int32_t)SMK_PITCH_MID;
-            fill = (d < 0 ? -d : d) * (bw / 2) / 512;
+            /* the hardware's half-travel is SMK_PITCH_MID..SMK_PITCH_HI (124 counts), not 512: the old
+             * divisor filled ~3 px of the 13 px half-bar at full deflection */
+            fill = (d < 0 ? -d : d) * (bw / 2) / (int32_t)(SMK_PITCH_HI - SMK_PITCH_MID);
             if (d < 0)
                 bx += bw / 2 - fill;
             else
@@ -2191,7 +2193,9 @@ static void tm_pads(void)
     uint32_t i;
     for (i = 0; i < SMK_NPADS; i++) {
         int32_t x = 8 + (int32_t)i * 14;
-        cv_rect(x, 224, 13, 13, tm_cell((tm.p_lvl >> i) & 1u, (tm.p_seen >> i) & 1u, 0));
+        /* the two pad text lines above span y 214..237, so the cells go below them (band rows
+         * 114..119); they used to sit at y 224 and were overpainted by the "DN" line */
+        cv_rect(x, 234, 13, 5, tm_cell((tm.p_lvl >> i) & 1u, (tm.p_seen >> i) & 1u, 0));
     }
 }
 /* "B 000 000 ...": the back row's live raw sample, scaled to 0..255. A dead row reads the same three
@@ -2291,14 +2295,24 @@ static void tm_draw(void)
 }
 static void sk_test_mode(void)
 {
-    uint32_t i;
+    uint32_t i, rel, ed;
     memset(&tm, 0, sizeof tm);
+    bootguard.pending = 0;                                /* H1: the trap never returns to the main loop,
+                                                           * so without this each QA session looks like a hang
+                                                           * and failed >= 2 lands the next boot in UBOOT */
+    bootguard.failed = 0;
     for (i = 0; i < TM_AN; i++)                           /* the resting position is not "tested" */
         tm.an[i] = (int16_t)tm_analog(i);
     for (i = 0; i < NB; i++)
         tm.b_lvl |= panel_down(i) << i;
     for (i = 0; i < SMK_NPADS; i++)
         tm.p_lvl |= (uint32_t)smk_pad_down[i] << i;
+    for (i = 0; i < SMK_NPADS; i++)                       /* M2: a pad struck before HOME opened the MENU
+                                                           * loses its note-off once the trap owns the pads */
+        if (pad_held_note[i]) {
+            input_off(TSEL, pad_held_note[i]);
+            pad_held_note[i] = 0;
+        }
     lcd_fill(0, 0, 240, 240, T_BG);
     ui.menu = 0;                                          /* (the dialog was the way in) */
     ui.confirm = 0;
@@ -2307,6 +2321,20 @@ static void sk_test_mode(void)
     tm_draw();
     for (;;) {
         fm1_wdt_feed();                                   /* (nothing else feeds it: the main loop is here) */
+        /* M2: the pads' scan only emits MIDI when smk_ctrl is on, so in synth mode the QA page would
+         * count and light them silently. Drain the edges here and play only the playable actions
+         * (PAD_HIT / PAD_LANE) - deliberately not the page-navigation / FX / drawbar ones. */
+        ed = smk_pad_edges(&rel);
+        for (i = 0; i < SMK_NPADS; i++) {
+            const pad_action_t *a = pad_get(i);
+            if (((rel >> i) & 1u) && pad_held_note[i]) {
+                input_off(TSEL, pad_held_note[i]);
+                pad_held_note[i] = 0;
+            }
+            if (((ed >> i) & 1u) && (a->act == PAD_HIT || a->act == PAD_LANE))
+                pad_strike(i, TSEL, a->act == PAD_HIT ? a->param
+                                                      : DRUM_LANE_NOTE[a->param % NLANE]);
+        }
         if (tm_poll())
             tm_draw();
         fm1_delay_ms(4);

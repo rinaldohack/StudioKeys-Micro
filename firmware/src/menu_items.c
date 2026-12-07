@@ -482,6 +482,9 @@ static void confirm_open(uint32_t kind, uint32_t trk);  /* (ui_input.c) */
 static void sk_test_enter(void)
 {
 #if defined(SKM_ON_DEVICE) && SKM_TEST_MODE
+    settings_save();                                    /* L1: a LANG / LARGE / palette / HOLD edited since
+                                                         * the last MENU close would otherwise be lost by the
+                                                         * exit power cycle; ui_prefs is RAM-only here */
     ui.menu = 0;                                        /* the dialog, not the list: ui_input.c answers it */
     ui.home = 0;
     ui.confirm = 0;
@@ -503,6 +506,12 @@ static void sk_test_enter(void)
 static void sk_test_start(void)
 {
 #if defined(SKM_ON_DEVICE) && SKM_TEST_MODE
+    seq_stop();                                         /* M3: the audio ISR keeps running events_block inside
+                                                         * the trap, so a transport playing when HOME opened
+                                                         * MENU would play forever with no way to stop it */
+    settings_save();                                    /* (and flush the save sk_test_enter deferred:
+                                                         * settings_poll refuses to write while the transport
+                                                         * is busy, so it had to wait for seq_stop) */
     sk_test_mode();
 #else
     sk_test_req = 1;                                    /* (the companion's roast; unreachable on a device) */
