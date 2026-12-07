@@ -48,6 +48,13 @@ def main() -> int:
         if w + 1e-6 < MIN or h + 1e-6 < MIN:
             fails.append(f"{name}: {w:.1f}×{h:.1f} < {MIN}")
 
+    def check_raw(name: str, w: float, h: float):
+        """Like check() but never clamps: reports the control's real size.
+        Used where a deliberate spec trade-off (P9's under-screen band) keeps a control under the
+        rule — the probe must say so, not silently inflate it to MIN."""
+        if w + 1e-6 < MIN or h + 1e-6 < MIN:
+            notes.append(f"{name}: {w:.1f}×{h:.1f} < {MIN} (exempt, see note)")
+
     # --- the three faceplate columns tile the panel, left to right -------------------------
     screen_x0 = 0.0
     mid_x0 = panel_w * SCREEN_FRAC
@@ -74,8 +81,11 @@ def main() -> int:
         fails.append("screen square runs into the knobs/pads column")
     for i in range(6):
         cw, ch = grid_cell(screen_col_w - 8.0, UNDER_SCREEN_H, i, 3, 2, 2.0)
-        check(f"under-screen[{i}]", max(MIN, cw), max(MIN, ch))
-        if ch + 1e-6 < MIN:
+        # L6: these two used to pass `max(MIN, w/h)`, so a 36 px control was reported as 44 px and
+        # the "ok (≥44 px)" summary was not honest. Report the real measured size, and keep the P9
+        # trade-off as an explicit note rather than letting the clamp claim it passes the rule.
+        check_raw(f"under-screen[{i}]", cw, ch)
+        if ch + 1e-6 < MIN or cw + 1e-6 < MIN:
             # P9 shortened this band to 120 px to grow the screen; 3 rows leave 36 px per key.
             notes.append(f"under-screen[{i}] {cw:.0f}×{ch:.0f} px is under the {MIN:.0f} px rule (P9 trade-off)")
 
@@ -102,7 +112,8 @@ def main() -> int:
     btn12_h = right_h * BTN12_BAND
     for i in range(12):
         cw, ch = grid_cell(right_w - 8.0, btn12_h, i, 2, 6, 2.0)
-        check(f"under-fader[{i}]", cw, max(MIN, ch))
+        # L6: same honesty as the under-screen row — report the real size, never inflate to MIN.
+        check(f"under-fader[{i}]", cw, ch)
 
     wheels_strip = 96.0
     wheels_w = wheels_strip - 8.0
@@ -131,8 +142,14 @@ def main() -> int:
         print("hit-target notes:")
         for n in notes:
             print(" ", n)
+    # L6: say how many controls are exempt so the "ok" line is not read as "every control is ≥44 px".
+    # Each exempt control logs two notes (one from check_raw, one naming the P9 trade-off), so count
+    # the distinct names rather than the note lines.
+    exempt = len({n.split(":")[0] for n in notes if "< 44.0 (exempt" in n})
     print(
-        f"hit-target ok (≥{MIN:.0f} px, columns tile) "
+        f"hit-target ok (≥{MIN:.0f} px, columns tile"
+        + (f"; {exempt} control(s) exempt — see notes" if exempt else "")
+        + ") "
         f"panel={panel_w:.0f}×{panel_h:.0f} desk={desk_h:.0f} "
         f"cols={screen_col_w:.0f}|{mid_w:.0f}|{right_w:.0f} screen={screen_side:.0f}px "
         f"buttons=6+12 pads=16 knobs=8 faders=4"

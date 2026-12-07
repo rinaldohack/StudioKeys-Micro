@@ -71,6 +71,14 @@ inline const char* T(const char* en)
      "PENGATURAN — WARNA ngecat panel+layar; BAHASA sama kayak MENU > LANG di CFW"},
     {"SAMPLE — live waveform / start / end / audition",
      "SAMPLE — waveform live / start / end / audition"},
+    /* MENU value-names the desk draws through sk_host_menu_vname(). These used to be missing from
+     * this map, so a value-name the firmware translates stayed English in the companion — the
+     * language-map test only compared the intersection of the two maps and let them slip. */
+    {"EN", "ID"},                  /* MENU > LANG's own values */
+    {"FLAT", "LINE"},              /* STYLE */
+    {"MASTER", "FIXED"},           /* USB LEVEL */
+    {"ON", "OFF"}, {"OFF", "ON"},  /* the toggles */
+    {"TOP", "ATAS"}, {"CENTRE", "TENGAH"}, {"BOTTOM", "BAWAH"},   /* CALIBRATE PITCH BEND's steps */
     {"Surface: synth", "Surface: synth"},
     {"Surface: keyboard offline", "Surface: keyboard offline"},
     {"Import bay", "Import bay"},

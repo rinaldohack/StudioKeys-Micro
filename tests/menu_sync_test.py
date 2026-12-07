@@ -180,6 +180,25 @@ def main():
     for key in sorted(set(fw_lang) & set(sk_lang)):
         if fw_lang[key] != sk_lang[key]:
             fail('ID drift on "%s": firmware "%s", plugin "%s"' % (key, fw_lang[key], sk_lang[key]))
+    # Every firmware string has to be translated: comparing only the intersection let any number of
+    # firmware keys ("EN", "FLAT", "MASTER", "ON", "OFF", the CALIBRATION lines, …) go missing from
+    # the plugin and still pass. The MAP is the menu's whole Indonesian surface, so a key the plugin
+    # never translates is a real gap, not a coincidence.
+    # The wheel-calibration probe strings are device-only: the wizard measures the unit's own pot,
+    # which the companion has none of (StudioKEYS.cpp ShowWcalModal roasts instead). None of them is
+    # ever drawn by the plugin, so they are deliberately absent from LangStrings.h.
+    device_only = {
+        "LET THE WHEEL GO", "HANDS OFF", "DON'T FORCE IT",
+        "PUSH IT TO THE TOP", "PULL IT TO THE BOTTOM",
+        "WHEEL ALL THE WAY DOWN", "WHEEL ALL THE WAY UP",
+        "NOT ENOUGH TRAVEL", "PITCH BEND CALIBRATED", "MOD WHEEL CALIBRATED",
+        "CALIBRATION NOT SAVED", "SAVED WHEN STOPPED", "CALIBRATION CANCELLED",
+        "> SET    < CANCEL",
+    }
+    for key in sorted(set(fw_lang) - set(sk_lang)):
+        if key in device_only:
+            continue
+        fail('firmware string "%s" -> "%s" has no plugin translation' % (key, fw_lang[key]))
     m = re.search(r"MTAB_NAME\[MTAB_COUNT\]\s*=\s*\{([^}]*)\}", strip_comments(MENU_C.read_text()))
     tab_names = re.findall(r'"([^"]*)"', m.group(1)) if m else []
     if len(tab_names) != 4:
@@ -188,7 +207,8 @@ def main():
         if name not in fw_lang:
             fail('the MENU tab "%s" has no Indonesian string' % name)
     if not quiet and not fails:
-        ok("the language maps agree (%d shared keys, %d tabs translated)" % (len(set(fw_lang) & set(sk_lang)), len(tab_names)))
+        ok("the language maps agree (%d firmware strings all translated, %d tabs)"
+           % (len(fw_lang), len(tab_names)))
 
     if fails:
         print("MENU SYNC: %d failure(s)" % fails)
