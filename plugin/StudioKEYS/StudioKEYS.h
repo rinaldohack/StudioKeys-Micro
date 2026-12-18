@@ -22,6 +22,7 @@
 #include "UndoBar.h"
 #include "Fm6Desk.h"
 #include "AnalogDesk.h"
+#include "VirusDesk.h"
 #include "WheelDesk.h"
 #include "LofiDesk.h"
 #include "SampleDesk.h"
@@ -271,6 +272,9 @@ private:
   std::atomic<bool> mRebuildPending {false};
   /* Audio thread requests the desk follow the current engine; UI thread applies. */
   std::atomic<bool> mDeskDirty {false};
+  /* The ANALOG desk's 256-byte Virus patch and page: owned here so a desk rebuild (page change,
+   * engine switch) does not lose an edit. Only the UI thread touches it. */
+  skvirus::DeskState mVirusDesk;
   /* Audio thread asked for a locked-session autosave; OnIdle() runs it (it does
    * a 1 MiB CRC + flash write and must never run on the audio thread). */
   std::atomic<bool> mAutosavePending {false};

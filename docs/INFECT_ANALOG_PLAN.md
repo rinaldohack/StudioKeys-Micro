@@ -46,8 +46,8 @@ InfeKt's FM-1 app, only vendoring its engine into our own unity build.
 Copy only `firmware/cleaner/engine/*` from InfeKt-FM1 (synth.h/synth.c, sy_voice.c, sy_tables.c,
 sy_waves.c, sy_dist_tab.c, sy_arp_tab.c, sy_hyb_lfow.c, sy_cln_rv.[ch], sy_math.h, sy_int.h,
 sy_cln_*.h/.inc) plus `make_engine.py` (their float→int16 table shrink, needed for flash) adapted
-into `tools/`. **Do not** take `firmware/cleaner/fm1/` (their app/UI/sequencer) or the fm1-base /
-felucca-bsp platform layer (MPL-2.0; we already have our own HAL).
+into `tools/`. **Do not** take `firmware/cleaner/fm1/` (their app/UI/sequencer) or the upstream
+platform layer (MPL-2.0; we already have our own HAL).
 
 Attribution: keep every SPDX header, add `vendor/infekt/{LICENSE,LICENSE-ADDITIONAL-PERMISSION.md,
 CREDITS.txt,PROVENANCE.md}`, and record both upstreams in `LICENSING.md`. Our tree is already

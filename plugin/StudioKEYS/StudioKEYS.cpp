@@ -784,13 +784,28 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     {
       attach(new ITextControl(heroBody.GetFromTop(18.f), "ANALOG — DUAL OSC · LADDER FILTER · ADSR ENVELOPE",
         IText(15.f, skmint::kTheme, "Roboto-Regular", EAlign::Near)));
-      const IRECT aArea = heroBody.GetReducedFromTop(22.f).GetPadded(-2.f);
       const uint32_t pe0 = sk_host_pe0_id();
-      skanalog::EasyParams p {
-        pe0 + 0, pe0 + 1, pe0 + 2, pe0 + 3, pe0 + 4, pe0 + 5, pe0 + 6, pe0 + 7,
-        kParamAttack, kParamDecay, kParamSustain, kParamRelease
+      /* The A area: the OsTIrus-style multi-page desk over the 256-byte patch
+       * (VirusParams.gen.h). Page 0 is the Easy Edit's bytes in its order, so the old
+       * 8-knob window is still one page away; the rest are the upstream's own pages.
+       * Page changes go through mRebuildPending: a handler never rebuilds the desk. */
+      const IRECT vArea = heroBody.GetReducedFromTop(22.f).GetPadded(-2.f);
+      mVirusDesk.onPage = [this](int pg) {
+        mVirusDesk.page = pg;
+        mRebuildPending.store(true);
       };
-      skanalog::AttachEasyEdit(attach, aArea, mintStyle, p);
+      mVirusDesk.onEdit = [this]() { mDeskDirty.store(true); };
+      {
+        /* start the page from the current 8-knob window, so page 0 shows what the strip shows */
+        int n = 0;
+        const int* eb = skvirus::EasyBytes(&n);
+        for (int i = 0; i < n; ++i) {
+          const uint32_t fw = (i < 8) ? (pe0 + (uint32_t) i) : (uint32_t) (i == 8 ? kParamAttack : i == 9 ? kParamDecay : i == 10 ? kParamSustain : kParamRelease);
+          const int32_t v = sk_host_get_param(fw);
+          if (v >= 0 && v <= 255) mVirusDesk.patch[(size_t) eb[i]] = (uint8_t) v;
+        }
+      }
+      skvirus::AttachVirusDesk(attach, vArea, mintStyle, mVirusDesk);
     }
     else if (eng && std::strcmp(eng->name, "FM6") == 0)
     {
