@@ -1,0 +1,277 @@
+# ANALOG → InfeKt engine, with an OsTIrus-style VST editor
+
+## Context
+
+Our ANALOG engine (`firmware/src/eng_analog.c`, 476 lines) is a hand-built VA: 2 band-limited
+oscillators, a 7-saw supersaw, sync/ring, one SVF, 8 edit params. It was always meant to stand in
+for an Access Virus TI, and the VST already treats it that way (`plugin/StudioKEYS/AnalogDesk.h`
+says "OsTIrus-inspired … layout reference only", and `ImportBay.h` maps Virus TI single dumps onto
+its 8 params).
+
+Two upstream projects now let us do this properly instead of approximating it:
+
+- **InfeKt-FM1** (`github.com/j0kerpack/InfeKt-FM1`, GPL-3.0-only) ships a *clean-room* VA engine
+  under `firmware/cleaner/engine/` — measured against a Virus-class reference, no ROM, no borrowed
+  code (`PROVENANCE.md`). Its API is exactly what we need: portable C99, single-precision float, no
+  allocations, no libm, block-based (`SY_BLOCK 128` — the same block size our audio ISR already
+  renders), and it consumes a **256-byte Virus-compatible patch**:
+  `sy_init / sy_load_patch / sy_set_param_queued / sy_midi / sy_render / sy_shed`.
+- **gearmulator** (`github.com/dsp56300/gearmulator`, GPL-3.0) ships the OsTIrus parameter model as
+  data: `source/axel/osTIrusJucePlugin/parameterDescriptions_TI.json` (282 KB — page/index/name/
+  min/max/default/toText for every Virus TI parameter). That is the interface spec, not the ROM.
+
+Target outcome: ANALOG *is* the InfeKt engine (256-byte patch as the source of truth, existing
+ANALOG sound and its 23 presets ported across), our `fx.c` gains InfeKt's FX algorithms, and the
+VST3 gets a full multi-page Virus-TI-style editor over the same patch. Both streams run in parallel
+from one vendored engine.
+
+`refs/fm1-to-smk37-main` (genkigenki) is the hardware/flash reference — it documents the SMK-37
+board layer, the protected flash ranges and the FM-1↔SMK-37 differences, but contains **nothing**
+about InfeKt (verified by grep). We mine it for facts, not for a port workflow: we are not forking
+InfeKt's FM-1 app, only vendoring its engine into our own unity build.
+
+## Decisions locked (owner, 2026-12-17)
+
+1. **Replace ANALOG.** The InfeKt engine takes the ANALOG slot; the existing ANALOG sound and its
+   23 presets are ported into the new patch format, not dropped.
+2. **Both streams in parallel** (device + plugin), from one vendored engine.
+3. **Full multi-page TI editor** in the VST, generated from `parameterDescriptions_TI.json`.
+4. **InfeKt's FX are ported into our `fx.c`** — the engine renders voices; our FX chain owns
+   distortion/chorus/phaser/EQ/delay/reverb, driven by the patch's FX bytes.
+
+## Architecture
+
+### A. Vendoring (new `studiokeys-smk/vendor/infekt/`)
+
+Copy only `firmware/cleaner/engine/*` from InfeKt-FM1 (synth.h/synth.c, sy_voice.c, sy_tables.c,
+sy_waves.c, sy_dist_tab.c, sy_arp_tab.c, sy_hyb_lfow.c, sy_cln_rv.[ch], sy_math.h, sy_int.h,
+sy_cln_*.h/.inc) plus `make_engine.py` (their float→int16 table shrink, needed for flash) adapted
+into `tools/`. **Do not** take `firmware/cleaner/fm1/` (their app/UI/sequencer) or the fm1-base /
+felucca-bsp platform layer (MPL-2.0; we already have our own HAL).
+
+Attribution: keep every SPDX header, add `vendor/infekt/{LICENSE,LICENSE-ADDITIONAL-PERMISSION.md,
+CREDITS.txt,PROVENANCE.md}`, and record both upstreams in `LICENSING.md`. Our tree is already
+GPL-3.0-only, so both upstreams are compatible. `parameterDescriptions_TI.json` is vendored as
+*data* under the same GPL with attribution; no JUCE, no RmlUi, no TrancyTI skin/PNG/PSD assets, no
+Access ROM, no Access branding in our UI.
+
+Build gate: `SKM_INFECT` (default 1). With 0, ANALOG falls back to the current engine so every
+existing test keeps a known-good reference while the port lands.
+
+### B. Firmware: ANALOG becomes a *part* engine, not a per-voice engine
+
+InfeKt owns its voice pool, so it cannot be driven through `voice.c`'s per-note `render()` the way
+`eng_analog.c` is today. Integration uses the hooks `engine_t` already has
+(`firmware/src/core.h:265-303`):
+
+- One `sy_synth` instance per ANALOG track, in a new `.pool` arena.
+- `note_on()` → `sy_midi(0x90/0x80, key, vel)`; no per-note voice state of ours.
+- `.block(t)` (runs once per block per part, before voices, even with no voice sounding) →
+  `sy_render()` into a part buffer; a single "part voice" hands that buffer to the mixer, so
+  level/pan/sends and `mix_part` keep working unchanged.
+- `.ownenv = 1`, `.cost_of` reports the measured per-block cost so the voice pot
+  (`voice_budget_observe`, shipped in `0c5903a`) prices it honestly.
+- Overload: wire `audio.c`'s shed path to `sy_shed()` / `sy_bud` / `sy_start_budget` instead of
+  our per-voice steal — the engine's own governor is built for exactly this.
+
+`SY_CORES = 1` (our port has no second core; that decision stands). `SY_MAX_VOICES` small on device,
+16+ in the plugin.
+
+Engine `.edit[8]` stays as the device's 8-knob view onto selected patch bytes (WAVE/DTN/MIX/NOIS/
+CUT/RES/DRV/KTR map to patch indices the way `ImportBay.h` already maps them), so the LCD pages,
+knob rows and `gen_desk_params.py --check` keep working. The 256-byte patch is the truth; the
+8 params are a window on it.
+
+### C. Firmware: FX port into `fx.c`
+
+Move the algorithms, not the plumbing: InfeKt's distortion curves (`sy_dist_tab.c`), chorus,
+phaser, EQ biquads, tempo-synced delay and its reverb (`sy_cln_rv.c`) become modes/curves inside
+our existing chain (`fx.c:313 fx_buses`, `:203 rev_room`, `:246 rev_spring`, `:54 track_dist`).
+Our sends/routing/master path is untouched; the patch's FX bytes (A105-119 + page-B FX) feed the
+same parameters `sy_fx.c` reads, so a Virus dump's FX still sound right.
+
+This is also where the RAM comes from (see D): their delay wants 32768 frames int16 (64 KB) where
+our `dly_buf` is 131 KB, so the port *shrinks* our delay line and hands the difference to the engine.
+
+### D. Memory budget — the hard gate
+
+Measured today (`tools/size_report.py`):
+
+| region | used | free |
+|---|---|---|
+| RAM .data+.bss | 96,392 / 98,304 | **1,912 B** |
+| POOL | 335,228 / 344,064 | **8,836 B** |
+| RAMTEXT | 21,500 / 24,576 | 3,076 B |
+| XIP app slot | image vs `0x97B08` | build.py:287 enforces |
+
+A full `sy_synth` (voices ~1 KB each, wavetables 3×7×257 floats ≈ 21.6 KB, curve tables 12 KB,
+work buffers ~5.6 KB, chorus 16 KB, delay 64 KB, reverb ring 64-128 KB) is **100-250 KB** — it does
+not fit as-is. The plan therefore requires a *measurement spike before any device code*:
+
+1. Build the engine host-side at the device config (`SY_MAX_VOICES` 6/8/12, FX excluded,
+   `SY_WAVE_LEVELS` 7→4, user waves off, `SY_DELAY_FRAMES` per the ported FX) and print
+   `sizeof(sy_synth)` + the table/flash footprint from a pi32v2 object if the toolchain is
+   available, else a host-clang syntax-check TU with an honest "not a cross-compiled image" note
+   (AGENTS.md rule).
+2. Reclaim, in order: (a) `dly_buf` shrink from the FX port (~67 KB candidate), (b) drop the old
+   ANALOG tables (`SUP_*`, ~2 KB), (c) reverb ring at the int16/"HALF" config, (d) trim
+   `SY_WAVE_LEVELS`/`SY_MAX_VOICES`. Only if still short: an explicit overlay union with
+   `phys_slot` (51 KB) or `cv_px` (59 KB), which costs a documented either/or between engines.
+3. Land the arena behind `_Static_assert`s, the way `upreset.c:80` and `fx.c:48` already do, so a
+   future trim cannot silently overflow. `build.py`'s pool-headroom rule (≥8 KiB) stays.
+
+**Gate:** if the trimmed engine still cannot fit alongside our FX, the device build ships
+`SKM_INFECT=0` (old ANALOG) and the engine lives in the plugin only — reported plainly, not
+papered over.
+
+### E. Patch storage and preset porting
+
+- 256-byte patches do **not** fit `up_rec_t` (192 B, `upreset.c:66`). Reuse the FM6 precedent
+  (`up_fm6.c`): a separate flash object family `OBJ_UPVA_*`, A/B pairs, entry = tag (hash of the
+  record) + 256 B patch, ~15 entries per 4 KB payload → 6 objects for 90 slots. Sectors come from
+  the store window `0x9D000-0xBAFFF` only; never `0x00000-0x03FFF`, `0xC0000-0xC1FFF`,
+  `0xF4000-0xFDFFF`, `0xFF000-0xFFFFF`. Extend `storage.c`'s `OBJ_COUNT` assert and the flash-map
+  test. Record write first, patch object second (same power-cut rule as `upf_boot`).
+- Factory presets: `tools/gen_va_presets.py` converts the 23 `ANALOG_PRESETS`
+  (`eng_analog.c:394`) into 256-byte patches using the documented map (SAW/SQR/TRI/SIN/PWM →
+  osc1 shape+duty; SUP → unison 7 + detune/spread; SYNC → osc2 sync; RING → ring mod; HYPE →
+  osc3/wavetable; CUT/RES/DRV/KTR → filter bytes; ADSR → env bytes).
+- **Fidelity is a test, not a claim**: golden-render A/B (`tests/golden.txt`, `tests/regress.c`)
+  comparing old vs ported preset renders, with a stated tolerance per preset and an explicit list
+  of what could not be reproduced (e.g. our exact supersaw spread curve). Anything not reproducible
+  gets reported, not hidden.
+
+### F. Plugin: OsTIrus-style multi-page editor
+
+- `tools/gen_ti_params.py` reads the vendored `parameterDescriptions_TI.json` → a generated header
+  (page/index/name/min/max/default/format), the same pattern as `tools/gen_desk_params.py`.
+- New `plugin/StudioKEYS/VirusDesk.h` (iPlug2, our SkMint/`SkPanelControls.h` idiom, not RmlUi):
+  pages OSC1/OSC2/OSC3 + SUB/NOISE/RING, MIXER, FILTER, ENV, LFO, MATRIX, FX, ARP, EQ, PATCH.
+  `AnalogDesk.h`'s Easy Edit survives as the one-page view (it is already the "layout reference"
+  desk) and both drive the same 256-byte patch.
+- Patch transport: the plugin already compiles the firmware natively (`host/sk_host.c`,
+  `studiokeys_host.c`), so in-host it calls the engine directly; over USB to real hardware the
+  patch moves as a 256-byte blob on the existing editor SysEx path (`editor.c`,
+  `editor_backup.c`, `sk_link_lock.c` cable 3), with `ImportBay.h`'s Virus TI single-dump parser
+  (`:374`, `F0 00 20 33 …`) as the interchange and export.
+- `DeskParams.h`'s `kParams_ANALOG` stays the 8-knob device view; the new desk adds the full param
+  set. `host/check_phase1.sh`'s desk-label gate and `check_virus_bay.py` must keep passing.
+
+## Stages
+
+**Stage 0 — vendor + host bring-up (no device risk).**
+`vendor/infekt/` + licences; `SKM_INFECT` flag; host build of the engine; a CLI/lab renderer
+(their `host/lab_engine.c` as the model) under `tests/`; verify the 256-byte patch index map against
+`ImportBay.h`'s Virus TI dump byte-for-byte (a test, not an assumption); run `make_engine.py`'s
+table shrink and check it round-trips. Gate: engine renders a known patch on host; `bash
+tests/run_tests.sh` still green with `SKM_INFECT=0`.
+
+**Stage 1 (plugin stream) — the instrument in the DAW.**
+Generated TI param table; `VirusDesk.h` multi-page editor; engine wired into the host build at
+`SY_MAX_VOICES 16`; import/export Virus TI dumps; patch sync over the editor link. Gate: VST3
+builds, signs, installs; a Virus TI dump loads and audibly matches; `check_phase1.sh` green.
+
+**Stage 2 (device stream) — memory + CPU.**
+The D-section spike, then the part-engine integration (B), the `fx.c` FX port (C), `OBJ_UPVA_*`
+storage (E), `tools/gen_va_presets.py` + golden A/B. Gate: `build.sh` inside the app slot, all
+`_Static_assert`s pass, `tests/run_tests.sh` + `host/check_phase1.sh` green, CPU regression within
+budget, and an honest statement of what was and was not verified without hardware.
+
+**Stage 3 — device UI + sync.**
+LCD pages for the patch (8-knob window preserved), menu entries, editor SysEx round-trip
+device↔plugin, favourites/perform paths. Gate: the existing UI lint + page-inspector gates, plus a
+device loop with the owner (flash only on their explicit go-ahead, per the standing rule).
+
+## Files
+
+- new: `vendor/infekt/**`, `tools/gen_ti_params.py`, `tools/gen_va_presets.py`,
+  `plugin/StudioKEYS/VirusDesk.h`, `tests/va_*` (engine render + patch-map + preset A/B)
+- firmware: `engines.c` (ANALOG slot), `core.h` (engine hooks/arena decls), `eng_analog.c`
+  (replaced by the engine shim), `fx.c` (FX port), `audio.c` (shed → `sy_shed`), `voice.c`
+  (part-voice path), `storage.c`/`upreset.c`/`up_fm6.c`-style `up_va.c`, `params.c`, `app.ld`
+  (arena section), `tools/build.py` (size asserts)
+- plugin: `AnalogDesk.h`, `DeskParams.h`, `ImportBay.h`, `HostEngine.h`, `StudioKEYS.cpp/.h`,
+  `host/sk_host.c`, `CMakeLists.txt`
+- docs: `LICENSING.md`, `ATTRIBUTION.txt`, `VST_IMPLEMENTATION_PLAN.md` (Phase 8 already promises
+  Virus TI import/export — update it to the real engine)
+
+## Verification
+
+- `bash tests/run_tests.sh` and `bash host/check_phase1.sh` after every stage (both already run in
+  a throwaway HOME).
+- New: engine golden renders, patch-index map test vs `ImportBay.h`, preset A/B fidelity report,
+  `sizeof(sy_synth)` + pool/RAM assert output, CPU budget (`tests/target_budget.txt` currently
+  carries `analog_render 1932` — it will change and must be re-measured, not hand-edited).
+- Plugin: VST3 build/sign/install; load a real Virus TI single dump; compare against the device
+  render of the same patch (host parity test already exists: `tests/host_parity_test.c`).
+- Device: nothing is claimed as working until the owner flashes `build/studiokeys.fwsc` and
+  reports; the flash session follows the rig workflow (listener first, verified backup, owner
+  powers on) and needs their explicit go-ahead.
+
+## Open risks (call out, don't absorb)
+
+1. **RAM** is the binding constraint; Stage 2's spike decides the real voice count and whether the
+   device ships the engine at all.
+2. **Multi-track ANALOG**: one engine instance per track multiplies RAM. Default plan is a shared
+   pool with at most 2 ANALOG parts on device (their `HYB_MULTI`/`sy_multi_t` model), unlimited in
+   the plugin. If the spike says otherwise, ANALOG becomes single-part on device and that is stated
+   in the UI, not discovered by the player.
+3. **CPU**: single core, float engine, no `SY_CORES=2`. The measured voice pot plus `sy_shed` is the
+   safety net; expect a lower polyphony than the FM-1's dual-core 16.
+4. **Preset fidelity**: the old supersaw/HYPE characters may not map exactly onto a Virus-style
+   patch. The A/B report lists what changed; we do not silently rename a different sound as the old
+   preset.
+5. **Flash/XIP**: ~600 KB of engine C source. The app slot is enforced by `build.py:287`; the table
+   shrink and `-Os` config are what make it fit, and if it does not, the device keeps
+   `SKM_INFECT=0`.
+6. **Licensing/trademark**: GPL-3.0 throughout (compatible), attribution + additional-permission
+   file carried, no ROM, no Access branding or artwork, parameter *names* treated as facts.
+
+## Progress log
+
+- **Stage 0 complete, committed `34060b3`** ("Firmware/host: vendor the InfeKt VA engine and gate
+  it"). Vendored engine (InfeKt `91bb895`, gearmulator `6802b61` in `vendor/infekt/UPSTREAM.txt`),
+  `SKM_INFECT` default 0, six VA gates in `tests/run_tests.sh`, rename scan skips vendored
+  attribution files only. Host suite exit 0; `check_phase1.sh` exit 0.
+- **Gate D measured** (`tests/va_size_probe.c`, host): 576 B a voice; 147,496 B at 6 voices /
+  153,256 at 16 (delay 32768, 16-bit ring, 7 wave levels). Levers, each proven by a matrix row whose
+  header echoes the flags: delay 32768→8192 frees 16,384 B then floors at the `rv_buf[4096]` union
+  member; `SY_WAVE_LEVELS` is a header literal (`synth.h:37`, no `#ifndef`); `ch_buf` is fixed
+  (`synth.h:329`). With those patched in a build copy: **109,568 B at 6 voices** (110,720 at 8).
+  Against 10.7 KB free (1,912 RAM + 8,836 pool) the gap is ~32 KB after the FX-port `dly_buf` shrink
+  (~67 KB) → the overlay decision stays open (ANALOG vs SLICE/PHYS exclusive) or `SKM_INFECT=0`.
+- **Patch map gate** (`tests/va_patch_map_test.c`): 11/11. A26 is detune 0 vs 127 (envelope
+  contrast 1.351 → 2.546, bar 1.5) after a sweep showed saturation by 48; the earlier 64-vs-127 pair
+  read x1.10 and was re-based, not re-labelled.
+- **Packed-table gate**: `tools/make_va_engine.py` shrinks a `build/va_engine` copy (vendored tree
+  sha256-unchanged); max |diff| 1.97e-6 (shape 6) and 4.02e-7 (shape 67) against a 1e-5 bar, with an
+  LFO-routing positive control (sine vs wave 61 = 0.22) so the check cannot pass on an idle path.
+- **Stage 1, first artifact**: `tools/gen_ti_params.py` → `plugin/StudioKEYS/VirusParams.gen.h`.
+  The vendored JSON is not strict JSON (trailing comma at line 673; a bare `"` written as `'"'` in
+  the display tables under `regions`); the generator slices out `parameterdescriptions` alone,
+  normalizes only trailing commas, and requires the parsed count (654) to equal the raw `"page"`
+  keys. Page A is **found by signature** (17 shape, 26 detune, 40 cutoff, 94 key mode) = 112, B = 113
+  (matches `ImportBay.h`'s A5/A17/A26/A33/A37/A40/A42/A46/A49/A59-63/A91/A94). 254 of 256 bytes
+  named; A38 (ring volume) and B122 have no OsTIrus entry and stay unnamed rather than invented.
+  Header compiles (`cc -std=c++20 -fsyntax-only`), `--check` is byte-stable.
+- **Stage 1 pages**: the same JSON's `regions` array (43 regions, hierarchical) gives the desk's pages
+  from the source, not from taste: 32 page rows over the 254 named bytes, each a region's
+  contiguous byte runs (`Oscillator 1` 17..175 in 2 runs, `Filter 1` 8 runs, `Amp Env` 59..63 one).
+  A plugin-surface survey found the constraints the desk must respect: the firmware has only 12
+  `P_E*` slots, so ~250 parameters ride a patch-blob path (`sy_load_patch`), not host param ids;
+  `kNumCtrlTags` is 200; `gen_desk_params.py` requires exactly 8 labels per `EngineDesk`;
+  `AnalogToVirusPages` refills unmapped bytes from `FillVirusInitPages` (a bay edit destroys the
+  rest of the page).
+- **Stage 1 pages committed `f0d9f08`** ("VST/host: generate the OsTIrus parameter table and its
+  pages"): `tools/gen_ti_params.py`, `plugin/StudioKEYS/VirusParams.gen.h`, and the `--check` hook in
+  `host/check_phase1.sh`. Host suite exit 0, phase-1 gate exit 0.
+- **Firmware survey (read-only agent)**: the part voice has a ready home - `fx.c:308 part_buf[CTL]`
+  consumed by `mix_part` (`fx.c:376-430`); CTL is 32 against the engine's 128-frame block, so
+  `block()` renders 128 and the part drains 4 x 32. `voice_t` hooks in `track_render`
+  (`voice.c:752-851`). Shed path `audio.c:148-185` is where `sy_shed`/`sy_bud` hook in. The patch
+  side object: `up_rec_t` is 192 B (the patch cannot go in it); `up_fm6.c`'s tag + payload pattern
+  fits 14 patches per 3,840-B payload; `OBJ_UPRESET6` at `0xD5000` is allocated but never addressed
+  (90 slots) - the cheapest new home, and `0xDF000` is the one free sector. Protected:
+  0..0x3FFF, 0xC0000-0xC1FFF, 0xF4000-0xFDFFF, >=0xFF000. Tests that assert ANALOG and must change
+  with the engine: `tests/golden.txt` (23 preset, 4 mode, 6 sends, 1 slicer hashes),
+  `cpu_baseline.txt`, `target_budget.txt` (`analog_render 1932`), `regress.c`, `ui_test.c`.
