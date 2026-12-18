@@ -450,6 +450,11 @@ int sk_host_split_set(int32_t note, int32_t lo, int32_t hi);
  * Both set the track's engine and refresh FM6's macro view. Return 1 ok. */
 int sk_host_load_fm6_packed(const uint8_t *packed, uint32_t n);
 int sk_host_load_analog_values(const int16_t *values /* 12 */, uint32_t n);
+/* The 256-byte Virus patch of the selected track (the desk's full parameter set): load it (sets
+ * the ANALOG engine; 1 = ok) and read it back. The firmware keeps it per track beside the
+ * 12-value window; the INFECT engine reads it. */
+int sk_host_infekt_load_patch(const uint8_t *patch /* 256 */, uint32_t n);
+int sk_host_infekt_read_patch(uint8_t *patch /* 256 */, uint32_t n);
 /* Save a bay row's sound straight into NOR slot `slot` (drag I-* → Uxx). `kind`
  * 1 = FM6 packed voice, 2 = ANALOG values. Return 1 ok. */
 int sk_host_user_save_sound(uint32_t slot, int kind, const uint8_t *packed, const int16_t *values,

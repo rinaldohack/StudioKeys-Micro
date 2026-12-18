@@ -142,6 +142,28 @@ static int infekt_done(track_t *t, voice_t *v)
     return va_nheld[t - trk] == 0 && sy_voices_active(va_of(t)) <= 0;
 }
 
+/* the whole 256-byte patch of a track (the desk's load / read-back): the bytes the 12 firmware
+ * params own are re-synced so the next infekt_params does not overwrite an edit */
+static void infekt_patch_load(track_t *t, const uint8_t *patch)
+{
+    const uint32_t i = (uint32_t)(t - trk);
+    uint32_t k;
+    sy_synth *s = va_get(t);
+    memcpy(va_patch[i], patch, 256);
+    sy_load_patch(s, va_patch[i]);
+    for (k = 0; k < VA_NPARAM; k++)
+        va_seen[i][k] = -1;                 /* the next block re-reads the window over the patch */
+}
+
+static int infekt_patch_get(track_t *t, uint8_t *patch)
+{
+    const uint32_t i = (uint32_t)(t - trk);
+    if (!t || !patch)
+        return 0;
+    memcpy(patch, va_patch[i], 256);
+    return 1;
+}
+
 static uint16_t infekt_cost_of(const track_t *t)
 {
     (void) t;

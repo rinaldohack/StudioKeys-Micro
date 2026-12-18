@@ -35,7 +35,7 @@ static pthread_mutex_t sk_audio_mtx = PTHREAD_MUTEX_INITIALIZER;
 #ifdef SKM_VERSION
 #undef SKM_VERSION
 #endif
-#define SKM_VERSION "v1.0.6"
+#define SKM_VERSION "v1.0.7"
 
 /* Soft-cap must be visible before voice.c is pulled in via studiokeys_host.c. */
 static int sk_unleashed;
@@ -2802,6 +2802,40 @@ int sk_host_load_analog_values(const int16_t *values, uint32_t n)
     mixer_keep_save();
     ui.force = 1;
     return 1;
+}
+
+/* The whole 256-byte Virus patch of the selected track: the desk's full parameter set. The 12-value
+ * window above stays what the panel knobs edit; this is what the multi-page desk loads. */
+int sk_host_infekt_load_patch(const uint8_t *patch, uint32_t n)
+{
+#if SKM_INFECT
+    if (!patch || n < 256u)
+        return 0;
+    sk_host_undo_mark();
+    if (TSEL->eng_req % NENGINES != 0u /* ENGI_ANALOG */)
+        set_engine_of(TSEL, 0u);
+    infekt_patch_load(TSEL, patch);
+    TSEL->user = 0;
+    preset_hinted();
+    mixer_keep_save();
+    ui.force = 1;
+    return 1;
+#else
+    (void)patch; (void)n;
+    return 0;                          /* no INFECT engine in this build */
+#endif
+}
+
+int sk_host_infekt_read_patch(uint8_t *patch, uint32_t n)
+{
+#if SKM_INFECT
+    if (!patch || n < 256u)
+        return 0;
+    return infekt_patch_get(TSEL, patch);
+#else
+    (void)patch; (void)n;
+    return 0;
+#endif
 }
 
 /* Drag I-* → Uxx: write a bay sound straight into NOR slot. kind 1 = FM6 packed
