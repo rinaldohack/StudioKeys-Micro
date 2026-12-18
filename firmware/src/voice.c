@@ -715,6 +715,8 @@ static void engine_block(track_t *t)
                 trk_note_on(t, t->xp_note[i], t->xp_vel[i]);
         }
     }
+    if (t->engine != ENGI_FM6)                          /* the audio-owned effective patch expires outside FM6 (#315) */
+        fm6_eff_drop(t);
     for (i = 0; i < 12u; i++)                          /* the engine's own values, for a later fade */
         t->pe_old[i] = t->p[P_E0 + i];
 }

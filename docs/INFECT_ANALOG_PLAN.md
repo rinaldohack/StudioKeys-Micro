@@ -313,3 +313,19 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   `SKM_INFECT=1` (`plugin/StudioKEYS/CMakeLists.txt`, verified in flags.make: `-DSKM_INFECT=1
   -DVOICE_POOL=128`); the `sk_va` library is already in the link. VST3 builds, signs, installs;
   host suite and phase-1 exit 0. So the companion now runs the INFECT engine the desk drives.
+
+- **Felucca upstream audit (between plan rounds)**: hugged felucca/main 1.8.5 (f5b8b5d) against our fork
+  (base 1.0.5.2). Felucca has **no SMK-37 board layer** (only a README mention); its post-1.7.0 work is
+  mostly UI/feature/restructure (engines and HAL became submodules), so most of it is not safely
+  portable. Ported the small bug fixes that apply to our code:
+  - LOFI tone filter mulq15 split to fit 32 bits (Felucca-Engines 16e436e, via d2e4a6e)
+  - TRIO retrigger keeps the filter state (`keep = 0x03`, #321); two TRIO golden hashes updated
+  - FX latch on during a hold ends the momentary effect on key-up (#313, perform.c half)
+  - Editor SysEx vs OTA dispatch race (#312): ed_service returns 1 only for a held non-editor frame
+  - FM6 effective patch expires outside FM6 (#315): 32-bit pgen/gen, RING_PUBLISH, fm6_eff_drop
+  - Clock tempo gate (#345): 24-clock window, 0.5 % gate, EMA 7:1 (adapted: no NUDGE/clk_pos here)
+  Already present in our tree before this pass: #265, #282, #304, ebdf867, 1a3bc4a (via 3277326 and later
+  cherry-picks). Not applicable: #344 (no 16-step phrase format), UC25HQ80 (#320/#346, FM-1 flash),
+  LCD ST7789V init (#334/#338/#339, SMK-37 has its own init), USB audio macOS (#322), AFTERTOUCH
+  (feature, no key pressure on the SMK-37), five-colour palettes, UI/step-recording changes,
+  ADPCM engine, PHASE engine bump.

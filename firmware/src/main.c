@@ -233,8 +233,8 @@ static void fm1_main(void)
 #if SKM_OTA
         sk_link_service();                              /* cable-3 SKL lock SysEx */
         skl_rate_service();                             /* P6h: the measured clock to the plug-in */
-        ed_service();                                   /* web editor SysEx */
-        ota_service();                                  /* M-UPGRADE handshake */
+        if (ed_service())                               /* OTA only for a held non-editor frame */
+            ota_service();                              /* M-UPGRADE handshake */
         if (usb.ota_req) {                              /* M-UPGRADE upgrade command */
             usb.ota_req = 0;
             panic_req = (1u << NTRK) - 1u;               /* every track (bit per track) */
