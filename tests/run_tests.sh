@@ -514,6 +514,23 @@ cc -O2 -fno-fast-math -ffp-contract=off -DSY_I24_ONLY -DSY_NO_SOFTCLIP -Ihost -I
    "$VA"/sy_waves.c "$VA"/sy_dist_tab.c "$VA"/sy_arp_tab.c "$VA"/sy_hyb_lfow.c "$VA"/sy_fx.c "$VA"/sy_cln_rv.c -lm
 run "VA: the host wrapper is bit-identical to the engine (parts, patch, live byte)" "$OUT/sk_va_test"
 
+# INFECT inside the firmware stack: the part voice (trk_note_on / track_render) against a direct
+# engine render. Two processes, one per side: the engine keeps process-global state, so two
+# instances in one process are not bit-comparable (this test proved exactly that).
+cc -O2 -w -ffp-contract=off -DSKM_INFECT=1 -Ibuild/gen -Ifirmware/src -I"$VA" -o "$OUT/va_fw_test" \
+   tests/va_fw_test.c "$VA"/synth.c "$VA"/sy_voice.c "$VA"/sy_tables.c "$VA"/sy_waves.c \
+   "$VA"/sy_dist_tab.c "$VA"/sy_arp_tab.c "$VA"/sy_hyb_lfow.c "$VA"/sy_fx.c "$VA"/sy_cln_rv.c -lm
+"$OUT/va_fw_test" fw > "$OUT/va_fw.txt" 2> "$OUT/va_fw.err"
+"$OUT/va_fw_test" ref > "$OUT/va_ref.txt"
+if cmp -s "$OUT/va_fw.txt" "$OUT/va_ref.txt"; then
+    echo "== VA: the firmware part voice is bit-identical to the engine ok"
+    sed 's/^/    /' "$OUT/va_fw.err"
+else
+    echo "== VA: the firmware part voice differs from the engine FAIL"
+    diff "$OUT/va_fw.txt" "$OUT/va_ref.txt" | head -6 | sed 's/^/    /'
+    fail=$((fail + 1))
+fi
+
 # positive control: the routed LFO must be audible, or the comparison above proves nothing
 "$OUT/va_dump_float" 320 67=100 68=6 207=24 208=127 > "$OUT/va_wave.f32"
 "$OUT/va_dump_float" 320 67=100 68=0 207=24 208=127 > "$OUT/va_sine.f32"
