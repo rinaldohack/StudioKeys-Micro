@@ -18,6 +18,7 @@ CCFLAGS=(-O2 -ffp-contract=off -w -DVOICE_POOL=128)
 
 echo "== desk labels vs firmware =="
 python3 tools/gen_desk_params.py --check
+python3 tools/gen_ti_params.py --check
 
 echo "== page inspector regenerate + count =="
 # --check regenerates in memory and compares: the page count follows params.c, so it is not
