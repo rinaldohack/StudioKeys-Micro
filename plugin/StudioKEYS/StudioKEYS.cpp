@@ -794,14 +794,26 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         mVirusDesk.page = pg;
         mRebuildPending.store(true);
       };
-      mVirusDesk.onEdit = [this]() { mDeskDirty.store(true); };
+      auto easyFw = [pe0](int i) -> uint32_t {
+        return i < 8 ? pe0 + (uint32_t) i
+                     : (uint32_t) (i == 8 ? kParamAttack : i == 9 ? kParamDecay : i == 10 ? kParamSustain : kParamRelease);
+      };
+      mVirusDesk.onEdit = [this, easyFw]() {
+        /* page 0's bytes are the 8-knob window + ADSR: push them to the firmware params the old
+         * Easy Edit drove (sk_host_set_param from a desk handler is the SkParamKnob path). Bytes
+         * on the other pages stay in the patch until the editor link carries them. */
+        int n = 0;
+        const int* eb = skvirus::EasyBytes(&n);
+        for (int i = 0; i < n; ++i)
+          sk_host_set_param(easyFw(i), mVirusDesk.patch[(size_t) eb[i]]);
+        mDeskDirty.store(true);
+      };
       {
         /* start the page from the current 8-knob window, so page 0 shows what the strip shows */
         int n = 0;
         const int* eb = skvirus::EasyBytes(&n);
         for (int i = 0; i < n; ++i) {
-          const uint32_t fw = (i < 8) ? (pe0 + (uint32_t) i) : (uint32_t) (i == 8 ? kParamAttack : i == 9 ? kParamDecay : i == 10 ? kParamSustain : kParamRelease);
-          const int32_t v = sk_host_get_param(fw);
+          const int32_t v = sk_host_get_param(easyFw(i));
           if (v >= 0 && v <= 255) mVirusDesk.patch[(size_t) eb[i]] = (uint8_t) v;
         }
       }

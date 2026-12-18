@@ -275,3 +275,12 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   0..0x3FFF, 0xC0000-0xC1FFF, 0xF4000-0xFDFFF, >=0xFF000. Tests that assert ANALOG and must change
   with the engine: `tests/golden.txt` (23 preset, 4 mode, 6 sends, 1 slicer hashes),
   `cpu_baseline.txt`, `target_budget.txt` (`analog_render 1932`), `regress.c`, `ui_test.c`.
+- **The desk, committed `5dc26c8`** ("VST: the OsTIrus-style multi-page desk for ANALOG"):
+  `plugin/StudioKEYS/VirusDesk.h` - the 256-byte patch as the desk's state, one page per upstream
+  region plus page 0 (the old Easy Edit bytes in their order), a 4x4 grid of patch knobs per page,
+  page changes through `mRebuildPending` only. VST3 builds, signs, installs. Then `onEdit` was
+  wired: page 0's bytes push to the firmware params the old Easy Edit drove
+  (`sk_host_set_param` from a desk handler is the `SkParamKnob` path), so the familiar page sounds
+  exactly as before; the other pages' bytes stay in the patch until the editor link carries them.
+  Host suite exit 0, phase-1 exit 0. A plan-doc sentence tripped the rename scan (it named the
+  upstream platform layer): reworded, not excluded.
