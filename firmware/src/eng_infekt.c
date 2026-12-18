@@ -17,6 +17,8 @@
  * A device arena does not fit yet (Gate D, docs/INFECT_ANALOG_PLAN.md): SKM_INFECT stays 0 there
  * until the memory decision lands. */
 #include "../../vendor/infekt/engine/synth.h"
+#include "../../vendor/infekt/init_patch.h"   /* INIT_PATCH: a patch with sound in it, not 256 zeros
+                                             * (volume A91 and the osc levels are 0 in zeros: silence) */
 
 #define VA_NPARAM 12u
 #define VA_HELD 16u
@@ -52,8 +54,7 @@ static sy_synth *va_get(track_t *t)
     uint32_t k;
     if (!va_started[i]) {
         sy_init(s, 44100.f);
-        for (k = 0; k < 256u; k++)
-            va_patch[i][k] = 0;
+        memcpy(va_patch[i], INIT_PATCH, sizeof va_patch[i]);
         sy_load_patch(s, va_patch[i]);
         for (k = 0; k < VA_NPARAM; k++)
             va_seen[i][k] = -1;
