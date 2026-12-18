@@ -5,6 +5,9 @@
  * factory patterns (SEQ > PATTERNS) and the parts' sounds at power-on. */
 #include "dsp.c"
 #include "eng_analog.c"
+#if SKM_INFECT
+#include "eng_infekt.c"         /* INFECT: ANALOG as the vendored InfeKt engine (reuses ANALOG's tables) */
+#endif
 #include "eng_phase.c"
 #include "eng_lofi.c"
 #include "eng_sample.c"
@@ -26,7 +29,11 @@
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
 static const engine_t *const ENGINES[NENGINES] = {
+#if SKM_INFECT
+    &ENG_INFECT,                 /* 0: the same slot and number, the InfeKt engine behind it */
+#else
     &ENG_ANALOG,                 /* 0 */
+#endif
 #if SKM_FM4
     &ENG_DIGITAL,                /* 1 (ENGI_DIGITAL) */
 #else
