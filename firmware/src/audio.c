@@ -178,6 +178,9 @@ static void shed_voice(void)
             best = v;
     }
     if (best) {
+        const uint8_t pt = best->part;
+        if (pt != VOICE_FREE && ENGINES[trk[pt].engine]->shed1)
+            ENGINES[trk[pt].engine]->shed1(&trk[pt]);       /* engine-owned voices (INFECT) */
         voice_kill(best);
         shed_count++;
     }

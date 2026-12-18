@@ -300,6 +300,11 @@ typedef struct {                 /* an engine (engines.c ENGINES[]; the eng_*.c 
     /* optional: the cost of THIS part's voice (ANALOG's seven-saw waves cost 4x its two-oscillator
      * ones). 0 = engine_t.cost */
     uint16_t (*cost_of)(const struct track *t);
+    /* Optional, for an engine that owns its polyphony (INFECT: the whole sy_synth renders a block
+     * and the firmware part voice only drains it). NULL everywhere else. */
+    void (*note_off)(struct track *t, uint32_t note); /* a note was released: forward it (SY_MIDI 0x80) */
+    void (*shed1)(struct track *t);                   /* the budget is full: fade one engine voice (sy_shed) */
+    void (*panic)(struct track *t);                   /* all off / engine switch / reset: silence it (sy_all_off) */
 } engine_t;
 
 /* ------------------------------------------------- tracks, the song --- */

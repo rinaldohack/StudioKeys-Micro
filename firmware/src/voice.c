@@ -202,6 +202,10 @@ void voices_reset(void)
     memset(vpool, 0, sizeof vpool);
     for (i = 0; i < VOICE_POOL; i++)
         vpool[i].part = VOICE_FREE;
+    for (i = 0; i < NTRK; i++)                          /* engine-owned voices too (INFECT); the
+                                                        * engine may not be set up yet */
+        if (trk[i].engine < NENGINES && ENGINES[trk[i].engine]->panic)
+            ENGINES[trk[i].engine]->panic(&trk[i]);
     vcap = SKM_VOICE_LOAD;
     obs_have = 0;                                       /* the first sounding half is a fresh measurement */
     obs_slope = 0;
@@ -650,6 +654,8 @@ static void trk_note_off(track_t *t, uint32_t note)
             vpool[i].gate = 0;
             vpool[i].stage = 3;
         }
+    if (ENGINES[t->engine]->note_off)                   /* an engine that owns its polyphony (INFECT) */
+        ENGINES[t->engine]->note_off(t, note);
 }
 
 static void trk_all_off(track_t *t)
@@ -663,6 +669,8 @@ static void trk_all_off(track_t *t)
     t->nmono = 0;
     t->mono_note = 0;
     t->xp_n = 0;
+    if (ENGINES[t->engine]->panic)                      /* an engine that owns its polyphony (INFECT) */
+        ENGINES[t->engine]->panic(t);
 }
 
 /* engine switch, at each block start (events_block), before any note of the block. The UI writes
@@ -694,6 +702,8 @@ static void engine_block(track_t *t)
             memset(v, 0, sizeof *v);
             v->part = VOICE_FREE;
         }
+        if (ENGINES[t->engine]->panic)                  /* the old engine's own voices go with it */
+            ENGINES[t->engine]->panic(t);
         t->engine = eng_idx(t->eng_req);
         t->xf_on = 0;
         t->nmono = 0;
