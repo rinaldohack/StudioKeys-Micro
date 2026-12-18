@@ -309,3 +309,7 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   process differed by 1 LSB (94 samples), across processes the firmware part-voice render is
   bit-identical (1024/1024, cmp clean). Release check: the part voice ends after the engine's
   release (659 halves), a second note sounds. Wired into tests/run_tests.sh.
+- **VST on INFECT `v1.0.6`**: `sk_host` (the VST's native host target) now compiles with
+  `SKM_INFECT=1` (`plugin/StudioKEYS/CMakeLists.txt`, verified in flags.make: `-DSKM_INFECT=1
+  -DVOICE_POOL=128`); the `sk_va` library is already in the link. VST3 builds, signs, installs;
+  host suite and phase-1 exit 0. So the companion now runs the INFECT engine the desk drives.

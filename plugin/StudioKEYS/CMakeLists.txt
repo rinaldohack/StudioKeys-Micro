@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.14)
 # Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs)
 # The StudioKEYS companion, its SMK-37 surface and UI (Hügelton Instruments: the GPL engine).
-project(StudioKEYS VERSION 1.0.5)
+project(StudioKEYS VERSION 1.0.6)
 
 if(NOT DEFINED IPLUG2_DIR)
   set(IPLUG2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/iPlug2" CACHE PATH "iPlug2 root directory")
@@ -103,7 +103,7 @@ if(EXISTS "${SK_HOST_DIR}/sk_host.c" AND EXISTS "${SK_HOST_DIR}/sk_host.h")
     "${SK_GEN_DIR}"
   )
   target_compile_options(sk_host PRIVATE -O2 -ffp-contract=off -w)
-  target_compile_definitions(sk_host PRIVATE VOICE_POOL=128)
+  target_compile_definitions(sk_host PRIVATE VOICE_POOL=128 SKM_INFECT=1)
   if(NOT WIN32)
     target_link_libraries(sk_host PUBLIC m)
   endif()
