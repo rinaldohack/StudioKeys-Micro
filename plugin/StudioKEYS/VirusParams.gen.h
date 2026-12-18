@@ -265,42 +265,156 @@ static constexpr TIParam kTIParams[] = {
 };
 static constexpr int kTIParamCount = sizeof kTIParams / sizeof kTIParams[0];
 
-struct TIPage { const char *group, *title; int16_t first, last, nruns; };   /* the region's byte runs (runs), between first and last */
+struct TIPage { const char *group, *title; int16_t first, last, runs0, nruns; };   /* its byte runs are kTIPageRuns[runs0 .. runs0+nruns) */
 static constexpr int kTIPageSlots = 16;   /* runs a page row shows at most */
 
+static constexpr int16_t kTIPageRuns[][2] = {
+  {17, 21},
+  {175, 175},
+  /* Oscillators: Oscillator 1, 2 runs from 0 */
+  {22, 31},
+  {162, 162},
+  {176, 176},
+  {178, 178},
+  /* Oscillators: Oscillator 2, 4 runs from 2 */
+  {169, 172},
+  /* Oscillators: Oscillator 3, 1 runs from 6 */
+  {33, 36},
+  {50, 50},
+  {163, 163},
+  {177, 177},
+  {255, 255},
+  /* Oscillators: Osc Common, 5 runs from 7 */
+  {37, 37},
+  {39, 39},
+  /* Oscillators: Noise, 2 runs from 12 */
+  {40, 40},
+  {42, 42},
+  {44, 44},
+  {46, 46},
+  {51, 51},
+  {158, 158},
+  {182, 182},
+  {184, 184},
+  /* Filters: Filter 1, 8 runs from 14 */
+  {41, 41},
+  {43, 43},
+  {45, 45},
+  {47, 47},
+  {52, 52},
+  {159, 160},
+  {183, 183},
+  {185, 185},
+  /* Filters: Filter 2, 8 runs from 22 */
+  {48, 49},
+  {53, 53},
+  {161, 161},
+  /* Filters: Filters Common, 3 runs from 30 */
+  {54, 58},
+  /* Filters: Filter Env, 1 runs from 33 */
+  {59, 63},
+  /* Amp Env: Amp Env, 1 runs from 34 */
+  {67, 78},
+  {146, 146},
+  {207, 208},
+  /* LFOs: LFO 1, 3 runs from 35 */
+  {79, 90},
+  {147, 147},
+  {209, 210},
+  /* LFOs: LFO 2, 3 runs from 38 */
+  {135, 141},
+  {149, 149},
+  /* LFOs: LFO 3, 2 runs from 41 */
+  {91, 91},
+  {186, 186},
+  {188, 189},
+  /* Amp: Amp, 3 runs from 43 */
+  {93, 94},
+  {153, 156},
+  /* Common: Common, 2 runs from 46 */
+  {103, 111},
+  /* Effects: Chorus, 1 runs from 48 */
+  {112, 119},
+  {148, 148},
+  /* Effects: Delay, 2 runs from 49 */
+  {130, 134},
+  {143, 143},
+  {145, 145},
+  /* Arpeggiator: Arpeggiator, 3 runs from 51 */
+  {164, 164},
+  /* Effects: Punch Intensity, 1 runs from 54 */
+  {227, 227},
+  /* Input: Input, 1 runs from 55 */
+  {192, 194},
+  /* Modulation Slots: Assign 1, 1 runs from 56 */
+  {195, 199},
+  /* Modulation Slots: Assign 2, 1 runs from 57 */
+  {200, 206},
+  /* Modulation Slots: Assign 3, 1 runs from 58 */
+  {231, 233},
+  /* Modulation Slots: Assign 4, 1 runs from 59 */
+  {234, 236},
+  /* Modulation Slots: Assign 5, 1 runs from 60 */
+  {237, 239},
+  /* Modulation Slots: Assign 6, 1 runs from 61 */
+  {212, 218},
+  /* Effects: Phaser, 1 runs from 62 */
+  {173, 174},
+  {220, 224},
+  /* Effects: Equalizer, 2 runs from 63 */
+  {225, 226},
+  /* Effects: Analog Boost, 1 runs from 65 */
+  {228, 229},
+  /* Effects: Distortion, 1 runs from 66 */
+  {40, 43},
+  {46, 48},
+  {54, 55},
+  {57, 58},
+  {160, 160},
+  {167, 167},
+  {250, 250},
+  /* Vocoder: Vocoder, 7 runs from 67 */
+  {54, 54},
+  {56, 56},
+  {58, 58},
+  {166, 166},
+  /* Input Follower: Input Follower, 4 runs from 74 */
+};
+static constexpr int kTIPageRunCount = sizeof kTIPageRuns / sizeof kTIPageRuns[0];
+
 static constexpr TIPage kTIPages[] = {
-  {"Oscillators", "Oscillator 1", 17, 175, 2},
-  {"Oscillators", "Oscillator 2", 22, 178, 4},
-  {"Oscillators", "Oscillator 3", 169, 172, 1},
-  {"Oscillators", "Osc Common", 33, 255, 5},
-  {"Oscillators", "Noise", 37, 39, 2},
-  {"Filters", "Filter 1", 40, 184, 8},
-  {"Filters", "Filter 2", 41, 185, 8},
-  {"Filters", "Filters Common", 48, 161, 3},
-  {"Filters", "Filter Env", 54, 58, 1},
-  {"Amp Env", "Amp Env", 59, 63, 1},
-  {"LFOs", "LFO 1", 67, 208, 3},
-  {"LFOs", "LFO 2", 79, 210, 3},
-  {"LFOs", "LFO 3", 135, 149, 2},
-  {"Amp", "Amp", 91, 189, 3},
-  {"Common", "Common", 93, 156, 2},
-  {"Effects", "Chorus", 103, 111, 1},
-  {"Effects", "Delay", 112, 148, 2},
-  {"Arpeggiator", "Arpeggiator", 130, 145, 3},
-  {"Effects", "Punch Intensity", 164, 164, 1},
-  {"Input", "Input", 227, 227, 1},
-  {"Modulation Slots", "Assign 1", 192, 194, 1},
-  {"Modulation Slots", "Assign 2", 195, 199, 1},
-  {"Modulation Slots", "Assign 3", 200, 206, 1},
-  {"Modulation Slots", "Assign 4", 231, 233, 1},
-  {"Modulation Slots", "Assign 5", 234, 236, 1},
-  {"Modulation Slots", "Assign 6", 237, 239, 1},
-  {"Effects", "Phaser", 212, 218, 1},
-  {"Effects", "Equalizer", 173, 224, 2},
-  {"Effects", "Analog Boost", 225, 226, 1},
-  {"Effects", "Distortion", 228, 229, 1},
-  {"Vocoder", "Vocoder", 40, 250, 7},
-  {"Input Follower", "Input Follower", 54, 166, 4},
+  {"Oscillators", "Oscillator 1", 17, 175, 0, 2},
+  {"Oscillators", "Oscillator 2", 22, 178, 2, 4},
+  {"Oscillators", "Oscillator 3", 169, 172, 6, 1},
+  {"Oscillators", "Osc Common", 33, 255, 7, 5},
+  {"Oscillators", "Noise", 37, 39, 12, 2},
+  {"Filters", "Filter 1", 40, 184, 14, 8},
+  {"Filters", "Filter 2", 41, 185, 22, 8},
+  {"Filters", "Filters Common", 48, 161, 30, 3},
+  {"Filters", "Filter Env", 54, 58, 33, 1},
+  {"Amp Env", "Amp Env", 59, 63, 34, 1},
+  {"LFOs", "LFO 1", 67, 208, 35, 3},
+  {"LFOs", "LFO 2", 79, 210, 38, 3},
+  {"LFOs", "LFO 3", 135, 149, 41, 2},
+  {"Amp", "Amp", 91, 189, 43, 3},
+  {"Common", "Common", 93, 156, 46, 2},
+  {"Effects", "Chorus", 103, 111, 48, 1},
+  {"Effects", "Delay", 112, 148, 49, 2},
+  {"Arpeggiator", "Arpeggiator", 130, 145, 51, 3},
+  {"Effects", "Punch Intensity", 164, 164, 54, 1},
+  {"Input", "Input", 227, 227, 55, 1},
+  {"Modulation Slots", "Assign 1", 192, 194, 56, 1},
+  {"Modulation Slots", "Assign 2", 195, 199, 57, 1},
+  {"Modulation Slots", "Assign 3", 200, 206, 58, 1},
+  {"Modulation Slots", "Assign 4", 231, 233, 59, 1},
+  {"Modulation Slots", "Assign 5", 234, 236, 60, 1},
+  {"Modulation Slots", "Assign 6", 237, 239, 61, 1},
+  {"Effects", "Phaser", 212, 218, 62, 1},
+  {"Effects", "Equalizer", 173, 224, 63, 2},
+  {"Effects", "Analog Boost", 225, 226, 65, 1},
+  {"Effects", "Distortion", 228, 229, 66, 1},
+  {"Vocoder", "Vocoder", 40, 250, 67, 7},
+  {"Input Follower", "Input Follower", 54, 166, 74, 4},
 };
 static constexpr int kTIPageCount = sizeof kTIPages / sizeof kTIPages[0];
 

@@ -138,27 +138,41 @@ def render(d, regs, parent):
             cstr(e["name"]), b, alt))
     out += ["};", "static constexpr int kTIParamCount = sizeof kTIParams / sizeof kTIParams[0];", ""]
     # the pages: the upstream's regions, each name resolved to its patch byte (skipped when it has none)
-    out += ["struct TIPage { const char *group, *title; int16_t first, last, nruns; };   /* the region's byte runs (runs), between first and last */",
+    out += ["struct TIPage { const char *group, *title; int16_t first, last, runs0, nruns; };   /* its byte runs are kTIPageRuns[runs0 .. runs0+nruns) */",
             "static constexpr int kTIPageSlots = 16;   /* runs a page row shows at most */",
-            "", "static constexpr TIPage kTIPages[] = {"]
+            "",
+            "static constexpr int16_t kTIPageRuns[][2] = {"]
     np = 0
+    runs_all = []
     for r in regs:
         bs = [name_byte[n] for n in r["parameters"] if n in name_byte]
         if not bs:
             continue                           # nothing of it in the single patch (multi, arp extras)
         # A region gathers parameters from all over the patch (Chorus LFO shape is next to the LFOs),
-        # so consecutive byte runs are the unit: a page is a run, and a region is its runs in byte order.
+        # so consecutive byte runs are the unit: a page is a region, and its runs are kept.
         runs = []
         for b in sorted(set(bs)):
             if runs and b == runs[-1][1] + 1:
                 runs[-1][1] = b
             else:
                 runs.append([b, b])
+        if len(runs) > 16:
+            sys.exit("gen_ti_params: %s has %d runs, kTIPageSlots is 16" % (r["id"], len(runs)))
         g = parent.get(r["id"], r["name"])
-        for k in range(0, len(runs), 16):
-            chunk = runs[k:k + 16]
-            out.append("  {%s, %s, %d, %d, %d}," % (cstr(g), cstr(r["name"]), chunk[0][0], chunk[-1][1], len(chunk)))
-            np += 1
+        runs_all.append((g, r["name"], runs))
+        np += 1
+    base = 0
+    for g, title, runs in runs_all:
+        for a, b in runs:
+            out.append("  {%d, %d}," % (a, b))
+        out.append("  /* %s: %s, %d runs from %d */" % (g, title, len(runs), base))
+        base += len(runs)
+    out += ["};", "static constexpr int kTIPageRunCount = sizeof kTIPageRuns / sizeof kTIPageRuns[0];", ""]
+    out += ["static constexpr TIPage kTIPages[] = {"]
+    base = 0
+    for g, title, runs in runs_all:
+        out.append("  {%s, %s, %d, %d, %d, %d}," % (cstr(g), cstr(title), runs[0][0], runs[-1][1], base, len(runs)))
+        base += len(runs)
     out += ["};", "static constexpr int kTIPageCount = sizeof kTIPages / sizeof kTIPages[0];",
             "",
             "}  // namespace skvirus", ""]
