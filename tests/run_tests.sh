@@ -507,6 +507,13 @@ done
 if [ $ok -eq 1 ]; then echo "== VA: the packed LFO tables match the float originals ok"
 else echo "== VA: packed LFO tables drift FAIL"; fail=$((fail + 1)); fi
 
+# the host VA wrapper (host/sk_va.c): the desk's engine. It must add nothing to the engine -
+# its render is bit-identical to a direct sy_synth render (tests/sk_va_test.c).
+cc -O2 -fno-fast-math -ffp-contract=off -DSY_I24_ONLY -DSY_NO_SOFTCLIP -Ihost -I"$VA" -Ivendor/infekt -w \
+   -o "$OUT/sk_va_test" tests/sk_va_test.c host/sk_va.c "$VA"/synth.c "$VA"/sy_voice.c "$VA"/sy_tables.c \
+   "$VA"/sy_waves.c "$VA"/sy_dist_tab.c "$VA"/sy_arp_tab.c "$VA"/sy_hyb_lfow.c "$VA"/sy_fx.c "$VA"/sy_cln_rv.c -lm
+run "VA: the host wrapper is bit-identical to the engine (parts, patch, live byte)" "$OUT/sk_va_test"
+
 # positive control: the routed LFO must be audible, or the comparison above proves nothing
 "$OUT/va_dump_float" 320 67=100 68=6 207=24 208=127 > "$OUT/va_wave.f32"
 "$OUT/va_dump_float" 320 67=100 68=0 207=24 208=127 > "$OUT/va_sine.f32"

@@ -13,6 +13,7 @@ find_package(iPlug2 REQUIRED)
 set(SK_HOST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../host")
 set(SK_FW_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../firmware/src")
 set(SK_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../build/gen")
+set(SK_VA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../vendor/infekt/engine")
 
 option(STUDIOKEYS_BUILD_APP "Build standalone APP (needs full Xcode.app ibtool on macOS)" OFF)
 if(APPLE AND NOT STUDIOKEYS_BUILD_APP)
@@ -72,6 +73,25 @@ endif()
 
 set(STUDIOKEYS_LINK iPlug2::Extras::Synth)
 set(STUDIOKEYS_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# The InfeKt VA engine (vendor/infekt/engine, GPL-3.0) behind host/sk_va.c: the desk's engine.
+# Its own TUs, pinned float evaluation like tests/run_tests.sh; the firmware still builds ANALOG
+# until SKM_INFECT is 1.
+if(EXISTS "${SK_VA_DIR}/synth.c")
+  message(STATUS "StudioKEYS: linking the VA engine from ${SK_VA_DIR}")
+  add_library(sk_va STATIC
+    "${SK_HOST_DIR}/sk_va.c"
+    "${SK_VA_DIR}/synth.c" "${SK_VA_DIR}/sy_voice.c" "${SK_VA_DIR}/sy_tables.c"
+    "${SK_VA_DIR}/sy_waves.c" "${SK_VA_DIR}/sy_dist_tab.c" "${SK_VA_DIR}/sy_arp_tab.c"
+    "${SK_VA_DIR}/sy_hyb_lfow.c" "${SK_VA_DIR}/sy_fx.c" "${SK_VA_DIR}/sy_cln_rv.c")
+  set_target_properties(sk_va PROPERTIES LINKER_LANGUAGE C)
+  target_include_directories(sk_va PUBLIC "${SK_HOST_DIR}" "${SK_VA_DIR}")
+  target_compile_options(sk_va PRIVATE -O2 -fno-fast-math -ffp-contract=off -w -DSY_I24_ONLY -DSY_NO_SOFTCLIP)
+  if(NOT WIN32)
+    target_link_libraries(sk_va PUBLIC m)
+  endif()
+  list(APPEND STUDIOKEYS_LINK sk_va)
+endif()
 
 if(EXISTS "${SK_HOST_DIR}/sk_host.c" AND EXISTS "${SK_HOST_DIR}/sk_host.h")
   message(STATUS "StudioKEYS: linking native host from ${SK_HOST_DIR}")
