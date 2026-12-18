@@ -284,3 +284,28 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   exactly as before; the other pages' bytes stay in the patch until the editor link carries them.
   Host suite exit 0, phase-1 exit 0. A plan-doc sentence tripped the rename scan (it named the
   upstream platform layer): reworded, not excluded.
+
+- **Stage 1 pages committed `f0d9f08`** (later extended by `ba22fae`): `tools/gen_ti_params.py` +
+  `VirusParams.gen.h` (254 named bytes, 32 pages from the upstream regions, runs table), `--check`
+  in `host/check_phase1.sh`.
+- **Host wrapper `fec4e28`**: `host/sk_va.[ch]` + `tests/sk_va_test.c` (bit-identical to the engine,
+  parts isolated, live byte after the 2-block latency), the `sk_va` CMake library.
+- **The desk `5dc26c8` + `4d42cfe`**: `plugin/StudioKEYS/VirusDesk.h` (256-byte patch state, page 0 =
+  Easy Edit, then the 32 upstream pages, 4x4 patch knobs, page changes through mRebuildPending);
+  page 0 pushes to the firmware params the old desk drove. `1c86e19` (v1.0.1): a TI dump's whole
+  page reaches the desk (`BayRow::tiPage`).
+- **Firmware hooks `fab13f5` (v1.0.2)**: `engine_t` gains optional `.note_off`, `.shed1`, `.panic`
+  (NULL everywhere; called from trk_note_off, trk_all_off, engine switch, voices_reset, shed_voice).
+- **INFECT `dc756ce` (v1.0.3)**: `firmware/src/eng_infekt.c` behind SKM_INFECT (default 0):
+  one sy_synth per track, one part voice (poly 1) draining 128-frame blocks as 4x32, 8-knob window
+  + ADSR -> 12 patch bytes via sy_set_param_queued, notes via sy_midi, hooks wired. Included after
+  eng_analog.c to reuse its static tables. SKM_INFECT=1 syntax-checks clean.
+- **INIT patch `5475e8a` (v1.0.4)**: the first INFECT render was silent - a zero patch has volume
+  A91 and the osc levels at 0; it now starts from vendor/infekt/init_patch.h. hostsim with
+  SKM_INFECT=1 renders the ANALOG preset: peak 5232, rms 1215.8 (old engine 17482 / 4988.4) - not
+  silence, not identical; the level difference is not explained yet.
+- **va_fw gate `7b16af0` (v1.0.5)**: `tests/va_fw_test.c`, two processes (fw / ref) because the
+  engine keeps process-global state (sy_work, cached tables) - two instances interleaved in one
+  process differed by 1 LSB (94 samples), across processes the firmware part-voice render is
+  bit-identical (1024/1024, cmp clean). Release check: the part voice ends after the engine's
+  release (659 halves), a second note sounds. Wired into tests/run_tests.sh.
