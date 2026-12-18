@@ -17,6 +17,9 @@ struct BayRow
   int glmode = 0;
   std::vector<uint8_t> converted;
   std::vector<uint8_t> original;
+  /* A Virus TI single dump's whole 256-byte page (page A + B), when the row came from one:
+   * `converted` keeps the firmware's 24-byte ANALOG blob, this keeps every byte the desk edits. */
+  std::vector<uint8_t> tiPage;
 };
 
 /*
@@ -364,6 +367,7 @@ public:
           row.engine = "ANALOG";
           row.glmode = 0;
           AnalogBlobPack(row.converted, an);
+          row.tiPage.assign(page, page + 256);
           row.original.assign(data + off, data + end + 1);
           mRows.push_back(std::move(row));
           ++count;
@@ -391,6 +395,7 @@ public:
       if (row.name == "-INIT-" || row.name.empty())
         row.name = "Virus TI Import";
       AnalogBlobPack(row.converted, an);
+      row.tiPage.assign(page, page + 256);
       row.original.assign(data, data + n);
       mRows.push_back(std::move(row));
       return 1;

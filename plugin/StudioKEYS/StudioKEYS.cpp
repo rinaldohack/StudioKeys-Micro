@@ -1940,6 +1940,16 @@ void StudioKEYS::RefreshPatchWindows()
 /* A keyboard-bank sound was loaded: swap the desk to its engine and refresh. */
 void StudioKEYS::OnPatchLoaded()
 {
+  /* A bay row loaded from a Virus TI dump carries its whole 256-byte page (ImportBay.h
+   * BayRow::tiPage): the desk edits every byte, so it takes the page, not only the 24-byte
+   * ANALOG blob the firmware got. The next desk rebuild shows it. */
+  if (auto* pw = dynamic_cast<skoverlay::PatchBayWindow*>(GetUI() ? GetUI()->GetControlWithTag(kCtrlTagPatchBay) : nullptr))
+    if (pw->SelCol() == 2 && pw->SelRow() >= 0 && (size_t) pw->SelRow() < mBay.Rows().size())
+    {
+      const BayRow& r = mBay.Rows()[(size_t) pw->SelRow()];
+      if (r.tiPage.size() == 256)
+        std::memcpy(mVirusDesk.patch.data(), r.tiPage.data(), 256);
+    }
   const int desk = (int) sk_host_sel_engine_rank();
   if (desk >= 0 && desk < skdesk::kNumEngines)
   {
