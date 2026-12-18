@@ -193,7 +193,7 @@ def build_app():
     flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
     for flag in ("SKM_FLASH", "SKM_OTA", "SKM_OTA_DRYRUN", "SKM_OTA_RAMONLY", "SKM_CDC",
                  "SKM_UART", "SKM_UAC", "SKM_UAC_PLAY", "SKM_UAC_TONE", "SKM_ICONS", "SKM_SLICE", "SKM_FM4",
-                 "SKM_CDC_DEFAULT", "SKM_BLE_MIDI", "SKM_TEST_MODE", "SKM_ICON24"):
+                 "SKM_CDC_DEFAULT", "SKM_BLE_MIDI", "SKM_TEST_MODE", "SKM_ICON24", "SKM_INFECT"):
         v = os.environ.get(flag)    # unset: the default in firmware/src/studiokeys.c
         if v in ("0", "1"):
             flags.append(f"-D{flag}={v}")

@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) */
+/* The vendored InfeKt engine renders (vendor/infekt/engine). Gates the Stage-0 claim "engine plays a
+ * known patch": INIT patch, a note on/off, a block of stereo float. Fails on silence, NaN/inf, a DC
+ * offset, or a second run that differs (the engine must be deterministic). Not a golden render yet:
+ * the audio is not compared against the reference (no reference exists without the unit), only the
+ * physical sanity of the output is checked. */
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include "synth.h"
+#include "init_patch.h"
+
+static sy_synth A, B;
+
+static double run_once(sy_synth *s, double *dc, int *nan, double *peak)
+{
+    float l[SY_BLOCK], r[SY_BLOCK];
+    double e = 0, sum = 0;
+    int i, blk;
+    sy_init(s, 44100.f);
+    sy_load_patch(s, INIT_PATCH);
+    sy_midi(s, 0x90, 60, 100);
+    for (blk = 0; blk < 40; blk++) {          /* ~92 ms: the attack and part of the body */
+        if (blk == 30) sy_midi(s, 0x80, 60, 0);
+        sy_render(s, l, r, 0, 0);
+        for (i = 0; i < SY_BLOCK; i++) {
+            double x = l[i], y = r[i];
+            if (!isfinite(x) || !isfinite(y)) { *nan = 1; continue; }
+            if (fabs(x) > *peak) *peak = fabs(x);
+            if (fabs(y) > *peak) *peak = fabs(y);
+            e += x * x + y * y;
+            sum += x + y;
+        }
+    }
+    *dc = sum / (40.0 * SY_BLOCK * 2.0);
+    return e;
+}
+
+int main(void)
+{
+    double dc1 = 0, dc2 = 0, peak = 0, e1, e2;
+    int nan1 = 0, nan2 = 0, fail = 0;
+
+    if (SY_BLOCK != 128) { printf("FAIL: block %d, the firmware renders 128\n", SY_BLOCK); fail = 1; }
+    if (!INIT_PATCH_N) { printf("FAIL: no init patch\n"); fail = 1; }
+
+    e1 = run_once(&A, &dc1, &nan1, &peak);
+    e2 = run_once(&B, &dc2, &nan2, &peak);
+
+    printf("energy %.6f  dc %.6f  peak %.4f  nan %d  det %.9f\n", e1, dc1, peak, nan1, fabs(e1 - e2));
+    if (nan1 || nan2) { printf("FAIL: non-finite sample\n"); fail = 1; }
+    if (e1 < 1e-6) { printf("FAIL: silence\n"); fail = 1; }
+    if (e1 > 40.0 * SY_BLOCK * 2.0 * 4.0) { printf("FAIL: energy above full scale\n"); fail = 1; }
+    if (fabs(dc1) > 0.05) { printf("FAIL: DC offset %.4f\n", dc1); fail = 1; }
+    if (fabs(e1 - e2) > e1 * 1e-6) { printf("FAIL: not deterministic\n"); fail = 1; }
+    if (peak < 0.01) { printf("FAIL: peak %.4f, inaudible\n", peak); fail = 1; }
+    if (peak > 1.5) { printf("FAIL: peak %.4f beyond the clip range\n", peak); fail = 1; }
+
+    printf(fail ? "FAILED\n" : "PASS\n");
+    return fail;
+}

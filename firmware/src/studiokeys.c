@@ -30,6 +30,11 @@
 #ifndef SKM_UART
 #define SKM_UART 0           /* SMK-37 has MIDI OUT only. PH8 is a matrix row. */
 #endif
+#ifndef SKM_INFECT
+#define SKM_INFECT 0         /* the ANALOG slot is vendor/infekt's engine (eng_analog.c otherwise).
+                              * 0 until the arena fits the device: tests/va_size_probe.c puts the
+                              * trimmed engine at ~110 KB against ~11 KB free; see the plan's Gate D */
+#endif
 #ifndef SKM_ID
 #define SKM_ID "SKM_1001"    /* package identity (build.py overrides this with the same string) */
 #endif

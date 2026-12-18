@@ -445,4 +445,76 @@ else
     fail=$((fail + 1))
 fi
 
+# VA: the vendored InfeKt engine (vendor/infekt, upstream commit in UPSTREAM.txt). Its own TUs, not the
+# unity build; the float flags pin evaluation so the determinism and packed-table checks measure the
+# engine, not the optimizer. The engine is not in the firmware yet (SKM_INFECT 0): these are the gates
+# that must stay green for the day it is.
+# va_cc keeps the file list as quoted arguments: a space-joined source list reaches cc as one path
+# in a shell that does not split unquoted expansions (zsh, a developer's ad-hoc run). The first draft
+# of this stage did exactly that and "failed" on a file with nine names in it.
+va_cc() {   # va_cc OUT DIR [test/extra args...]: the nine TUs from DIR, pinned float evaluation
+    va_out=$1; va_dir=$2; shift 2
+    cc -O2 -fno-fast-math -ffp-contract=off -DSY_I24_ONLY -DSY_NO_SOFTCLIP -I"$va_dir" -Ivendor/infekt \
+       "$@" -o "$va_out" "$va_dir"/synth.c "$va_dir"/sy_voice.c "$va_dir"/sy_tables.c \
+       "$va_dir"/sy_waves.c "$va_dir"/sy_dist_tab.c "$va_dir"/sy_arp_tab.c "$va_dir"/sy_hyb_lfow.c \
+       "$va_dir"/sy_fx.c "$va_dir"/sy_cln_rv.c -lm
+}
+VA=vendor/infekt/engine
+
+va_cc "$OUT/va_engine" "$VA" -w tests/va_engine_test.c
+run "VA: the engine renders INIT (silence, NaN, DC, clip, determinism)" "$OUT/va_engine"
+
+va_cc "$OUT/va_map" "$VA" -w tests/va_patch_map_test.c
+run "VA: the patch bytes against the TI single-dump layout (ImportBay.h)" "$OUT/va_map"
+
+# the size probe's guards fail closed: a -D that never lands must stop the build, not print a number.
+# Both directions: a matching EXPECT must build (a broken probe would otherwise "pass" the refusal
+# test by failing for the wrong reason).
+if cc -O2 -I"$VA" -Ivendor/infekt -DSY_MAX_VOICES=6 -DEXPECT_VOICES=6 -o "$OUT/va_probe_ok" tests/va_size_probe.c 2>/dev/null; then
+    echo "== VA: the size probe builds with a matching EXPECT ok"
+else
+    echo "== VA: the size probe does not build at all FAIL"
+    fail=$((fail + 1))
+fi
+if cc -O2 -I"$VA" -Ivendor/infekt -DSY_MAX_VOICES=6 -DEXPECT_VOICES=7 \
+      -o "$OUT/va_probe_bad" tests/va_size_probe.c 2>/dev/null; then
+    echo "== VA: the size probe accepted EXPECT_VOICES=7 at SY_MAX_VOICES=6 FAIL"
+    fail=$((fail + 1))
+else
+    echo "== VA: the size probe refuses a -D that did not land ok"
+fi
+
+# packed tables: build/va_engine (tools/make_va_engine.py) against the float originals, with the LFO
+# waves routed to the filter (shape 6 and 67, B 207 = dest CUT1). Bar 1e-5; worst measured 1.97e-6.
+python3 tools/make_va_engine.py >/dev/null || { echo "== VA: tools/make_va_engine.py FAIL"; fail=$((fail + 1)); }
+va_cc "$OUT/va_dump_float" "$VA" -w tests/va_render_dump.c
+va_cc "$OUT/va_dump_packed" build/va_engine -w tests/va_render_dump.c
+ok=1
+for shp in 6 67; do
+    "$OUT/va_dump_float"  320 67=100 68=$shp 207=24 208=127 > "$OUT/va_a.f32"
+    "$OUT/va_dump_packed" 320 67=100 68=$shp 207=24 208=127 > "$OUT/va_b.f32"
+    python3 - "$OUT/va_a.f32" "$OUT/va_b.f32" "$shp" <<'EOF' || ok=0
+import struct, sys
+a, b = open(sys.argv[1], 'rb').read(), open(sys.argv[2], 'rb').read()
+n = min(len(a), len(b)) // 4
+x = struct.unpack('<%df' % n, a[:n * 4])
+y = struct.unpack('<%df' % n, b[:n * 4])
+d = max(abs(p - q) for p, q in zip(x, y))
+print("   LFO wave shape %s: max |diff| %.3g" % (sys.argv[3], d))
+sys.exit(0 if n > 0 and d <= 1e-5 else 1)
+EOF
+done
+if [ $ok -eq 1 ]; then echo "== VA: the packed LFO tables match the float originals ok"
+else echo "== VA: packed LFO tables drift FAIL"; fail=$((fail + 1)); fi
+
+# positive control: the routed LFO must be audible, or the comparison above proves nothing
+"$OUT/va_dump_float" 320 67=100 68=6 207=24 208=127 > "$OUT/va_wave.f32"
+"$OUT/va_dump_float" 320 67=100 68=0 207=24 208=127 > "$OUT/va_sine.f32"
+if cmp -s "$OUT/va_wave.f32" "$OUT/va_sine.f32"; then
+    echo "== VA: the routed LFO is silent, the table gate is void FAIL"
+    fail=$((fail + 1))
+else
+    echo "== VA: the routed wavetable LFO is audible against the sine ok"
+fi
+
 [ $fail -eq 0 ] && echo "ALL HOST TESTS PASSED" || { echo "HOST TESTS FAILED"; exit 1; }

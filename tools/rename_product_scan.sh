@@ -11,6 +11,14 @@ cd "$ROOT"
 echo "== product-surface rename scan (no felucca outside attribution) =="
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
+# Vendored attribution: the licences require these notices verbatim, so a hit there is not a
+# product-surface leak. Sources (*.c/*.h/*.inc/*.json) stay in scope: only attribution files skip,
+# so a stock dump copied into vendor/ cannot hide behind the filter.
+va_attr() {
+  grep -vE -e '^vendor/[^/]+/LICENSES/' \
+          -e '^vendor/[^/]+/(LICENSE[^/]*|CREDITS\.[^/]+|README-SOURCE\.[^/]+|PROVENANCE\.[^/]+|[^/]*NOTICE[^/]*)' \
+          || true
+}
 # M7: this gate used to pipe `rg | rg -v` under `set +e`. On a machine with no rg both sides failed,
 # the temp file stayed empty and the gate printed "ok" — it failed open, so the phase-1 "no old names"
 # criterion was never actually checked. Require the tool, and give a grep fallback so the gate still
@@ -37,7 +45,7 @@ if command -v rg >/dev/null 2>&1; then
            -e 'charlesvestal' \
            -e '\[FELUCCA\]' \
            -e 'hugelton\.itch\.io/felucca' \
-    >"$tmp"
+    | va_attr >"$tmp"
   set -e
 else
   echo "(rg not found: scanning with grep -Ei)"
@@ -49,7 +57,7 @@ else
     --exclude='*.wav' --exclude='*.mid' --exclude=rename_product_scan.sh \
     2>/dev/null \
     | grep -viE 'hugelton/Felucca|Felucca-WebApp|a Felucca fork|charlesvestal|\[FELUCCA\]|hugelton\.itch\.io/felucca' \
-    | sed 's|^\./||' \
+    | sed 's|^\./||' | va_attr \
     >"$tmp" || true
 fi
 
