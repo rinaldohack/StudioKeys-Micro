@@ -10,7 +10,7 @@
  * (in front of their first interface, contiguous, the function's class, no interface in two), the AC
  * header's collection (the MIDI and audio streaming interfaces), the CDC union / call management (the data
  * interface), the device class of the layout, bcdDevice. Layout 0 and the console left out must equal the
- * 1.0 descriptors byte for byte (tests/usb_desc_v10.h). Last, the device descriptor against the IOUSBHostDevice
+ * 1.0.9 descriptors byte for byte (tests/usb_desc_v109.h). Last, the device descriptor against the IOUSBHostDevice
  * personalities of macOS 27.2's AppleUSBCDC / AppleUSBAudio / AppleUSBHostCompositeDevice (the same on the
  * #67 reporter's macOS 15): which composite drivers may take the device. And the update path, with the console
  * presented or not (MENU > USB SERIAL OFF): the soft key, the M-UPGRADE command and a SysEx frame (the installer's,
@@ -28,7 +28,7 @@
 static void fm1_delay_ms(uint32_t ms) { (void)ms; }
 #pragma GCC diagnostic ignored "-Wint-to-pointer-cast"   /* SIE register macros (never touched here) */
 #include "../firmware/src/usb.c"
-#include "usb_desc_v10.h"
+#include "usb_desc_v109.h"
 static uint32_t ota_now_ms(void) { return 0; }
 static void ota_idle(void) {}
 
@@ -76,8 +76,8 @@ int main(void)
               le16(dev + 2) == 0x0200 && !dev[4] && !dev[5] && dev[6] == (T_LAYOUT == 2));
     check("VID 1209 PID 0001, strings 1 2, one configuration",
           le16(dev + 8) == 0x1209 && le16(dev + 10) == 1 && dev[14] == 1 && dev[15] == 2 && dev[17] == 1);
-    snprintf(name, sizeof name, "bcdDevice 3.%02X", 0x10 * T_UAC + (CDC_SHOWN ? 1 + 2 * T_LAYOUT : 0));
-    check(name, le16(dev + 12) == 0x300u + 0x10 * T_UAC + (CDC_SHOWN ? 1 + 2 * T_LAYOUT : 0));
+    snprintf(name, sizeof name, "bcdDevice 3.%02X", 0x18 * T_UAC + (CDC_SHOWN ? 1 + 2 * T_LAYOUT : 0));
+    check(name, le16(dev + 12) == 0x300u + 0x18 * T_UAC + (CDC_SHOWN ? 1 + 2 * T_LAYOUT : 0));
 
     /* ---- the configuration, walked as a host does ---- */
     check("wTotalLength = the bytes sent", le16(c + 2) == n);
@@ -172,7 +172,7 @@ int main(void)
     }
     if (cur_if >= 0 && got != cur_neps)
         eps_ok = 0;
-    coll_ok = ncoll == 1 + T_UAC && coll[0] == midi_if && (!T_UAC || coll[1] == as_if);
+    coll_ok = ncoll == 1 + T_UAC && (T_UAC ? coll[0] == as_if && coll[1] == midi_if : coll[0] == midi_if);
 
     check("descriptor lengths add up to wTotalLength", lens_ok && off == n);
     snprintf(name, sizeof name, "bNumInterfaces %u = the interfaces, numbered 0..n-1 in order", (unsigned)c[4]);
@@ -192,8 +192,9 @@ int main(void)
     } else {
         check("no IAD, audio from IF 0", niad == 0 && aud_if == 0);
     }
-    check("audio function: AC, MIDI, AS in a row", midi_if == aud_if + 1 && (!T_UAC || as_if == aud_if + 2));
-    check("AC header 1.00, collection = the MIDI (and audio streaming) interfaces", ac_ok && coll_ok);
+    check("audio function: AC, AS, MIDI last (#67)",
+          T_UAC ? as_if == aud_if + 1 && midi_if == aud_if + 2 : midi_if == aud_if + 1);
+    check("AC header 1.00, collection = the audio streaming (then MIDI) interfaces", ac_ok && coll_ok);
     check("UAC_AS_IF (SET_INTERFACE / GET_INTERFACE) = the audio streaming interface",
           !T_UAC || (int)UAC_AS_IF == as_if);
     check("CDC union and call management name the data interface", union_ok && cm_ok &&
@@ -201,14 +202,14 @@ int main(void)
 
     /* ---- the released bytes ---- */
     if (CDC_SHOWN && T_LAYOUT == 0)
-        check("layout 0 = StudioKEYS 1.0 byte for byte",
-              T_UAC ? !memcmp(dev, V10_CDC_DEV, 18) && n == sizeof V10_CDC_CFG && !memcmp(c, V10_CDC_CFG, n)
-                    : !memcmp(dev, V10_CDC_NOUAC_DEV, 18) && n == sizeof V10_CDC_NOUAC_CFG &&
-                          !memcmp(c, V10_CDC_NOUAC_CFG, n));
+        check("layout 0 = StudioKEYS 1.0.9 byte for byte",
+              T_UAC ? !memcmp(dev, V109_CDC_DEV, 18) && n == sizeof V109_CDC_CFG && !memcmp(c, V109_CDC_CFG, n)
+                    : !memcmp(dev, V109_CDC_NOUAC_DEV, 18) && n == sizeof V109_CDC_NOUAC_CFG &&
+                          !memcmp(c, V109_CDC_NOUAC_CFG, n));
     if (!CDC_SHOWN)
-        check("without the console = a SKM_CDC=0 build of 1.0 byte for byte",
-              T_UAC ? !memcmp(dev, V10_NOCDC_DEV, 18) && n == sizeof V10_NOCDC_CFG && !memcmp(c, V10_NOCDC_CFG, n)
-                    : !memcmp(dev, V10_MIDI_DEV, 18) && n == sizeof V10_MIDI_CFG && !memcmp(c, V10_MIDI_CFG, n));
+        check("without the console = a SKM_CDC=0 build of 1.0.9 byte for byte",
+              T_UAC ? !memcmp(dev, V109_NOCDC_DEV, 18) && n == sizeof V109_NOCDC_CFG && !memcmp(c, V109_NOCDC_CFG, n)
+                    : !memcmp(dev, V109_MIDI_DEV, 18) && n == sizeof V109_MIDI_CFG && !memcmp(c, V109_MIDI_CFG, n));
 
     /* ---- macOS: the IOUSBHostDevice personalities (macOS 27.2 kext Info.plists; -1 = "*") ---- */
     {

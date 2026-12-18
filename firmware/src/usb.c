@@ -354,12 +354,21 @@ static void midi_out_event(uint32_t pkt)
     5, 0x25, 1, 1, 3,
 #define MIDI_BLOCK 74
 #endif
+/* #67 (macOS 13-15, upstream #322): the audio streaming interfaces come right after audio control
+ * and MIDI is last; with MIDI in between, AppleUSBAudio's parser gives up before the streaming
+ * interface and no audio device appears. The AC header's collection lists the streams first too
+ * (same entries (a)+1 .. now that the order changed). Without UAC there is no stream to move: the
+ * AC's collection is just the MIDI interface (a)+1. */
 #if SKM_UAC_PLAY
-#define D_AUDIO(a) D_AC_PLAY(a) D_MIDI((a) + 1) D_AS((a) + 2) D_AS_PLAY((a) + 3)
-#define AUD_NIF (3 + SKM_UAC)                   /* AC + MIDI + capture + playback */
+#define D_AUDIO(a) D_AC_PLAY(a) D_AS((a) + 1) D_AS_PLAY((a) + 2) D_MIDI((a) + 3)
+#define AUD_NIF (3 + SKM_UAC)                   /* AC + capture + playback + MIDI last */
 #define AUD_LEN ((18 + MIDI_BLOCK) + 74 + 67)   /* (playback: +22 in D_AC, +45 D_AS_PLAY) */
+#elif SKM_UAC
+#define D_AUDIO(a) D_AC(a) D_AS((a) + 1) D_MIDI((a) + 2)   /* AC, streaming, MIDI last */
+#define AUD_NIF (2 + SKM_UAC)
+#define AUD_LEN ((18 + MIDI_BLOCK) + 74 * SKM_UAC)
 #else
-#define D_AUDIO(a) D_AC(a) D_MIDI((a) + 1) D_AS((a) + 2)   /* audio + MIDI from interface a */
+#define D_AUDIO(a) D_AC(a) D_MIDI((a) + 1)          /* no streaming interface: AC + MIDI from interface a */
 #define AUD_NIF (2 + SKM_UAC)
 #define AUD_LEN ((18 + MIDI_BLOCK) + 74 * SKM_UAC)
 #endif
@@ -375,7 +384,7 @@ static void midi_out_event(uint32_t pkt)
     7, 5, 0x03, 2, 64, 0, 0,                               /* EP3 OUT bulk */                           \
     7, 5, 0x83, 2, 64, 0, 0,                               /* EP3 IN bulk */
 #define CDC_LEN 66                                         /* with its IAD */
-#define BCD_LO(cdc) (0x10 * SKM_UAC + 0x02 * SKM_UAC_PLAY + ((cdc) ? 0x01 + 2 * SKM_USB_LAYOUT : 0))
+#define BCD_LO(cdc) (0x10 * SKM_UAC + 0x08 * SKM_UAC + 0x02 * SKM_UAC_PLAY + ((cdc) ? 0x01 + 2 * SKM_USB_LAYOUT : 0))   /* (0x08: the MIDI-last order, #67) */
 #define D_DEV(bcdusb, cls, sub, proto, cdc)                                                          \
     18, 1, (bcdusb) & 0xFF, (bcdusb) >> 8, (cls), (sub), (proto), 64, SK_USB_VID & 0xFF, SK_USB_VID >> 8, \
     SKM_USB_PID & 0xFF, SKM_USB_PID >> 8, BCD_LO(cdc), 0x03, 1, 2, 0, 1
@@ -423,9 +432,9 @@ static uint8_t usb_cdc_on = SKM_CDC_DEFAULT != 0;      /* the console is present
 #define USB_CDC_ON 0
 #define AUD_IF 0u
 #endif
-#define UAC_AS_IF (AUD_IF + 2u)
+#define UAC_AS_IF (AUD_IF + 1u)                  /* (right after audio control: D_AUDIO) */
 #if SKM_UAC_PLAY
-#define UAC_AS_PLAY_IF (AUD_IF + 3u)             /* (after the capture stream: D_AUDIO) */
+#define UAC_AS_PLAY_IF (AUD_IF + 2u)             /* (after the capture stream: D_AUDIO) */
 #endif
 static const uint8_t STR0[4] = {4, 3, 0x09, 0x04};
 #ifdef SK_PRODUCT

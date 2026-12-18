@@ -314,11 +314,11 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   -DVOICE_POOL=128`); the `sk_va` library is already in the link. VST3 builds, signs, installs;
   host suite and phase-1 exit 0. So the companion now runs the INFECT engine the desk drives.
 
-- **Felucca upstream audit (between plan rounds)**: hugged felucca/main 1.8.5 (f5b8b5d) against our fork
-  (base 1.0.5.2). Felucca has **no SMK-37 board layer** (only a README mention); its post-1.7.0 work is
+- **Upstream audit (between plan rounds)**: the upstream main 1.8.5 (f5b8b5d) against our fork
+  (base 1.0.5.2). Upstream has **no SMK-37 board layer** (only a README mention); its post-1.7.0 work is
   mostly UI/feature/restructure (engines and HAL became submodules), so most of it is not safely
   portable. Ported the small bug fixes that apply to our code:
-  - LOFI tone filter mulq15 split to fit 32 bits (Felucca-Engines 16e436e, via d2e4a6e)
+  - LOFI tone filter mulq15 split to fit 32 bits (the engines repo 16e436e, via d2e4a6e)
   - TRIO retrigger keeps the filter state (`keep = 0x03`, #321); two TRIO golden hashes updated
   - FX latch on during a hold ends the momentary effect on key-up (#313, perform.c half)
   - Editor SysEx vs OTA dispatch race (#312): ed_service returns 1 only for a held non-editor frame
@@ -329,3 +329,9 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   LCD ST7789V init (#334/#338/#339, SMK-37 has its own init), USB audio macOS (#322), AFTERTOUCH
   (feature, no key pressure on the SMK-37), five-colour palettes, UI/step-recording changes,
   ADPCM engine, PHASE engine bump.
+
+- **USB round 1 — MIDI-last interface order (#67/#322), v1.0.9**: `usb.c` `D_AUDIO` is now
+  AC(a) AS(a+1) [AS_PLAY(a+2)] MIDI(last); `UAC_AS_IF` = AUD_IF+1, `UAC_AS_PLAY_IF` = AUD_IF+2;
+  `BCD_LO` +0x08 for the order change; the no-UAC build keeps AC+MIDI order. Tests updated:
+  usb_desc_test order/collection assertions, new golden `tests/usb_desc_v109.h` (1.0's v10 header
+  retired), uac_test bcd + collection order checks. Host suite exit 0, phase-1 exit 0.

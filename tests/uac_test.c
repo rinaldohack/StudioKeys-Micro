@@ -56,8 +56,8 @@ static void test_descriptors(void)
     char name[96];
 
     check("device descriptor: 18 bytes, type 1, EP0 64", DEV_DESC[0] == 18 && DEV_DESC[1] == 1 && DEV_DESC[7] == 64);
-    check("bcdDevice bumped for the audio input (x.1x)",
-          (DEV_DESC[12] & 0xF0u) == 0x10u && DEV_DESC[12] == (uint8_t)(0x10 + (T_PLAY ? 2 : 0) + (T_CDC ? 1 : 0)) &&
+    check("bcdDevice bumped for the audio input and the MIDI-last order (x.1x)",
+          (DEV_DESC[12] & 0xF0u) == 0x10u && DEV_DESC[12] == (uint8_t)(0x18 + (T_PLAY ? 2 : 0) + (T_CDC ? 1 : 0)) &&
               DEV_DESC[13] == 3);
     check(T_CDC ? "device class misc / IAD (EF 02 01)" : "device class 0 (per interface)",
           T_CDC ? DEV_DESC[4] == 0xEF && DEV_DESC[5] == 2 && DEV_DESC[6] == 1 : DEV_DESC[4] == 0);
@@ -165,9 +165,12 @@ static void test_descriptors(void)
     if (cur_if >= 0 && got_eps != cur_neps)
         eps_ok = 0;
     coll_ok = ncoll == (T_PLAY ? 3u : 2u);
-    for (i = 0; i < ncoll && i < sizeof coll; i++)
+    for (i = 0; i < ncoll && i < sizeof coll; i++) {
         if (coll[i] >= 16 || if_class[coll[i]] != 1 || (if_sub[coll[i]] != 2 && if_sub[coll[i]] != 3))
             coll_ok = 0;
+        if (i + 1u == ncoll ? if_sub[coll[i]] != 3 : if_sub[coll[i]] != 2)   /* streaming first, MIDI last (#67) */
+            coll_ok = 0;
+    }
 
     check("descriptor lengths add up to wTotalLength", lens_ok && off == n);
     check("bNumInterfaces = the interfaces present",
@@ -176,7 +179,7 @@ static void test_descriptors(void)
     check("endpoint addresses unique", dup_ok);
     check("AC header: UAC 1.00, length 8 + collection", ac_ok);
     check("AC header wTotalLength = the class-specific AC descriptors", ac_len_left == 0 && ac_total == ac_wt);
-    check("AC collection: the MIDI and audio streaming interfaces", coll_ok);
+    check("AC collection: the audio streaming interfaces then MIDI last (#67)", coll_ok);
     check("input terminal 1: 2 ch, L R, not USB streaming", it_ok);
     check("output terminal 2: USB streaming, source 1", ot_ok);
     if (T_PLAY) {
