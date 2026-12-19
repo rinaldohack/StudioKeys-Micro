@@ -335,3 +335,12 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   `BCD_LO` +0x08 for the order change; the no-UAC build keeps AC+MIDI order. Tests updated:
   usb_desc_test order/collection assertions, new golden `tests/usb_desc_v109.h` (1.0's v10 header
   retired), uac_test bcd + collection order checks. Host suite exit 0, phase-1 exit 0.
+- **USB round 2 — 48 kHz USB audio input (SKM_UAC_48K), v1.0.10**: `usb.c` ports the upstream main's
+  48 kHz path: two-rate type-I format descriptor (44100 + 48000), `uac_rate_set(hz)` (the nearer
+  rate; a change re-primes), SET_CUR data stage parsing, GET_CUR/MIN/MAX reporting the rate,
+  the polyphase 44.1 → 48 kHz resampler (`uac_tap48` on `uac_fir.h`, 160/147, Q30, history 32),
+  48k packet pacing and the 48k ring band (`UA_MAXF 49`, `UA_PRIME48`/`UA_HI48`/`UA_LO48`), with
+  `tools/gen_uac_fir.py` committed. `SKM_UAC_48K` defaults to 1 in `usb.c` and is passed by
+  `tools/build.py`. Tests: `uac_test` gains the SET_CUR table and the resampler (amplitude and
+  frequency through the FIR), `usb_desc_test` the two-rate descriptor, new golden
+  `tests/usb_desc_v110.h` (v109 retired).

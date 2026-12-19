@@ -22,7 +22,7 @@
 #define SKM_CDC 1            /* USB CDC-ACM serial console */
 #endif
 #ifndef SKM_UAC
-#define SKM_UAC 1            /* USB audio input: the master output, 16-bit stereo 44.1 kHz (usb.c) */
+#define SKM_UAC 1            /* USB audio input: the master output, 16-bit stereo 44.1 / 48 kHz (usb.c) */
 #endif
 #ifndef SKM_UAC_TONE
 #define SKM_UAC_TONE 0       /* bench: the USB input sends test triangles instead of the music */
@@ -43,7 +43,7 @@
 #define SK_PRODUCT 1
 #define SK_MIDI_PORTS 4          /* cable 0 perf, 1 Live, 2 HUI, 3 plugin link */
 #ifndef SKM_VERSION
-#define SKM_VERSION "v1.0.9" /* public release; the editor and the companion VST must match */
+#define SKM_VERSION "v1.0.10" /* public release; the editor and the companion VST must match */
 #endif
 #if SKM_OTA && !SKM_FLASH
 #error "SKM_OTA needs SKM_FLASH"

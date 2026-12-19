@@ -4,12 +4,17 @@
 /* Host test of the USB audio input in src/usb.c (SKM_UAC):
  *   descriptors  the configuration parsed as a host does: lengths, interface and endpoint counts,
  *                class codes, the UAC1 chain (AC header collection, terminals, AS general, type I
- *                format, the isochronous endpoint), the IADs; with and without CDC (-DT_CDC=0/1)
+ *                format: 44100 and 48000 Hz, the isochronous endpoint), the IADs; with and without
+ *                CDC (-DT_CDC=0/1)
+ *   rate         48 kHz (SKM_UAC_48K): SET_CUR picks 44100 / 48000 (the nearer), a change re-primes
+ *   resampler    uac_tap48 (uac_fir.h): a 1 kHz tone keeps its amplitude and its frequency
+ *                through the 44.1 -> 48 kHz polyphase FIR
  *   ring         uac_render_start / uac_tap (the audio ISR) against uac_packet (TIMER5): renders of 256
  *                frames at the I2S rate, as late as the load makes them, packets at 1 kHz: sizes 43..46,
  *                44.1 on average, every frame delivered in order, then an underrun (repeats), an
  *                overrun (drops, the ring never overfills) and a restart.
  * The SIE is never touched (uac_service and usb_poll are not called). */
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -56,8 +61,8 @@ static void test_descriptors(void)
     char name[96];
 
     check("device descriptor: 18 bytes, type 1, EP0 64", DEV_DESC[0] == 18 && DEV_DESC[1] == 1 && DEV_DESC[7] == 64);
-    check("bcdDevice bumped for the audio input and the MIDI-last order (x.1x)",
-          (DEV_DESC[12] & 0xF0u) == 0x10u && DEV_DESC[12] == (uint8_t)(0x18 + (T_PLAY ? 2 : 0) + (T_CDC ? 1 : 0)) &&
+    check("bcdDevice bumped for the audio input, 48 kHz and the MIDI-last order (x.1x)",
+          (DEV_DESC[12] & 0xF0u) == 0x10u && DEV_DESC[12] == (uint8_t)(0x1C + (T_PLAY ? 2 : 0) + (T_CDC ? 1 : 0)) &&
               DEV_DESC[13] == 3);
     check(T_CDC ? "device class misc / IAD (EF 02 01)" : "device class 0 (per interface)",
           T_CDC ? DEV_DESC[4] == 0xEF && DEV_DESC[5] == 2 && DEV_DESC[6] == 1 : DEV_DESC[4] == 0);
@@ -146,8 +151,9 @@ static void test_descriptors(void)
                     else if (d[3] == 3)
                         asg2_ok = d[0] == 7 && le16(d + 5) == 1u;
                 } else if (d[2] == 2) {
-                    const int ok = d[0] == 11 && d[3] == 1 && d[4] == 2 && d[5] == 2 && d[6] == 16 && d[7] == 1 &&
-                                   (d[8] | d[9] << 8 | d[10] << 16) == 44100;
+                    const int ok = d[0] == 14 && d[3] == 1 && d[4] == 2 && d[5] == 2 && d[6] == 16 && d[7] == 2 &&
+                                   (d[8] | d[9] << 8 | d[10] << 16) == 44100 &&
+                                   (d[11] | d[12] << 8 | d[13] << 16) == 48000;
                     if (!ok)
                         fmt_ok = -1;                   /* one bad format fails the check below */
                     else
@@ -189,7 +195,7 @@ static void test_descriptors(void)
     }
     check("AS alt 0 has no endpoint", alt0_ok);
     check("AS general: terminal 2, PCM", asg_ok);
-    check("type I format: 2 ch, 2-byte subframe, 16 bit, 44100 Hz only",
+    check("type I format: 2 ch, 2-byte subframe, 16 bit, 44100 + 48000 Hz",
           fmt_ok == (T_PLAY ? 2 : 1));
     check("EP 0x84: isochronous async, 184 B (46 frames), every frame, alt 1", iso_ok);
     if (T_PLAY)
@@ -199,6 +205,87 @@ static void test_descriptors(void)
     snprintf(name, sizeof name, "IADs: %s", T_CDC ? "audio IF 0-2, CDC IF 3-4" : "none");
     check(name, iad_ok && iad_n == (T_CDC ? 2 : 0));
 }
+
+/* --------------------------------------------------------------------- the rate --- */
+#if SKM_UAC_48K
+static void test_rate(void)
+{
+    static const struct { uint32_t hz; uint8_t r48; } T[] = {
+        {44100, 0}, {48000, 1}, {44100, 0}, {32000, 0}, {46049, 0}, {46050, 1}, {96000, 1}, {0, 0}};
+    uint32_t i, ok = 1;
+    memset(&uac, 0, sizeof uac);
+    for (i = 0; i < sizeof T / sizeof T[0]; i++) {
+        uac.go = 1;
+        uac.pkts = 7;
+        uac_rate_set(T[i].hz);
+        ok &= uac.r48 == T[i].r48;
+        if (i && T[i].r48 != T[i - 1].r48)
+            ok &= !uac.go && !uac.pkts;                 /* a change restarts the stream */
+        else if (i)
+            ok &= uac.go && uac.pkts == 7;              /* the same rate again: nothing happens */
+    }
+    check("SET_CUR: 44100 / 48000, the nearer of the two; a change re-primes", ok);
+}
+
+/* --------------------------------------------------------------- the resampler --- */
+/* uac_tap at 48 kHz with the ring primed for it: a 1 kHz sine goes in (44.1 kHz frames), the ring's
+ * 48 kHz frames come out. The FIR is linear-phase, so the tone keeps its amplitude, and the output
+ * must still be 1 kHz: that checks the 160/147 ratio and the phase accumulator, the parts of
+ * uac_tap48 that a typo would break. The taps themselves come from tools/gen_uac_fir.py. */
+static void rs_reset(void)
+{
+    memset(&uac, 0, sizeof uac);
+    memset(&rs, 0, sizeof rs);
+    usb.config = 1;
+    uac.feed = 1;
+    uac.ring48 = uac.r48 = 1;
+    ua_w = ua_r = 0;
+}
+
+static void rs_block(const int32_t *in, uint32_t n)
+{
+    static int32_t in24[2 * 256];                       /* uac_tap takes 24-bit samples, as the I2S */
+    uint32_t i;
+    for (i = 0; i < 2u * n; i++)
+        in24[i] = in[i] * 256;
+    uac_tap(in24, n);
+}
+
+static void test_resampler(void)
+{
+    static int32_t in[2 * 128];
+    uint32_t i, b, k = 0, cnt = 0, cross = 0;
+    int32_t prev = 0;
+    double s = 0;
+    rs_reset();
+    for (b = 0; b < 96u; b++) {
+        for (i = 0; i < 128u; i++, k++) {
+            int32_t v = (int32_t)(10000.0 * sin(2 * M_PI * 1000.0 * k / 44100.0));
+            in[2u * i] = in[2u * i + 1u] = v;
+        }
+        rs_block(in, 128);
+        while (ua_r != ua_w) {
+            int16_t y = (int16_t)ua_ring[ua_r++ & (UA_N - 1u)];
+            if (b > 8u) {                              /* skip the FIR's start-up transient */
+                s += (double)y * y;
+                if ((y >= 0) != (prev >= 0))
+                    cross++;
+                cnt++;
+            }
+            prev = y;
+        }
+    }
+    /* mean square of a 10,000 sine: 5e7; +-10 % covers the 16-bit rounding and the phase mix */
+    check("resampler: 1 kHz keeps its amplitude (44.1 -> 48 kHz)", s / cnt > 45e6 && s / cnt < 55e6);
+    /* the zero crossings over `cnt` 48 kHz frames: 2 per 1 kHz period */
+    check("resampler: the output is still 1 kHz (the 160/147 ratio)", cross >= cnt * 2e3 / 48000 * 0.97 &&
+          cross <= cnt * 2e3 / 48000 * 1.03 + 1);
+    /* leave the ring as a fresh stream finds it (test_ring asserts on ua_w) */
+    ua_w = ua_r = 0;
+    memset(&uac, 0, sizeof uac);
+    memset(&rs, 0, sizeof rs);
+}
+#endif
 
 /* --------------------------------------------------------------------- the ring --- */
 /* time in ns. The producer renders HALF_FRAMES frames at FS_DEV, a render taking `rend` ns in
@@ -454,6 +541,10 @@ int main(void)
 {
     printf("-- USB audio input, CDC %s, playback %s\n", T_CDC ? "on" : "off", T_PLAY ? "on" : "off");
     test_descriptors();
+#if SKM_UAC_48K
+    test_rate();
+    test_resampler();
+#endif
     test_ring();
 #if SKM_UAC_PLAY
     test_input_mix();

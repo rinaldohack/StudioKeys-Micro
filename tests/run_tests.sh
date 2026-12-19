@@ -152,11 +152,11 @@ $CC -o "$OUT/midi_ble_test" tests/midi_ble_test.c
 run "BLE-MIDI codec (packets, running status, ring, notify)" "$OUT/midi_ble_test"
 
 HALF=$(sed -n 's/^#define HALF_FRAMES \([0-9]*\).*/\1/p' firmware/src/core.h)
-$CC -DT_CDC=1 -DHALF_FRAMES=$HALF -o "$OUT/uac_test" tests/uac_test.c
+$CC -DT_CDC=1 -DHALF_FRAMES=$HALF -o "$OUT/uac_test" tests/uac_test.c -lm
 run "USB audio input: descriptors (with CDC), ring and packets" "$OUT/uac_test"
-$CC -DT_CDC=0 -DHALF_FRAMES=$HALF -o "$OUT/uac_test_nocdc" tests/uac_test.c
+$CC -DT_CDC=0 -DHALF_FRAMES=$HALF -o "$OUT/uac_test_nocdc" tests/uac_test.c -lm
 run "USB audio input: descriptors (without CDC), ring and packets" "$OUT/uac_test_nocdc"
-$CC -DT_CDC=1 -DT_PLAY=1 -DHALF_FRAMES=$HALF -o "$OUT/uac_test_play" tests/uac_test.c
+$CC -DT_CDC=1 -DT_PLAY=1 -DHALF_FRAMES=$HALF -o "$OUT/uac_test_play" tests/uac_test.c -lm
 run "USB audio playback (SKM_UAC_PLAY): descriptors, the input mix (-6 dB, drift, underrun)" "$OUT/uac_test_play"
 # USB descriptor layouts (#67): CDC UAC LAYOUT CDC-presented; layout 0 and the console left out = 1.0's bytes
 for v in 1.1.0.1 1.1.1.1 1.1.2.1 1.1.3.1 1.1.0.0 1.1.2.0 1.0.0.1 1.0.1.1 1.0.0.0 0.1.0.1 0.0.0.1; do
