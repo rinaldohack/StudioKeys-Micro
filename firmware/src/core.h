@@ -536,7 +536,10 @@ static inline uint32_t swing_step_len(const track_t *t, uint32_t base, uint32_t 
 static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER4-based, TIMER5 ISR in main.c) */
 /* boot-loop guard (main.c): two boots in a row that die in the first 30 s -> UBOOT */
 #define BOOTGUARD_MAGIC 0x42475244u
-struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".noinit")));
+/* static: every host unity TU (sk_host.c, padled_parity_test.c) includes core.h; a tentative external
+ * definition merges under Apple clang but is a multiple definition under GCC's -fno-common, and the
+ * section attribute keeps it out of the common-symbol path. */
+static struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".noinit"), unused));
 
 /* One copy of what the DIAG page shows (ui_diag.c), filled by audio.c skm_diag_read: the rate lock, the
  * render's health and where the last boot died. A struct and not globals so the page can be drawn from a

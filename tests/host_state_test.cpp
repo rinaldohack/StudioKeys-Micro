@@ -18,6 +18,7 @@
  * Built by tests/run_tests.sh against host/sk_host.c.
  */
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
