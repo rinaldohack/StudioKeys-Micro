@@ -58,6 +58,13 @@ suite) decrypts the slot before comparing it, so the unencrypted splice fails th
 
 On Linux x86-64 the toolchain runs natively and Docker is not needed.
 
+On Linux aarch64 (an Orange Pi 5 Plus, for example) `./build.sh` still works through the same
+`docker --platform linux/amd64` container: install `qemu-user-static` and `binfmt-support` so the
+`qemu-x86_64` binfmt handler runs the x86-64 container. The host suite runs with gcc 13 and
+Python 3.12 (`python3-pil` + `python3-fonttools`). Run `./build.sh` before `tests/run_tests.sh`:
+it regenerates `build/gen/` (`ui_fonts.h`, `ui_keycaps.h`, ...), and a stale generated header can
+fail the text-spacing gate.
+
 ## Build
 
 ```
