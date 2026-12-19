@@ -27,6 +27,10 @@
 #ifndef SKM_UAC_TONE
 #define SKM_UAC_TONE 0       /* bench: the USB input sends test triangles instead of the music */
 #endif
+#ifndef SKM_UAC_PLAY
+#define SKM_UAC_PLAY 1       /* USB audio playback: the computer plays through the keyboard (usb.c,
+                              * audio_in.c); before core.h, whose SKM_AUDIO_IN default follows it */
+#endif
 #ifndef SKM_UART
 #define SKM_UART 0           /* SMK-37 has MIDI OUT only. PH8 is a matrix row. */
 #endif
@@ -43,7 +47,7 @@
 #define SK_PRODUCT 1
 #define SK_MIDI_PORTS 4          /* cable 0 perf, 1 Live, 2 HUI, 3 plugin link */
 #ifndef SKM_VERSION
-#define SKM_VERSION "v1.0.10" /* public release; the editor and the companion VST must match */
+#define SKM_VERSION "v1.0.11" /* public release; the editor and the companion VST must match */
 #endif
 #if SKM_OTA && !SKM_FLASH
 #error "SKM_OTA needs SKM_FLASH"

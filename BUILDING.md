@@ -90,7 +90,9 @@ Build options (environment, `0` or `1`; defaults in `firmware/src/studiokeys.c`,
 | `SKM_OTA` | 1 | update entry (needs `SKM_FLASH`) |
 | `SKM_CDC` | 1 | USB serial console |
 | `SKM_CDC_DEFAULT` | 1 | `0`: the console is built in but left out of USB from boot (as MENU > USB SERIAL OFF) |
-| `SKM_UAC` | 1 | USB audio input (the master output, 44.1 kHz stereo) |
+| `SKM_UAC` | 1 | USB audio input (the master output, 16-bit stereo) |
+| `SKM_UAC_48K` | 1 | the host may also record at 48 kHz (two-rate format; the input is resampled) |
+| `SKM_UAC_PLAY` | 1 | USB audio playback: the computer plays through the keyboard |
 | `SKM_UART` | 1 | TRS MIDI IN |
 | `SKM_SLICE` | 1 | the SLICE engine |
 | `SKM_ICONS` | 1 | parameter icons on the knob cards |

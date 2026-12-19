@@ -294,10 +294,10 @@ def check(img, syms, dis, rt):
     notes.append(f"image {len(img)} B; RAM .data+.bss {bss} B of 98304; pool {pool} B of {0x54000}")
     if bss > 96 * 1024:
         errors.append("RAM region overflow")
-    if 0x54000 - pool < 4096 + 4096 * (os.environ.get("SKM_UAC_PLAY") != "1"):
-        # keep >= 8 KiB of the pool spare; the bench-only USB playback build (SKM_UAC_PLAY, never in the
-        # flashable image) spends half of it on the 4 KiB input ring: 4 KiB then (audio_in.c)
-        errors.append(f"pool headroom {0x54000 - pool} B < {4096 + 4096 * (os.environ.get('SKM_UAC_PLAY') != '1')} B")
+    if 0x54000 - pool < 4096 + 4096 * (os.environ.get("SKM_UAC_PLAY", "1") != "1"):
+        # keep >= 8 KiB of the pool spare; the USB playback build (SKM_UAC_PLAY, on by default since
+        # 1.0.11) spends half of it on the 4 KiB input ring: 4 KiB then (audio_in.c)
+        errors.append(f"pool headroom {0x54000 - pool} B < {4096 + 4096 * (os.environ.get('SKM_UAC_PLAY', '1') != '1')} B")
     return errors, notes
 
 

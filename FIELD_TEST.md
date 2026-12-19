@@ -219,11 +219,12 @@ same note and velocity. Compare pitch, level (±1 dB), attack/decay shape, filte
 
 ## I. USB audio and console
 
-- [ ] **I1** macOS shows the keyboard as a USB audio input (44.1 kHz, 16-bit stereo). Record two
-      minutes while playing; no dropouts, level matches the line out.
+- [ ] **I1** macOS shows the keyboard as a USB audio input (44.1 or 48 kHz, 16-bit stereo). Record
+      two minutes while playing; no dropouts, level matches the line out.
 - [ ] **I2** SETTINGS → **USB LEVEL** changes the capture level.
 - [ ] **I3** CDC console (optional): `screen /dev/tty.usbmodem* 115200` prints the boot banner.
-      (USB *playback* to the keyboard is not in this build — `SKM_UAC_PLAY=0`; not a failure.)
+      USB playback into the keyboard is on too (`SKM_UAC_PLAY=1`): the computer plays through
+      the keyboard's output.
 
 ## J. Soak
 
@@ -240,7 +241,7 @@ same note and velocity. Compare pitch, level (±1 dB), attack/decay shape, filte
 - Windows/Linux DAW hashes are still placeholders (`host/preset_hash.{win,linux}.sha256`).
 - Standalone APP needs full Xcode (`ibtool` absent here).
 - AU/CLAP are not built.
-- USB audio playback into the keyboard (`SKM_UAC_PLAY`) is off in this image.
+- USB audio playback into the keyboard (`SKM_UAC_PLAY`) is on; a DAW can play through it.
 - BLE-MIDI is **not in this image**: the codec and the adapter are in `ble_midi.c` behind
   `SKM_BLE_MIDI=0` and its host test is green, but no radio stack is linked, so the BT key still
   answers `BT: NO RADIO YET`. Nothing to test on the bench until `SPACE_BUDGET.md` §15.4 step 1

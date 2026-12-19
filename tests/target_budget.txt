@@ -1,21 +1,21 @@
 # STUDIOKEYS target cost budget (tests/target_budget.py): instructions in the loops of each
 # function in build/studiokeys.dis, x4 per nesting level, divides x9. The check allows +10 %.
 # Rewritten by BUDGET_UPDATE=1.
-analog_render 1932
-phase_render 77
-lofi_render 123
+analog_render 1990
+phase_render 79
+lofi_render 129
 sample_render 132
 formant_render 312
-trio_render 341
+trio_render 342
 trio_pass 175
-wheel_voice 296
+wheel_voice 302
 wheel_block 147
-grain_render 1729
+grain_render 1735
 grain_block 154
-phys_render 61
+phys_render 60
 drum_render 89
 noise_render 259
-fm6_render 429
+fm6_render 428
 fm6_op_run 72
 fm6_op_fb 26
 px_modal_block 111
@@ -35,21 +35,18 @@ dv_bell_run 52
 dv_cym_run 67
 dv_out 35
 dv_metal_mix 16
-slicer_track 647
+slicer_track 634
 slice_render 572
 slc_rev 120
-fm1_alnk0_irq 38725
-# P6f: the boot splash (bootanim.c) shifted the timer ISR's block layout: 1467 instructions against 1438
-# before (+2 %, same divides, same callees) and one basic block the compiler moved inside the poll loop,
-# which the nesting weight counts as +62 %. The steady path's instructions are unchanged.
-fm1_timer5_irq 38291
-mod_begin 163
+fm1_alnk0_irq 35328
+fm1_timer5_irq 45312
+mod_begin 156
 mod_voice 30
 mod_end 7
 perf_begin 28
 perf_mute 21
 perf_pre 26
-perf_block 820
-perf_master 31
+perf_block 821
+perf_master 33
 rev_room 245
-rev_spring 126
+rev_spring 135
