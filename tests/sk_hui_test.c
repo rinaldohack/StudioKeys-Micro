@@ -1,0 +1,275 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) - StudioKEYS changes and the VST3 companion */
+/* Host test of the Mackie HUI surface, firmware/src/sk_hui.c with sk_surf.c: the reset, cable-2 DAW
+ * input (faders, rec / solo / mute / sel, transport, the bank window), the outbound panel map (pads,
+ * transport, bank keys, v-pots, jog, the four analog faders, the FADER key flipping the 4-strip
+ * window), the LCD name / timecode SysEx and the ping, what is ignored, and the plugin link. */
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define memset skm_memset
+#define memcpy skm_memcpy
+#define memcmp skm_memcmp
+#include "../firmware/src/libc.c"
+#undef memset
+#undef memcpy
+#undef memcmp
+#include "../firmware/src/core.h"
+
+static struct { volatile uint32_t notes, buttons; } fm1_in;
+
+/* ---- the HAL / UI stubs sk_live.c, sk_hui.c and sk_surf.c ask for ------- */
+static int32_t host_enc[8];
+static int32_t fm1_enc_take(uint32_t e);
+static int32_t fm1_enc_take(uint32_t e) { int32_t s = host_enc[e % 8u]; host_enc[e % 8u] = 0; return s; }
+#define NPALETTES 24u
+#define UI_ICE_INDEX 1u
+#define UI_GREY_INDEX 0u
+static uint8_t fx_lowcut;
+static uint32_t palette_from_stored(uint32_t v) { return v; }
+static void palette_set(uint32_t i) { (void)i; }
+static void settings_save(void) {}
+static uint8_t *palette_ice_mark(void) { static uint8_t m; return &m; }
+#include "../firmware/src/panel.c"
+
+static void midi_out_event(uint32_t pkt);
+static const char *host_msg;
+static void ui_message(const char *s) { host_msg = s; }
+uint8_t smk_remote;                                       /* ui.c: 0 synth, 1 Live, 2 HUI */
+#include "../firmware/src/sk_live.c"
+#include "../firmware/src/sk_hui.c"
+
+/* usb.c: the surface ring (filled by the test, drained by sk_surf_dispatch) and the
+ * outbound queue midi_out_event writes */
+static uint32_t usb_surf_q[64], usb_surf_w, usb_surf_r;
+static uint32_t host_out[256], host_out_n;
+static int usb_surf_pop(uint32_t *pkt)
+{
+    if (usb_surf_r == usb_surf_w)
+        return 0;
+    *pkt = usb_surf_q[usb_surf_r++ % 64u];
+    return 1;
+}
+static void midi_out_event(uint32_t pkt) { host_out[host_out_n++ % 256u] = pkt; }
+#include "../firmware/src/sk_surf.c"
+
+static int check(const char *what, int ok)
+{
+    printf("%-70s %s\n", what, ok ? "ok" : "FAIL");
+    return ok ? 0 : 1;
+}
+
+static void put(uint32_t pkt) { usb_surf_q[usb_surf_w++ % 64u] = pkt; }
+static void clear(void) { usb_surf_r = usb_surf_w; host_out_n = 0; }
+static void frame(uint32_t pressed) { fm1_in.buttons = pressed; sk_hui_poll(pressed); }
+
+/* one cable-2 USB-MIDI packet, as midi_in_event receives it */
+static uint32_t pkt2(uint32_t cin, uint32_t st, uint32_t d1, uint32_t d2)
+{
+    return (2u << 4) | cin | (st << 8) | ((d1 & 127u) << 16) | ((d2 & 127u) << 24);
+}
+
+/* the outbound packet as the wire spells it: cable 2, CIN, then the three bytes */
+static uint32_t um(uint32_t cin, uint32_t b0, uint32_t b1, uint32_t b2)
+{
+    return (2u << 4) | cin | (b0 << 8) | (b1 << 16) | (b2 << 24);
+}
+
+/* a SysEx on cable 2, 3 bytes per CIN 4 packet, the tail CIN 5/6/7 */
+static void sysex2(const uint8_t *d, uint32_t n)
+{
+    uint32_t i = 0;
+    while (i < n) {
+        uint32_t left = n - i, b0 = 0, b1 = 0, b2 = 0, cin = 4;
+        if (left >= 3u) {
+            b0 = d[i]; b1 = d[i + 1u]; b2 = d[i + 2u];
+            i += 3u;
+        } else if (left == 2u) {
+            b0 = d[i]; b1 = d[i + 1u]; cin = 6;
+            i += 2u;
+        } else {
+            b0 = d[i]; cin = 5;
+            i++;
+        }
+        put((2u << 4) | cin | (b0 << 8) | (b1 << 16) | (b2 << 24));
+    }
+}
+
+int main(void)
+{
+    uint32_t bad = 0;
+    const sk_hui_t *h = sk_hui_state();
+
+    sk_hui_enter();
+    bad += (uint32_t)check("reset: faders 100, names ----, timecode --:--:--:--, dirty",
+        h->fader[0] == 100u && !strcmp(h->name[0], "----") && !strcmp(h->tc, "--:--:--:--") && h->dirty);
+    sk_hui_ack_dirty();
+    bad += (uint32_t)check("ack: the dirty flag clears", !h->dirty);
+    panel_init();
+
+    /* the analog inputs settle first: nothing read, so no pitch bend is sent */
+    smk_an[0] = smk_an[1] = smk_an[2] = smk_an[3] = smk_an[4] = -1;
+    clear();
+    frame(0);
+    bad += (uint32_t)check("poll: nothing moved, nothing sent", host_out_n == 0u);
+
+    /* ---- DAW input on cable 2 -------------------------------------------- */
+    clear();
+    put(pkt2(14u, 0xE0u, 0u, 64u));           /* strip 0: 14-bit 0x2000 -> 64 */
+    put(pkt2(14u, 0xE5u, 0x7Fu, 0x7Fu));      /* strip 5: 0x3FFF -> 127 */
+    put(pkt2(9u, 0x90u, 0x00u, 1u));          /* rec 0 */
+    put(pkt2(9u, 0x90u, 0x08u, 1u));          /* solo 0 */
+    put(pkt2(9u, 0x90u, 0x10u, 1u));          /* mute 0 */
+    put(pkt2(9u, 0x90u, 0x18u, 1u));          /* sel 0 */
+    put(pkt2(9u, 0x90u, 0x4Eu, 1u));          /* play */
+    put(pkt2(9u, 0x90u, 0x4Fu, 1u));          /* record */
+    frame(0);
+    bad += (uint32_t)check("DAW in: the pitch bends set faders 0 / 5 (64, 127)",
+        h->fader[0] == 64u && h->fader[5] == 127u);
+    bad += (uint32_t)check("DAW in: rec / solo / mute / sel 0, play and record armed",
+        h->rec[0] && h->solo[0] && h->mute[0] && h->sel[0] && h->playing && h->recording);
+    put(pkt2(8u, 0x80u, 0x4Eu, 0u));          /* play released */
+    frame(0);
+    bad += (uint32_t)check("DAW in: a note-off releases play", !h->playing);
+
+    /* the bank window: steps of 8, clamped at both ends */
+    put(pkt2(9u, 0x90u, 0x2Eu, 1u));          /* bank L at 0: stays */
+    frame(0);
+    put(pkt2(9u, 0x90u, 0x2Fu, 1u));          /* bank R */
+    put(pkt2(9u, 0x90u, 0x2Fu, 1u));          /* bank R */
+    frame(0);
+    bad += (uint32_t)check("DAW in: bank L at 0 stays, two R: 16", h->bank == 16u);
+    put(pkt2(9u, 0x90u, 0x2Eu, 1u));
+    frame(0);
+    bad += (uint32_t)check("DAW in: bank L: 8", h->bank == 8u);
+
+    /* ---- the panel, outbound --------------------------------------------- */
+    clear();
+    skl_pad_down[0] = 1;
+    frame(0);
+    skl_pad_down[0] = 0;
+    frame(0);
+    bad += (uint32_t)check("pads: pad 0 -> sel note 0x18 on at 127, off on release",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x18u, 127u) &&
+        host_out[1] == um(8u, 0x80u, 0x18u, 0u));
+    clear();
+    skl_pad_down[4] = 1;                      /* mute 0 */
+    skl_pad_down[15] = 1;                     /* rec 3 */
+    frame(0);
+    skl_pad_down[4] = skl_pad_down[15] = 0;
+    frame(0);
+    bad += (uint32_t)check("pads: pad 4 -> mute 0x10, pad 15 -> rec 3 of the window",
+        host_out_n == 4u && host_out[0] == um(9u, 0x90u, 0x10u, 127u) &&
+        host_out[1] == um(9u, 0x90u, 0x03u, 127u));
+
+    clear();
+    frame(1u << panel.btn[B_PLAY]);
+    frame(0);
+    bad += (uint32_t)check("transport: PLAY -> note 0x4E on, then off",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x4Eu, 127u) &&
+        host_out[1] == um(8u, 0x80u, 0x4Eu, 0u));
+
+    clear();
+    sk_host_extra = 1u << HUI_X_LEFT;         /* the < extra key: bank L */
+    frame(0);
+    sk_host_extra = 0;
+    frame(0);
+    bad += (uint32_t)check("bank L key -> note 0x2E on, then off",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x2Eu, 127u) &&
+        host_out[1] == um(8u, 0x80u, 0x2Eu, 0u));
+
+    host_enc[0] = 10;                        /* v-pot 0: CC 0x10 = 10 */
+    host_enc[7] = -5;                        /* v-pot 7: CC 0x17 = 64 + 5 */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("v-pots: CC 16 = steps, CC 23 = 64 + steps when turned down",
+        host_out_n == 2u && host_out[0] == um(11u, 0xB0u, 0x10u, 10u) &&
+        host_out[1] == um(11u, 0xB0u, 0x17u, 0x45u));
+
+    smk_an[3] = 400;                          /* FADER1 is mux 3 -> strip 0, 400 >> 3 = 50 */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("fader: mux 3 -> pitch bend on strip 0, value 50",
+        host_out_n == 1u && host_out[0] == um(14u, 0xE0u, 0u, 50u));
+    smk_an[0] = 800;                          /* FADER2 is mux 0 -> strip 1, 100 */
+    frame(0);
+    frame(0);                                /* unchanged: not sent again */
+    bad += (uint32_t)check("fader: mux 0 -> strip 1, 100, and an unchanged level is not re-sent",
+        host_out_n == 2u && host_out[1] == um(14u, 0xE1u, 0u, 100u));
+
+    smk_an[4] = 100;                          /* the jog wheel settles */
+    frame(0);
+    smk_an[4] = 120;                          /* +20 -> 2 steps */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("jog: CC 0x0C = 2 after 20 raw counts", host_out_n == 1u &&
+        host_out[0] == um(11u, 0xB0u, 0x0Cu, 2u));
+
+    /* the FADER key flips the 4-strip window */
+    clear();
+    sk_host_extra = 1u << HUI_X_FADER;
+    frame(0);
+    sk_host_extra = 0;
+    frame(0);
+    bad += (uint32_t)check("FADER key: the window flips to strips 5-8", h->nibble == 1u &&
+        host_msg && !strcmp(host_msg, "STRIPS 5-8"));
+    clear();
+    skl_pad_down[0] = 1;
+    frame(0);
+    skl_pad_down[0] = 0;
+    frame(0);
+    bad += (uint32_t)check("pads in the upper window: pad 0 -> sel note 0x1C",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x1Cu, 127u));
+    smk_an[3] = 800;                          /* the same mux now drives strip 4 */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("faders follow the window: mux 3 -> strip 4",
+        host_out_n == 1u && host_out[0] == um(14u, 0xE4u, 0u, 100u));
+
+    /* ---- LCD: the name and timecode SysEx --------------------------------- */
+    {
+        static const uint8_t nm[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0x12, 4, 'K', 'i', 'c', 'k', 0xF7};
+        sysex2(nm, sizeof nm);
+        frame(0);
+        bad += (uint32_t)check("LCD name: offset 4 -> strip 1 \"Kick\"", !strcmp(h->name[1], "Kick"));
+    }
+    {
+        static const uint8_t tc[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0x11, '0', '1', ':', '0', '2', 0xF7};
+        sysex2(tc, sizeof tc);
+        frame(0);
+        bad += (uint32_t)check("LCD timecode: \"01:02\"", !strcmp(h->tc, "01:02"));
+    }
+    {
+        static const uint8_t ping[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0x00, 0x00, 0x00, 0xF7};
+        clear();
+        sysex2(ping, sizeof ping);
+        frame(0);
+        bad += (uint32_t)check("ping: answered F0 00 00 66 05 00 00 01 F7 in three packets",
+            host_out_n == 3u && host_out[0] == um(4u, 0xF0u, 0x00u, 0x00u) &&
+            host_out[1] == um(4u, 0x66u, 0x05u, 0x00u) &&
+            host_out[2] == um(7u, 0x00u, 0x01u, 0xF7u));
+    }
+    {
+        static const uint8_t other[] = {0xF0, 0x00, 0x00, 0x67, 0x05, 0x12, 4, 'X', 'X', 'X', 'X', 0xF7};
+        static const uint8_t cut[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0xF7};
+        sysex2(other, sizeof other);
+        sysex2(cut, sizeof cut);
+        frame(0);
+        bad += (uint32_t)check("SysEx: another manufacturer id or a short body is ignored",
+            !strcmp(h->name[1], "Kick"));
+    }
+
+    /* ---- the plugin link -------------------------------------------------- */
+    {
+        static const uint8_t pb[] = {0xF0, 0x7D, 0x53, 0x4B, 0x53, 0x11, 6, 127, 0xF7};
+        clear();
+        smk_remote = 2u;
+        sk_surf_link_sysex(pb, sizeof pb);
+        bad += (uint32_t)check("link: HUI fader (strip 6, 127) -> cable 2 bend, and the strip follows",
+            host_out_n == 1u && host_out[0] == um(14u, 0xE6u, 0x01u, 0x7Eu) && h->fader[6] == 127u);
+        smk_remote = 0u;
+    }
+
+    printf("%s\n", bad ? "HUI SURFACE TEST FAILED" : "hui surface test passed");
+    return (int)bad;
+}
