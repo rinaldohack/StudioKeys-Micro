@@ -58,6 +58,16 @@ def preset(name):
                 ("S", v + "@400", 12, (32, 126), EXTRAS, 0.0, PHASES),
                 ("M", v + "@500", 15, (32, 126), EXTRAS, 0.0, PHASES),
                 ("L", v + "@600", 28, (32, 32), [ord(c) for c in L_CHARS[1:]], 0.0, PHASES_L)]
+    if name == "jakarta":
+        v = str(FONTS.parent / "assets" / "fonts" / "PlusJakartaSans[wght].ttf")   # SIL OFL 1.1, Google Fonts
+        # Jakarta's x-height and advances run larger than Inter Tight's at the same px: M and L one and
+        # two px down keep every label inside its card cell and title, and -8 % tracking on S brings its
+        # advances back to Inter's (the FX cells pack a note and a right-aligned name into one row).
+        # tests/ui_render: 0 lint findings (Inter Tight: 0).
+        return [("XS", v + "@400", 9, (32, 126), EXTRAS, 0.0, PHASES),
+                ("S", v + "@400", 12, (32, 126), EXTRAS, -0.08, PHASES),
+                ("M", v + "@500", 14, (32, 126), EXTRAS, 0.0, PHASES),
+                ("L", v + "@600", 26, (32, 32), [ord(c) for c in L_CHARS[1:]], 0.0, PHASES_L)]
     if name == "standin":
         if os.path.exists(LOCAL_INTER):
             reg, med, semi = LOCAL_INTER + "#0", LOCAL_INTER + "#10", LOCAL_INTER + "#12"
@@ -165,7 +175,9 @@ def huff_unpack(hc, data, n):
 
 
 def emit(face, tracking, gamma, kern_min):
-    name, font, px, (first, last), extras, ftrack, phases = face
+    name, font, px, (first, last), extras, ftrack, phases = face[:7]
+    cap_bias = face[7] if len(face) > 7 else 0        # rows the round capitals reach past H (the band grows)
+    cyoff = int(os.environ.get("SK_CAP_Y") or 0)      # sweep hook: rows the band is declared lower
     chars = [chr(c) for c in range(first, last + 1)] + [chr(c) for c in extras]
     r = ar.raster_font(font, px, chars, tracking if ftrack is None else ftrack, gamma, True, kern_min, phases)
     data, table, lines = bytearray(), [], []
@@ -222,8 +234,9 @@ def emit(face, tracking, gamma, kern_min):
                  f"{'AF_%s_KD' % name if keys else '0'}, AF_{name}_EX, {psh}, {'AF_%s_HC' % name if hc else '0'}}};")
     if "H" in chars:                                  # the capitals' band (gfx.c CAP_IN: centring text by it)
         cap = table[chars.index("H") * phases]
-        lines.append(f"#define AF_{name}_CAP_Y {cap[3]}   /* the ink of H: rows {cap[3]} .. {cap[3] + cap[5] - 1} of the line */")
-        lines.append(f"#define AF_{name}_CAP_H {cap[5]}")
+        cy, chh = cap[3] + cyoff, cap[5] + cap_bias
+        lines.append(f"#define AF_{name}_CAP_Y {cy}   /* the ink of H: rows {cap[3]} .. {cap[3] + cap[5] - 1} of the line */")
+        lines.append(f"#define AF_{name}_CAP_H {chh}")
     cost = {"data": len(data) + len(hc), "glyph_table": 8 * len(table), "kern": 3 * len(keys), "extras": len(extras),
             "glyphs": len(chars), "phases": phases, "pairs": len(keys), "h": r["h"], "asc": r["asc"], "px": px,
             "font": os.path.basename(font.split("#")[0]), "adv_digit": r["glyphs"]["0"][0] / 16}
@@ -234,7 +247,7 @@ def emit(face, tracking, gamma, kern_min):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out")
-    ap.add_argument("--preset", choices=["standin", "inter-tight"])
+    ap.add_argument("--preset", choices=["standin", "inter-tight", "jakarta"])
     ap.add_argument("--face", action="append", default=[])
     ap.add_argument("--tracking", type=float, default=0.0, help="extra advance per glyph in em")
     ap.add_argument("--gamma", type=float, default=1.0, help="coverage curve; <1 thickens light-on-dark text")
