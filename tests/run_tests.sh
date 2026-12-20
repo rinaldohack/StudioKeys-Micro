@@ -151,6 +151,9 @@ run "TRS MIDI parser" "$OUT/midi_uart_test"
 $CC -o "$OUT/midi_ble_test" tests/midi_ble_test.c
 run "BLE-MIDI codec (packets, running status, ring, notify)" "$OUT/midi_ble_test"
 
+$CC -Ibuild/gen -Ifirmware/src -o "$OUT/sk_live_test" tests/sk_live_test.c
+run "Ableton Live surface (faces, pad / fader maps, SysEx state, link)" "$OUT/sk_live_test"
+
 HALF=$(sed -n 's/^#define HALF_FRAMES \([0-9]*\).*/\1/p' firmware/src/core.h)
 $CC -DT_CDC=1 -DHALF_FRAMES=$HALF -o "$OUT/uac_test" tests/uac_test.c -lm
 run "USB audio input: descriptors (with CDC), ring and packets" "$OUT/uac_test"
