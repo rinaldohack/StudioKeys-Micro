@@ -33,8 +33,8 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aa_raster as ar  # noqa: E402
 
-FONT = str(Path(__file__).resolve().parents[1] / "assets" / "fonts" / "PlusJakartaSans[wght].ttf")
-KC_PX, KC_WGHT = 9, 600          # the label: Plus Jakarta Sans 9 px / 600
+FONT = str(Path(__file__).resolve().parents[1] / "assets" / "fonts" / "InterTight[wght].ttf")
+KC_PX, KC_WGHT = 9, 600          # the label: Inter Tight 9 px / 600 (caps 7 rows)
 KC_H, KC_R, KC_PAD = 13, 4, 3    # the pill: 13 px tall, radius 4, 3 px each side of the label's ink
 KC_BASE = 10                     # baseline row: the caps on rows 3 .. 9
 

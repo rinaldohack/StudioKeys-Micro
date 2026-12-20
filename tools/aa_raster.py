@@ -119,9 +119,7 @@ def raster_font(spec, px, chars, tracking=0.0, gamma=1.0, tabular=True, kern_min
     asc, desc = font.getmetrics()
     pad = px                                   # canvas margin around the glyph (overhang, accents)
     cw, chh = px * 3, asc + desc + 2 * pad
-    # Plus Jakarta Sans' round bottoms overshoot the descent by a pixel: draw it a pixel higher so a
-    # label's ink fits the cell it is given (the ui_render lint). Inter Tight is unchanged.
-    base = pad + asc + (-1 if "PlusJakartaSans" in str(spec) else 0)   # baseline row of the canvas
+    base = pad + asc                           # baseline row of the canvas
     feats = ["tnum"] if tabular else None
     glyphs, adv, nat = {}, {}, {}
     for ch in chars:

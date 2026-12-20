@@ -109,7 +109,7 @@ def generate():
     # SKM_ICON24 (icons.c): the 24 px atlas is 4,228 B for the header battery and the FX map's cells; at 0
     # (the default) it is not generated and the C does not reference it (SPACE_BUDGET.md §4 C4).
     icon_sizes = "12,16,24" if os.environ.get("SKM_ICON24") == "1" else "12,16"
-    cmds = [[tools / "gen_aa_font.py", GEN / "ui_fonts.h", "--preset", "jakarta"],
+    cmds = [[tools / "gen_aa_font.py", GEN / "ui_fonts.h", "--preset", "inter-tight"],
             [tools / "gen_aa_icons.py", GEN / "ui_icons.h", "--sizes", icon_sizes],
             [tools / "gen_aa_keycaps.py", GEN / "ui_keycaps.h"],
             [tools / "gen_ui_palettes.py", GEN / "ui_palettes.h"],
