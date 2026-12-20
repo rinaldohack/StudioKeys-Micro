@@ -160,6 +160,9 @@ run "Mackie HUI surface (strips, bank, transport, v-pots, LCD SysEx, link)" "$OU
 $CC -Ibuild/gen -Ifirmware/src -o "$OUT/sk_surf_test" tests/sk_surf_test.c
 run "surface dispatcher (cable 1 -> Live, cable 2 -> HUI, plugin link outbound)" "$OUT/sk_surf_test"
 
+$CC -Ibuild/gen -Ifirmware/src -o "$OUT/usb_midi_test" tests/usb_midi_test.c
+run "USB-MIDI cable routing (4 cables, SysEx assembly, EP1 back-pressure)" "$OUT/usb_midi_test"
+
 HALF=$(sed -n 's/^#define HALF_FRAMES \([0-9]*\).*/\1/p' firmware/src/core.h)
 $CC -DT_CDC=1 -DHALF_FRAMES=$HALF -o "$OUT/uac_test" tests/uac_test.c -lm
 run "USB audio input: descriptors (with CDC), ring and packets" "$OUT/uac_test"
