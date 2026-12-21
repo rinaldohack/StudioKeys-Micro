@@ -90,6 +90,24 @@ int main()
 
   check("a missing file is an error", skwt::Load("/tmp/no_such_wt.wav", t, err) == 0 && !err.empty());
 
+  writeWav(p, 2, nullptr);
+  skwt::Load(p, t, err);
+  skwt::BuildMips(t);
+  check("mips: one chain per frame, halving to 16 samples",
+        t.mips.size() == 2u && t.mips[0].size() == 7u && t.mips[0][0].size() == 1024u &&
+        t.mips[0][1].size() == 512u && t.mips[0][6].size() == 16u);
+  {   // a full-rate square wave (a high harmonic): its 1024-sample level has about half its energy
+    std::vector<float> sq(2048), lo;
+    for (uint32_t i = 0; i < 2048u; i++)
+      sq[i] = (i / 2u) % 2u ? 1.f : -1.f;
+    lo = skwt::Down(sq);
+    double e0 = 0, e1 = 0;
+    for (float v : sq) e0 += (double) v * v;
+    for (float v : lo) e1 += (double) v * v;
+    check("  the half-band low-pass halves the rate and keeps the passband's DC",
+          lo.size() == 1024u && e1 > 0 && e1 < e0 * 0.75);
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }
