@@ -31,20 +31,23 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     const int16_t *p = t->p;
     tsvf_t fc;
     uint32_t i;
-    int32_t sub = 0;
-    tsvf_coef(&fc, m->cutoff, (int32_t)p[P_E6]);
+    int32_t sub = 0, cut = m->cutoff + ((m->envq15 * p[P_E7]) >> 9);   /* ENV 2 (the amp env here) to cutoff */
+    cut = clamp(cut, 0, 127 << 8);
+    tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
     for (i = 0; i < n; i++) {
-        int32_t a = wt_sample(v->ph[0], &p[P_E0]), b = wt_sample(v->ph[1], &p[P_E1]);
+        int32_t a = wt_sample(v->ph[0], &p[P_E0]), b = wt_sample(v->ph[1], &p[P_E8]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
         out[i] = tsvf_lp(&fc, x, &v->s[0], &v->s[1]);
         v->ph[0] += m->inc;
-        v->ph[1] += tuned_inc((uint32_t)(m->pitch16 + ((int32_t)p[P_E3] << 16)));
+        v->ph[1] += tuned_inc((uint32_t)clamp(m->pitch16 + ((int32_t)p[P_E3] << 16), 0, 2047 << 4));   /* the table's 0..2047 */
         sub = osc_sine(v->ph[0] / 2u) * p[P_E4] / 256;
     }
 }
 
 /* the factory sounds: the harmonic levels of OSC A / B (8 each) and the mix, sub, offset, resonance */
-#define WT_P(n, h, mix, sub, off, res) {n, {h, 0, 0, 0, mix, res, sub, off}, {0, 127, 127, 60}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+/* the E block as wt_render reads it: E0 A harmonics, E1 B base, E2 mix, E3 B offset, E4 sub,
+ * E5 -, E6 resonance, E7 ENV 2 to cutoff */
+#define WT_P(n, h, mix, sub, off, res) {n, {h, 0, mix, off, sub, 0, res, 60}, {0, 127, 127, 60}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 static const preset_t WT_PRESETS[] = {
     WT_P("WT SAW", 127, 127, 0, 64, 40),
     WT_P("WT SQR", 100, 127, 0, 60, 40),
@@ -64,15 +67,15 @@ static const engine_t ENG_WT = {
         {"A H6", F_PCT, 0, 127, 0, 0, 0},
         {"A H7", F_PCT, 0, 127, 0, 0, 0},
         {"A H8", F_PCT, 0, 127, 0, 0, 0},
+        {"A ENV", F_PCT, 0, 127, 0, 0, 0},
         {"B H1", F_PCT, 0, 127, 0, 0, 0},
         {"B H2", F_PCT, 0, 127, 0, 0, 0},
         {"B H3", F_PCT, 0, 127, 0, 0, 0},
-        {"B H4", F_PCT, 0, 127, 0, 0, 0},
     },
     .presets = WT_PRESETS,
     .npresets = NELEM(WT_PRESETS),
     .poly = 8,
     .note_on = wt_note_on,
     .render = wt_render,
-    .knob = {P_E0, P_E1, P_E2, P_E5},
+    .knob = {P_E0, P_E2, P_E4, P_E6},
 };
