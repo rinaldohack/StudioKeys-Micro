@@ -799,14 +799,27 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
       };
       mVirusDesk.onEdit = [this, easyFw]() {
         /* page 0's bytes are the 8-knob window + ADSR: push them to the firmware params the old
-         * Easy Edit drove (sk_host_set_param from a desk handler is the SkParamKnob path). Bytes
-         * on the other pages stay in the patch until the editor link carries them. */
-        int n = 0;
-        const int* eb = skvirus::EasyBytes(&n);
-        for (int i = 0; i < n; ++i)
-          sk_host_set_param(easyFw(i), mVirusDesk.patch[(size_t) eb[i]]);
+         * Easy Edit drove (sk_host_set_param from a desk handler is the SkParamKnob path).
+         * Every other page pushes the WHOLE 256-byte patch to the engine instead (Stage 4d:
+         * sk_host_infekt_load_patch), so all 32 pages reach the sound; it is done in OnIdle,
+         * debounced, since the edit runs per knob turn. */
+        if (mVirusDesk.page == 0)
+        {
+          int n = 0;
+          const int* eb = skvirus::EasyBytes(&n);
+          for (int i = 0; i < n; ++i)
+            sk_host_set_param(easyFw(i), mVirusDesk.patch[(size_t) eb[i]]);
+        }
+        else
+          mVaPatchPending.store(true);
         mDeskDirty.store(true);
       };
+      {
+        /* start the patch from the engine's own, so the pages beyond 0 show what it holds */
+        std::array<uint8_t, 256> pw {};
+        if (sk_host_infekt_read_patch(pw.data(), 256u))
+          std::memcpy(mVirusDesk.patch.data(), pw.data(), 256);
+      }
       {
         /* start the page from the current 8-knob window, so page 0 shows what the strip shows */
         int n = 0;
@@ -1335,6 +1348,8 @@ void StudioKEYS::OnIdle()
     }
     else if (mDeskDirty.exchange(false) && gui && !uiBusy)
     {
+      if (mVaPatchPending.exchange(false))
+        sk_host_infekt_load_patch(mVirusDesk.patch.data(), 256u);
       ApplyMintFromHost();
       gui->SetAllControlsDirty();
     }
