@@ -71,12 +71,15 @@ static inline int32_t wt_sample(uint32_t ph, const int16_t *lv, uint32_t nh)
 
 /* ---- a loaded table (Gate W: the samples area, docs/SHRUB_SPEC.md)
  * Stored 8-bit at full rate in user sample slot 0, read through XIP (no RAM copy):
- *   header: "FSWT", version 1, nf frames (1..16), rsr, then 2048 - nf*2048 bytes of frame data,
- *           frame f sample i at data[f * 2048 + i] (-128..127)
+ *   header: "FSWT", version 1, nf frames (1..16), rsr; frame f sample i at data[f * 2048 + i]
+ *           (-128..127)
+ * The data starts at offset 512, the editor upload's write window (SMP_USER_DATA): the table
+ * travels the same ED_SMP_BEGIN / WRITE / END path as a sample, and END publishes the header.
  * 16 frames of 2048 is 32 KiB, inside the 36 KiB slot. Slot 0's samples and a table share it:
  * the header decides which. A scan per generation (smp_user_gen in eng_sample.c moves on an
  * upload); the check runs from the part's block hook. */
 #define WT_MAGIC 0x54575346u                         /* "FSWT" */
+#define WT_DATA 512u                                 /* the frames' first byte: the upload's write window */
 #define WT_MAXF 16u
 static const uint8_t *wt_frames;                     /* 0: no loaded table (the harmonic presets play) */
 static uint32_t wt_nf, wt_gen;
@@ -93,9 +96,9 @@ static void wt_scan(void)
     if (h[0] != 'F' || h[1] != 'S' || h[2] != 'W' || h[3] != 'T' || h[4] != 1u)
         return;
     nf = h[5];
-    if (!nf || nf > WT_MAXF)
+    if (!nf || nf > WT_MAXF || (uint32_t)nf * 2048u > SMP_USER_SIZE - WT_DATA)
         return;
-    wt_frames = h + 8;
+    wt_frames = h + WT_DATA;
     wt_nf = nf;
 }
 

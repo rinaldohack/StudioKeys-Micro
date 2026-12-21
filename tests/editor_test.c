@@ -338,6 +338,22 @@ static int samples(void)
     bad += check("END cannot change published sample zones without BEGIN",
                  request(ED_SMP_END, a, n) == 8u && host_wire[6] == 2 && host_writes == 2 &&
                  usr_zone[0][0].rate == 65536u);
+    {   /* a wavetable header (eng_wt.c) rides the same upload: published at END, its frames at 512 */
+        uint8_t hb[sizeof h] = {0};
+        const uint32_t w0 = host_writes;
+        hb[0] = 'F'; hb[1] = 'S'; hb[2] = 'W'; hb[3] = 'T'; hb[4] = 1; hb[6] = 2;   /* version 1 (u16), nz = frames: 2 */
+        a[0] = 0; n = pack7(hb, sizeof hb, a + 1) + 1u;
+        bad += check("a sample still published refuses a wavetable header",
+                     request(ED_SMP_END, a, n) == 8u && host_wire[6] == 2 && host_writes == w0);
+        reset(); memset(host_samples, 0, sizeof host_samples);   /* a cleared slot, no erase (and host_writes back to 0) */
+        bad += check("a wavetable header (FSWT) publishes at END",
+                     request(ED_SMP_END, a, n) == 8u && !host_wire[6] && host_writes == 1);
+        hb[5] = 17;                                    /* more frames than the engine takes */
+        n = pack7(hb, sizeof hb, a + 1) + 1u;
+        bad += check("  a frame count past the engine's limit is refused",
+                     request(ED_SMP_END, a, n) == 8u && host_wire[6] == 2 && host_writes == 1);
+        reset();                                       /* the state the later checks expect */
+    }
     song.playing = 1; host_progress = 0; a[0] = 0; a[1] = 0;
     bad += check("user-preset STORE does not mutate RAM when audio cannot stop",
                  request(ED_UP_STORE, a, 2) == 8u && host_wire[6] == 2 && !up_used(0));

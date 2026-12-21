@@ -111,6 +111,19 @@ static int ed_smp_end(uint32_t k, const uint8_t *a, uint32_t na)
     const smp_user_hdr_t *h = (const smp_user_hdr_t *)ed_smp_buf;
     if (ed_unpack7(a, na, ed_smp_buf, sizeof(smp_user_hdr_t)) != sizeof(smp_user_hdr_t))
         return 1;
+    if (k == 0u && h->magic == WT_MAGIC) {             /* a wavetable header (eng_wt.c): its frames are
+                                                       * already written from WT_DATA */
+        if (h->version != 1 || !h->nz || h->nz > 16u || (uint32_t)h->nz * 2048u > SMP_USER_SIZE - WT_DATA)
+            return 2;
+        if (usr_nz[k])
+            return 2;                                  /* a sample still published: erase it first */
+        ed_smp_inval(k);
+        if (fl_write(ed_smp_slot(k), ed_smp_buf, 8u))
+            return 4;
+        ed_smp_inval(k);
+        smp_user_gen++;                                /* the engine rescans on its next block */
+        return 0;
+    }
     if (h->magic != SMP_USER_MAGIC || h->version != 1 || !h->nz || h->nz > 16u ||
         h->data_len > SMP_USER_SIZE - SMP_USER_DATA)
         return 2;

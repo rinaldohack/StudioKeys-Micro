@@ -5950,7 +5950,7 @@ static int test_wt_loaded(void)
     memset(v, 0, sizeof *v);
     for (i = 0; i < 2048; i++)                          /* frame 1 is frame 0 shifted a half cycle: the frames
                                                          * never cancel, so a crossfade stays audible */
-        slot[8 + i] = (uint8_t)(int8_t)(i / 16u - 64), slot[8 + 2048 + i] = slot[8 + (i + 1024u) % 2048u];
+        slot[512 + i] = (uint8_t)(int8_t)(i / 16u - 64), slot[512 + 2048 + i] = slot[512 + (i + 1024u) % 2048u];
     slot[0] = 'F'; slot[1] = 'S'; slot[2] = 'W'; slot[3] = 'T'; slot[4] = 1; slot[5] = 2;
     smp_user_gen++;                                    /* an upload */
     v->active = 1;
@@ -5996,7 +5996,7 @@ static int test_wt_loaded(void)
         bad += check("WT band-limiting: nh caps at 8 harmonics, at least 1 plays",
                      (32768u / (65536u * 20000u >> 16)) == 1u && (20000 >> 16) == 0u);
     }
-    memset(slot, 0, 8 + 2 * 2048);
+    memset(slot, 0, 512 + 2 * 2048);
     smp_user_gen++;
     wt_scan();
     ui_power_on();
