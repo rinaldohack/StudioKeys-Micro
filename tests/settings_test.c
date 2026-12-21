@@ -75,6 +75,12 @@ int main(void)
         p = original; assert(settings_import(&p, sizeof p) == 1);
     }
     assert(favorite_has(8, 0) && favorite_has(NENGINES, 31) && favorites.filter);
+    {   /* the remote mode rides the settings (ui_input.c smk_remote_chord; main.c skm_init reads it) */
+        persist_t q = original;
+        q.favorites.factory[15][19] = 2;
+        assert(settings_import(&q, sizeof q) == 1 && favorites.factory[15][19] == 2);
+        p = original; assert(settings_import(&p, sizeof p) == 1);
+    }
     {   /* SAMPLE's PERC starred (preset 4, retired): DRUM's kit (preset 0) instead; SAMPLE's others kept; twice the same */
         persist_t q = original;
         q.favorites.factory[ENGI_SAMPLE][0] = 1u << SMP_SET_PERC | 1u << 2;

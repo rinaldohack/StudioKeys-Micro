@@ -1006,6 +1006,7 @@ static void smk_remote_chord(uint8_t mode)
 {
     uint8_t next = (uint8_t)(smk_remote == mode ? 0u : mode);
     smk_remote = next;
+    favorites.factory[15][19] = next;           /* persisted with the settings: the mode survives a power cycle */
     if (next == 1u)
         sk_live_enter();
     else if (next == 2u)

@@ -1089,7 +1089,7 @@ static uint32_t preset_visible(uint32_t cur, uint32_t total, uint32_t row)
  * Cable 3 is the plugin link and has no panel mode. Live and HUI speak their
  * protocols in sk_live.c / sk_hui.c when the hold opens that card. */
 uint8_t smk_kbank;
-uint8_t smk_remote;
+uint8_t smk_remote = 0;     /* restored from favorites.factory[15][19] at power-on (smk_init) */
 /* P5g: the drumpad guide's strip at the bottom of the HOME panel (ui_draw.c draw_pad_guide). It replaced
  * SMK_KROW, the old knobs-5..8 line: the 8-up cards show every slot now, so that strip was reserved but
  * never drawn — the pads' legend takes it. */
