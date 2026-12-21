@@ -381,6 +381,26 @@ int main()
           bounded && nonzero && w.chaos[0].started && first != last);
   }
 
+  {   // the env's HOLD stage and the curves
+    skwt::Adsr e;
+    e.a = 0.001f; e.h = 0.05f; e.d = 0.01f; e.sus = 0.5f; e.r = 0.01f;
+    e.NoteOn();
+    int holdSeen = 0;
+    for (int i = 0; i < 110000 && e.stage != skwt::Adsr::Sustain; i++)
+    {
+      e.Tick(1.f / 44100.f);
+      holdSeen += e.stage == skwt::Adsr::Hold;
+    }
+    check("adsr: HOLD keeps the peak before the decay (then the sustain)", holdSeen > 100 && e.stage == skwt::Adsr::Sustain);
+    skwt::Adsr lin, ex;
+    ex.curve = 1;
+    check("adsr: the exp curve starts slower than linear", ex.Shape(0.25f) < lin.Shape(0.25f));
+    skwt::Adsr sy;
+    sy.curve = 2;
+    check("  the S curve is symmetric around its middle",
+          std::abs(sy.Shape(0.5f) - 0.5f) < 1e-6f && std::abs(sy.Shape(0.25f) + sy.Shape(0.75f) - 1.f) < 1e-6f);
+  }
+
   {   // a slot's destination: PITCH bends the osc, FRAME moves the table, LEVEL the amp
     skwt::Table sn;
     sn.frames.assign(1, std::vector<float>(2048));

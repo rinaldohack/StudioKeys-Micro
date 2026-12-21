@@ -374,16 +374,30 @@ inline float ModRun(const ModSlot& s, const ModValues& in)
 /** A minimal ADSR (the amp envelope): linear segments, 0..1 out. */
 struct Adsr
 {
-  enum Stage { Idle, Attack, Decay, Sustain, Release } stage = Idle;
-  float level = 0, a = 0.01f, d = 0.2f, sus = 0.7f, r = 0.2f;
-  void Reset() { stage = Idle; level = 0; }
-  void NoteOn() { stage = Attack; }
+  enum Stage { Idle, Attack, Hold, Decay, Sustain, Release } stage = Idle;
+  float level = 0, a = 0.01f, h = 0.f, d = 0.2f, sus = 0.7f, r = 0.2f;
+  uint32_t curve = 0;              // 0 linear, 1 exp (slow start), 2 S
+  float held = 0;                  // seconds held so far
+  void Reset() { stage = Idle; level = 0; held = 0; }
+  void NoteOn() { stage = Attack; held = 0; }
   void NoteOff() { if (stage != Idle) stage = Release; }
+  /** the progress 0..1 bent by the curve (1 exp: slow start, 2 S: slow at both ends) */
+  float Shape(float x) const
+  {
+    x = x < 0 ? 0 : x > 1 ? 1 : x;
+    if (curve == 1u) return x * x;
+    if (curve == 2u) return 0.5f - 0.5f * std::cos(3.14159265358979f * x);
+    return x;
+  }
   float Tick(float rate)
   {
     switch (stage)
     {
-      case Attack: level += rate / (a * rate + 1); if (level >= 1) { level = 1; stage = Decay; } break;
+      case Attack: level += rate / (a * rate + 1); if (level >= 1) { level = 1; stage = Hold; } break;
+      case Hold:
+        held += rate;
+        if (h <= 0.f || held >= h) stage = Decay;      // h 0: straight on
+        break;
       case Decay: level -= rate / (d * rate + 1) * (1 - sus > 0.001f ? 1 : 0); if (level <= sus) { level = sus; stage = Sustain; } break;
       case Sustain: level = sus; break;
       case Release: level -= rate / (r * rate + 1); if (level <= 0) { level = 0; stage = Idle; } break;
@@ -391,6 +405,8 @@ struct Adsr
     }
     return level;
   }
+  /** the level with the curve applied, for a caller that reads it (not the raw ramp) */
+  float Out() const { return Shape(level); }
 };
 
 /** An LFO with the guide's three modes (FREE keeps running, RETRIG restarts with each note,
