@@ -274,4 +274,52 @@ struct Play
   }
 };
 
+/** A 12 dB state-variable filter, TPT (topology-preserving, Zavalishin): unconditionally stable
+ *  and exactly unity at DC; LP, BP and HP outputs. The full Serum filter set is future work. */
+struct Svf
+{
+  float ic1 = 0, ic2 = 0;          // the integrator states
+  void Reset() { ic1 = ic2 = 0; }
+  /** cutoff in 0..1 of the rate (about 20 Hz..0.45 x it); res is the resonance (0 none, 1 rings). */
+  void Run(float in, float cutoff, float res, float& lp, float& bp, float& hp)
+  {
+    cutoff = cutoff < 0 ? 0 : cutoff > 1 ? 1 : cutoff;
+    res = res < 0 ? 0 : res > 1 ? 1 : res;
+    const float w = 3.14159265358979f * (0.004f + 0.44f * cutoff);   // the cutoff's angle
+    const float g = std::tan(w), k = 2.f - 1.9f * res;                // k: the damping (2 none)
+    const float a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+    const float v3 = in - ic2;
+    const float v1 = a1 * ic1 + a2 * v3;
+    const float v2 = ic2 + a2 * ic1 + a3 * v3;
+    ic1 = 2.f * v1 - ic1;
+    ic2 = 2.f * v2 - ic2;
+    lp = v2;
+    bp = v1;
+    hp = in - k * v1 - v2;
+  }
+};
+
+/** A wavetable oscillator: the phase, the frame position, the warp and the filter in one step. */
+struct Osc
+{
+  double phase = 0;       // 0..1 in the cycle
+  double frame = 0;       // 0..frames-1
+  Svf filt;
+
+  /** One sample; inc is the phase step (frequency / rate), wave the table. */
+  float Tick(const Play& p, double inc, skwt::Remap warp, float warpAmt, float cutoff, float res)
+  {
+    const uint32_t lv = p.Level(1.0 / (inc > 0 ? inc : 1e-9));
+    float x = p.Sample(phase, frame, lv);
+    if (warpAmt > 0)
+      x = p.Sample(skwt::RemapWarp(warp, warpAmt, (float) phase), frame, lv);
+    float lp, bp, hp;
+    filt.Run(x, cutoff, res, lp, bp, hp);
+    phase += inc;
+    if (phase >= 1)
+      phase -= 1;
+    return lp;
+  }
+};
+
 }  // namespace skwt

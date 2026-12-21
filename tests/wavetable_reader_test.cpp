@@ -154,6 +154,42 @@ int main()
           skwt::RemapWarp(skwt::Remap::Black, 0.5f, 0.3f) > 0.14f && skwt::RemapWarp(skwt::Remap::Black, 0.5f, 0.3f) < 0.16f);
   }
 
+  {   // the osc: a 100 Hz sine table at 44.1 kHz renders a near-sine; the filter takes the top off
+    skwt::Table sn;
+    sn.frames.assign(1, std::vector<float>(2048));
+    for (uint32_t i = 0; i < 2048u; i++) sn.frames[0][i] = (float) std::sin(2 * 3.14159265358979 * i / 2048.0);
+    skwt::BuildMips(sn);
+    skwt::Play pl(sn);
+    skwt::Osc o;
+    double e = 0;
+    float mx = 0;
+    for (int i = 0; i < 4410; i++) {
+      const float v = o.Tick(pl, 100.0 / 44100.0, skwt::Remap::Flat, 0.f, 1.f, 0.2f);
+      e += (double) v * v;
+      mx = v > mx ? v : mx;
+    }
+    const double rms = std::sqrt(e / 4410.0);
+    check("osc: a sine table at 100 Hz renders (rms about 1/sqrt 2, peak about 1)",
+          rms > 0.6 && rms < 0.75 && mx > 0.9f && mx < 1.05f);
+    check("  the phase wrapped (a bounded signal, no drift)", std::abs(o.phase) < 1.0);
+    {   // the filter: a closed cutoff keeps the low content, an open one passes more of a bright wave
+      skwt::Table sq;
+      sq.frames.assign(1, std::vector<float>(2048));
+      for (uint32_t i = 0; i < 2048u; i++) sq.frames[0][i] = i < 1024u ? 1.f : -1.f;
+      skwt::BuildMips(sq);
+      skwt::Play ps(sq);
+      skwt::Osc a, b;
+      double ea = 0, eb = 0;
+      for (int i = 0; i < 4096; i++) {
+        const float va = a.Tick(ps, 220.0 / 44100.0, skwt::Remap::Flat, 0.f, 0.05f, 0.f);
+        const float vb = b.Tick(ps, 220.0 / 44100.0, skwt::Remap::Flat, 0.f, 1.f, 0.f);
+        ea += (double) va * va;
+        eb += (double) vb * vb;
+      }
+      check("  the filter: a low cutoff keeps less of a square's energy than an open one", ea < eb);
+    }
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }
