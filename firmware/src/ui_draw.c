@@ -1294,6 +1294,13 @@ static void draw_remote(void)
             fmt_int(line + str_len(line), L->fader[i]);
             draw_text_box(8, 80 + (int)i * 22, 224, &AF_S, line, T_TEXT, 0);
         }
+        for (i = 0; i < 8u; i++) {                  /* the clips the DAW says are playing (a pad's LED) */
+            int x = 8 + (int)(i % 4u) * 56, y = 170 + (int)(i / 4u) * 16;
+            str_cpy(line, i < 4u ? "T" : "S", sizeof line);
+            fmt_int(line + str_len(line), (int32_t)(i % 4u) + 1);
+            str_cpy(line + str_len(line), L->clip_led[i] ? "*" : ".", sizeof line - str_len(line));
+            draw_text_box(x, y, 56, &AF_S, line, L->clip_led[i] ? T_THEME : T_MID, 0);
+        }
         draw_text_box(0, 210, 240, &AF_S,
                       L->playing ? "PLAY" : L->recording ? "REC" : "stop", T_THEME, 1);
         draw_text_box(0, 224, 240, &AF_S, "Hold > to leave", T_MID, 1);
