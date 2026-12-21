@@ -649,6 +649,11 @@ struct Voice
   Adsr amp, env2, env3;
   float env2ToCutoff = 0.f;
   Lfo lfo[4];
+  Chaos chaos[2];
+  float vel = 0.5f;                  // the matrix's VELOCITY (0..1) and the wheel sources, set by the caller
+  float wheel = 0.f, aftertouch = 0.f, bend = 0.f;
+  float macros[4] = {};
+  int note = 60;
   ModSlot slots[kMatrixSlots];
 
   void NoteOn()
@@ -680,6 +685,20 @@ struct Voice
       mv.v[(size_t) Source::Env1] = amp.level;
       mv.v[(size_t) Source::Env2] = env2.Tick(1.f / rate);
       mv.v[(size_t) Source::Env3] = env3.Tick(1.f / rate);
+      chaos[0].Tick();
+      chaos[1].Tick();
+      mv.v[(size_t) Source::Chaos1X] = chaos[0].X();
+      mv.v[(size_t) Source::Chaos1Y] = chaos[0].Y();
+      mv.v[(size_t) Source::Chaos2X] = chaos[1].X();
+      mv.v[(size_t) Source::Chaos2Y] = chaos[1].Y();
+      mv.v[(size_t) Source::Note] = (float)(note - 60) / 60.f;
+      mv.v[(size_t) Source::Rand] = rnd.Next();
+      mv.v[(size_t) Source::Velocity] = vel;
+      mv.v[(size_t) Source::ModWheel] = wheel;
+      mv.v[(size_t) Source::Aftertouch] = aftertouch;
+      mv.v[(size_t) Source::Bend] = bend;
+      for (int k = 0; k < 4; k++)
+        mv.v[(size_t) Source::Macro1 + (size_t)k] = macros[k];
       float mod = 0;
       for (const ModSlot& s : slots)
         mod += ModRun(s, mv);

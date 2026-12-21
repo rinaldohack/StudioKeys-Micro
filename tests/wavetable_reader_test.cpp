@@ -356,6 +356,31 @@ int main()
     }
   }
 
+  {   // the voice fills the matrix's whole source list: chaos and velocity reach a slot
+    skwt::Table sn;
+    sn.frames.assign(1, std::vector<float>(2048));
+    for (uint32_t i = 0; i < 2048u; i++) sn.frames[0][i] = (float) std::sin(2 * 3.14159265358979 * i / 2048.0);
+    skwt::BuildMips(sn);
+    skwt::Play pl(sn);
+    static float buf[1024];
+    skwt::Voice w;
+    w.slots[0].src = skwt::Source::Velocity; w.slots[0].amount = 0.5f;
+    w.slots[1].src = skwt::Source::Chaos1X;  w.slots[1].amount = 0.5f;
+    w.vel = 0.9f;
+    w.NoteOn();
+    float first = 0, last = 0;
+    for (int k = 0; k < 200; k++)
+    {
+      w.Render(pl, pl, buf, 1024, 44100.f, 220.0 / 44100.0, 330.0 / 44100.0, 0.5f, 0.3f);
+      if (k == 0) first = buf[0];
+      last = buf[1023];
+    }
+    bool bounded = true, nonzero = false;
+    for (float x : buf) { bounded &= std::abs(x) < 8.f; nonzero |= std::abs(x) > 1e-4f; }
+    check("voice: the matrix's chaos and velocity sources sound (bounded, nonzero)",
+          bounded && nonzero && w.chaos[0].started && first != last);
+  }
+
   {   // the FX rack: off slots pass, on ones shape, the chain is bounded and order matters
     skwt::FxRack r;
     bool off = true, bounded = true, shaped = false;
