@@ -344,3 +344,8 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   `tools/build.py`. Tests: `uac_test` gains the SET_CUR table and the resampler (amplitude and
   frequency through the FIR), `usb_desc_test` the two-rate descriptor, new golden
   `tests/usb_desc_v110.h` (v109 retired).
+- **Gate D input, DRUM retired (2026-12-21, OPI)**: the DRUM engine's footprint in the last
+  firmware build (`nm -S build/studiokeys.elf`, `b19e38b`'s parent) was 7,296 B of RAM (its 8-lane
+  state in `.pool`) plus 12,114 B of XIP code/constants - so the retirement returns ~7.3 KB of RAM
+  toward the engine's 109,568 B at 6 voices. SLICE's retirement (in progress) adds its share. The
+  FX port's `dly_buf` shrink (~67 KB) remains the decisive lever; the overlay decision stays open.
