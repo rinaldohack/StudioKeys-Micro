@@ -675,29 +675,56 @@ struct Voice
   float macros[4] = {};
   int note = 60;
   ModSlot slots[kMatrixSlots];
+  // VOICING: glide and the monophonic modes (the guide's page)
+  enum GlideMode : uint8_t { GlideOff, GlideLegato, GlideAlways } glideMode = GlideOff;
+  float glideTime = 0.f;             // seconds to the new pitch
+  bool mono = false, legato = false;
+  bool held = false;                // a key is down
+  double aCur = 0, bCur = 0, aTgt = 0, bTgt = 0;   // the oscs' step, sliding toward the target
+  float glideStep = 0;              // per-sample fraction of the way (set in Render)
+  bool targetSet = false;           // NoteOn set the oscs' step
 
-  void NoteOn()
+  /** a note: in MONO a sounding voice slides to it (and, LEGATO, keeps its envelope) */
+  void NoteOn(double aInc = 0, double bInc = 0)
   {
-    rnd.seed = rnd.seed * 1664525u + 1u;
-    rndCut = rnd.Next() * randAmount[0];
-    rndTune = rnd.Next() * randAmount[1];
-    rndPan = rnd.Next() * randAmount[2];
-    rndVol = rnd.Next() * randAmount[3];
-    amp.NoteOn();
-    env2.NoteOn();
-    env3.NoteOn();
-    for (Lfo& l : lfo)
-      l.NoteOn();
+    const bool slide = glideMode == GlideAlways || (glideMode == GlideLegato && held);
+    if (!slide) {
+      aCur = aInc; bCur = bInc;       // no glide: the oscs start at the note
+    }
+    if (aInc != 0 || bInc != 0) {          // the caller gave the note's step: the glide path
+      aTgt = aInc; bTgt = bInc;
+      targetSet = true;
+    }
+    if (!(mono && legato && held)) {
+      rnd.seed = rnd.seed * 1664525u + 1u;
+      rndCut = rnd.Next() * randAmount[0];
+      rndTune = rnd.Next() * randAmount[1];
+      rndPan = rnd.Next() * randAmount[2];
+      rndVol = rnd.Next() * randAmount[3];
+      amp.NoteOn();
+      env2.NoteOn();
+      env3.NoteOn();
+      for (Lfo& l : lfo)
+        l.NoteOn();
+    }
+    held = true;
   }
-  void NoteOff() { amp.NoteOff(); env2.NoteOff(); env3.NoteOff(); }
+  void NoteOff() { held = false; amp.NoteOff(); env2.NoteOff(); env3.NoteOff(); }
 
   /** n samples at rate into out; aInc/bInc are the oscs' phase steps, cutoff/res the filter's. */
   void Render(const Play& ta, const Play& tb, float* out, uint32_t n, float rate, double aInc, double bInc,
               float cutoff, float res)
   {
     ModValues mv;
+    if (!targetSet) { aTgt = aInc; bTgt = bInc; aCur = aInc; bCur = bInc; }   // NoteOn not called: no glide
+    glideStep = glideTime > 0 ? 1.f / (glideTime * rate) : 1.f;
     for (uint32_t i = 0; i < n; i++)
     {
+      if (targetSet) {
+        aCur += (aTgt - aCur) * glideStep;
+        bCur += (bTgt - bCur) * glideStep;
+        aInc = aCur; bInc = bCur;
+      }
       mv.v[(size_t) Source::Lfo1] = lfo[0].Tick(rate);
       mv.v[(size_t) Source::Lfo2] = lfo[1].Tick(rate);
       mv.v[(size_t) Source::Lfo3] = lfo[2].Tick(rate);

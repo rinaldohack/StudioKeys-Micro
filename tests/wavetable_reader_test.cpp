@@ -381,6 +381,26 @@ int main()
           bounded && nonzero && w.chaos[0].started && first != last);
   }
 
+  {   // VOICING: glide slides the oscs' step to the new note, off jumps to it
+    skwt::Table sn;
+    sn.frames.assign(1, std::vector<float>(2048));
+    for (uint32_t i = 0; i < 2048u; i++) sn.frames[0][i] = (float) std::sin(2 * 3.14159265358979 * i / 2048.0);
+    skwt::BuildMips(sn);
+    skwt::Play pl(sn);
+    static float buf[256];
+    skwt::Voice g, j;
+    g.glideMode = skwt::Voice::GlideAlways; g.glideTime = 0.5f;
+    j.glideMode = skwt::Voice::GlideOff;
+    g.NoteOn(0.01, 0.01); j.NoteOn(0.01, 0.01);
+    g.Render(pl, pl, buf, 256, 44100.f, 0.01, 0.01, 0.5f, 0.3f);   // settle at the first note
+    j.Render(pl, pl, buf, 256, 44100.f, 0.01, 0.01, 0.5f, 0.3f);
+    g.NoteOn(0.02, 0.02); j.NoteOn(0.02, 0.02);                   // the second note
+    g.Render(pl, pl, buf, 256, 44100.f, 0.02, 0.02, 0.5f, 0.3f);
+    j.Render(pl, pl, buf, 256, 44100.f, 0.02, 0.02, 0.5f, 0.3f);
+    check("voicing: glide slides toward the note (a step between), off jumps to it",
+          g.aCur > 0 && g.aCur < 0.02 && std::abs(j.aCur - 0.02) < 1e-9);
+  }
+
   {   // the env's HOLD stage and the curves
     skwt::Adsr e;
     e.a = 0.001f; e.h = 0.05f; e.d = 0.01f; e.sus = 0.5f; e.r = 0.01f;
