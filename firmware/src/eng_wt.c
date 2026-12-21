@@ -100,7 +100,8 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             }
         }
         v->ph[0] += m->inc;
-        v->ph[1] += tuned_inc((uint32_t)clamp(m->pitch16 + ((int32_t)p[P_E3] << 16), 0, 2047 << 4));   /* the table's 0..2047 */
+        v->ph[1] += tuned_inc((uint32_t)clamp(m->pitch16 + ((int32_t)p[P_E3] << 8) +
+                                             ((m->shape - (64 << 8)) >> 4), 0, 2047 << 4));   /* the table's 0..2047 (E3 spans it), + the matrix's shape */
         sub = wt_sub((uint32_t)p[P_E5], v->ph[0] / 2u) * p[P_E4] / 256;
     }
 }

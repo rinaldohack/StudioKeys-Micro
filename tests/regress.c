@@ -826,6 +826,37 @@ static int chk_sample_end(char *msg, uint32_t n)
     return !bad;
 }
 
+/* WAVETABLE: the matrix's SHAPE destination moves OSC B's table position (E3 is its own offset) */
+static int chk_wt_shape(char *msg, uint32_t n)
+{
+    track_t *t = &trk[0];
+    voice_t *v, s0;
+    vmod_t m = {.inc = 20000, .pitch16 = 960, .amp0 = 32767, .amp1 = 32767, .cutoff = 64 << 8, .shape = 64 << 8};
+    int32_t o0[CTL], o1[CTL];
+    uint32_t i, diff = 0, bad = 0;
+    int64_t e0 = 0, e1 = 0;
+    host_tracks_init();
+    host_preset(t, 13, 0);                                  /* WAVETABLE, WT SAW */
+    t->p[P_E8] = 100;                                       /* OSC B audible: the shape moves its position */
+    v = voice_pi(t, 0);
+    memset(v, 0, sizeof *v);
+    v->active = 1;
+    wt_note_on(t, v);
+    s0 = *v;
+    wt_render(t, v, o0, CTL, &m);
+    *v = s0;
+    m.shape = (64 << 8) + (48 << 8);                         /* the matrix pushes it up */
+    wt_render(t, v, o1, CTL, &m);
+    for (i = 0; i < CTL; i++) {
+        diff += o0[i] != o1[i];
+        e0 += (int64_t)o0[i] * o0[i];
+        e1 += (int64_t)o1[i] * o1[i];
+        bad += o1[i] > 200000 || o1[i] < -200000;
+    }
+    snprintf(msg, n, "shape +48 steps: %u of %u samples differ, both bounded", diff, (unsigned)CTL);
+    return !bad && diff > CTL / 4 && e0 > 0 && e1 > 0;
+}
+
 /* a stolen voice fades: plain sines (filter open, no sends) on 3 parts; part 1 fills the pot, part 2
  * one, then parts 2 and 3 take voices in turn. The largest sample step in the 2 blocks of each take must stay
  * within 1.5 x the largest one in the 0.25 s before it (a hard cut is several times larger) */
@@ -1157,6 +1188,7 @@ int main(int argc, char **argv)
     add(J_CHECK, "voices: budget after voice mode changes")->check = chk_cap_mode_budget;
     add(J_CHECK, "voices: note-offs after live voice mode changes")->check = chk_mode_release;
     add(J_CHECK, "samples: high-rate one-shot ends")->check = chk_sample_end;
+    add(J_CHECK, "wavetable: the matrix's SHAPE moves OSC B")->check = chk_wt_shape;
     add(J_CHECK, "voices: a stolen voice fades")->check = chk_steal_fade;
     add(J_CHECK, "voices: MONO keeps its note")->check = chk_keep_mono;
     add(J_CHECK, "voices: LEGATO keeps its note")->check = chk_keep_legato;
