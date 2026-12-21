@@ -351,7 +351,7 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   FX port's `dly_buf` shrink (~67 KB) remains the decisive lever; the overlay decision stays open.
 - **Gate D decision (2026-12-21, written before any code, as Stage 4a requires)**: the engine goes
   on device at 6 voices with the trimmed build (109,568 B), paid by (1) the FX port's `dly_buf`
-  shrink (~67 KB, Felucca 1.8.x), (2) the DRUM + SLICE retirements (~7.3 KB and SLICE's share,
+  shrink (~67 KB, from the upstream lineage), (2) the DRUM + SLICE retirements (~7.3 KB and SLICE's share,
   measured from the ELF), (3) the remaining gap from `sy_synth` part state in `.pool` NOLOAD and
   one part. If after (1)+(2) the gap still exceeds the pool headroom, the engine keeps ONE part
   (not four) with a shared pool of at most 2 voices, rather than shrinking the sound further;
@@ -364,6 +364,6 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   has ~10 KB free RAM, and the whole pool is 344,064 B - one instance at 2 voices exceeds the free
   RAM alone. The documented fallback (`SKM_INFECT=0` on device, the engine in the VST only) is
   therefore what this build keeps: `SKM_INFECT` stays 0 in `firmware/src/studiokeys.c`. The FX
-  port's `dly_buf` shrink does not change this (both Felucca trees still use DLY_LEN 65536, 128 KB,
+  port's `dly_buf` shrink does not change this (both the current and the upstream tree use DLY_LEN 65536, 128 KB,
   and shrinking it would cut the maximum delay time); a future attempt needs the engine's per-part
   state cut, not polyphony.

@@ -1452,7 +1452,7 @@ void sk_host_ui_pump(void)
 
 void sk_host_set_desk(uint32_t desk_or_settings)
 {
-    if (desk_or_settings >= 13u) {
+    if (desk_or_settings >= NENG_SHOWN) {   /* the engine desks, then SETTINGS */
         ui.menu = 1;
         ui.home = 0;
         ui.force = 1;

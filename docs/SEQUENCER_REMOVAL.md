@@ -6,7 +6,7 @@ the roadmap's own rule. Owner approval is required before any code round.
 ## Why
 
 The instrument's identity is a playable multi-engine synth with a companion editor. The step
-sequencer, songs, automation and the 4-track mixer were inherited from the Felucca lineage and cost
+sequencer, songs, automation and the 4-track mixer were inherited from the upstream lineage (see LICENSING.md) and cost
 RAM (four `track_t`, each with 64 `step_t`), flash (seq, chain, motion, mixer code and their UI
 pages), and a large share of the UI's complexity. Removing them frees room for the engines that are
 planned (WAVETABLE, INFEKT on device) and simplifies every page.
