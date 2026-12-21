@@ -332,9 +332,12 @@ enum class Source : uint8_t
   Count
 };
 inline constexpr uint32_t kMatrixSlots = 16u;
+/** What a slot drives. The guide's full list is larger; these are the ones the voice applies. */
+enum class Dst : uint8_t { Cutoff, Pitch, Level, Frame, Count };
 struct ModSlot
 {
   Source src = Source::Lfo1, aux = Source::Count;   // Count: no aux
+  Dst dst = Dst::Cutoff;
   bool bipolar = false, auxInvert = false;
   uint32_t curve = 0;                               // 0 linear, 1 exp, 2 S
   float amount = 0.f;
@@ -640,6 +643,7 @@ struct NoteRandom
 struct Voice
 {
   Osc a, b;
+  double frame = 0;                 // the shared table position (WT POS)
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
   NoteRandom rnd;                              // per note: the seed changes on NoteOn
@@ -699,16 +703,27 @@ struct Voice
       mv.v[(size_t) Source::Bend] = bend;
       for (int k = 0; k < 4; k++)
         mv.v[(size_t) Source::Macro1 + (size_t)k] = macros[k];
-      float mod = 0;
-      for (const ModSlot& s : slots)
-        mod += ModRun(s, mv);
+      float mod = 0, mpitch = 0, mlevel = 0, mframe = 0;
+      for (const ModSlot& s : slots) {
+        const float c = ModRun(s, mv);
+        switch (s.dst) {
+          case Dst::Pitch: mpitch += c; break;
+          case Dst::Level: mlevel += c; break;
+          case Dst::Frame: mframe += c; break;
+          default: mod += c;
+        }
+      }
       const float cut = cutoff + mod + env2ToCutoff * env2.level + rndCut;
-      float x = a.Tick(ta, aInc, Remap::Flat, 0.f, 1.f, 0.f) + b.Tick(tb, bInc, Remap::Flat, 0.f, 1.f, 0.f);
+      const double pmul = 1.0 + mpitch;               // the matrix's pitch: a ratio
+      frame += mframe;                               // its frame position, shared by both oscs
+      if (frame < 0) frame = 0;
+      a.frame = b.frame = frame;
+      float x = a.Tick(ta, aInc * pmul, Remap::Flat, 0.f, 1.f, 0.f) + b.Tick(tb, bInc * pmul, Remap::Flat, 0.f, 1.f, 0.f);
       subPhase = subPhase + (float) aInc >= 1 ? subPhase + (float) aInc - 1 : subPhase + (float) aInc;
       x += subLevel * SubAt(subShape, subPhase);
       float lp, bp, hp;
       shared.Run(x, cut, res, lp, bp, hp);
-      out[i] = lp * amp.Tick(1.f / rate) * (1.f + rndVol);
+      out[i] = lp * amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);
     }
   }
 };

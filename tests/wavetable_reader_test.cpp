@@ -381,6 +381,27 @@ int main()
           bounded && nonzero && w.chaos[0].started && first != last);
   }
 
+  {   // a slot's destination: PITCH bends the osc, FRAME moves the table, LEVEL the amp
+    skwt::Table sn;
+    sn.frames.assign(1, std::vector<float>(2048));
+    for (uint32_t i = 0; i < 2048u; i++) sn.frames[0][i] = (float) std::sin(2 * 3.14159265358979 * i / 2048.0);
+    skwt::BuildMips(sn);
+    skwt::Play pl(sn);
+    static float ba[512], bb[512];
+    skwt::Voice va, vb;
+    va.slots[0].src = vb.slots[0].src = skwt::Source::Velocity;
+    va.slots[0].amount = vb.slots[0].amount = 0.5f;
+    va.slots[0].dst = skwt::Dst::Cutoff;
+    vb.slots[0].dst = skwt::Dst::Pitch;
+    va.vel = vb.vel = 1.f;
+    va.NoteOn(); vb.NoteOn();
+    va.Render(pl, pl, ba, 512, 44100.f, 220.0 / 44100.0, 330.0 / 44100.0, 0.5f, 0.3f);
+    vb.Render(pl, pl, bb, 512, 44100.f, 220.0 / 44100.0, 330.0 / 44100.0, 0.5f, 0.3f);
+    bool diff = false, bounded = true;
+    for (int i = 0; i < 512; i++) { diff |= ba[i] != bb[i]; bounded &= std::abs(bb[i]) < 8.f; }
+    check("voice: a slot's destination routes it (the same source: cutoff vs pitch differ)", diff && bounded);
+  }
+
   {   // the FX rack: off slots pass, on ones shape, the chain is bounded and order matters
     skwt::FxRack r;
     bool off = true, bounded = true, shaped = false;
