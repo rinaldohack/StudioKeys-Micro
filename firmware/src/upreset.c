@@ -261,6 +261,7 @@ static void up_values(const up_rec_t *r, int16_t *v)   /* mapped and clamped for
 }
 
 #include "up_fm6.c"                            /* the FM6 user presets' patches: the same kind of store */
+#include "up_va.c"                              /* the ANALOG (InfeKt) user presets' patches: the same kind of store */
 
 static void up_boot(void)                      /* persist_boot: the banks from flash */
 {
@@ -270,6 +271,7 @@ static void up_boot(void)                      /* persist_boot: the banks from f
         up_bank_check(b, flash_ok ? st_load(OBJ_UPRESET0 + b, up_bk(b), sizeof(up_bank_t)) : -1);
 #endif
     upf_boot();                                  /* (after the banks: it may move the retired FM6 bank's patches) */
+    va_boot();                                   /* the InfeKt patches' object (up_va.c) */
 #ifdef SKM_FAVORITES
     for (uint32_t k = 0; k < UP_SLOTS; k++)
         if (!up_used(k)) favorite_set(NENGINES, k, 0);
@@ -400,11 +402,13 @@ static int up_store(uint32_t k, const char *name)
         }
     }
     {
-        int rc = up_put(k, &r);                         /* the record first, then its FM6 patch (up_fm6.c) */
+        int rc = up_put(k, &r);                         /* the record first, then its FM6 / InfeKt patch */
         if ((rc == 0 || rc == 3) && r.engine == ENGI_FM6) {
-            int u = upf_store(k, (uint32_t)(TSEL - trk));
+            int u = upf_store(k, (uint32_t)(TSEL - trk));   /* (up_fm6.c) */
             if (u == 2)
                 rc = 2;
+        } else if ((rc == 0 || rc == 3) && r.engine % NENGINES == 0u) {
+            va_store(k, (uint32_t)(TSEL - trk));        /* (up_va.c: ANALOG's 256-byte patch) */
         }
         return rc;
     }
@@ -454,6 +458,7 @@ static int up_load(uint32_t k)
         t->preset = 0;
         fm1_irq_on();
         upf_track_load(t, k);                           /* FM6: the preset's own patch (up_fm6.c) */
+        va_track_load(t, k);                            /* ANALOG: the preset's own 256-byte patch (up_va.c) */
     }
     t->user = (uint8_t)(k + 1u);
     load_end(t);

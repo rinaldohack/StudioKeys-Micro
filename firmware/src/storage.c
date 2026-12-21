@@ -48,6 +48,7 @@ _Static_assert(FL_DATA_LO > 0xC0000u && FL_DATA_LO >= 0xC2000u, "the store start
  *   user samples    SMP_USER_BASE    (eng_sample.c)
  *   user presets    FL_PRE_HI        banks 2..6, A/B (0xEE000..0xF7FFF)
  *   FM6 patches     FL_UPF_BASE      OBJ_UPFM6_1..3, A/B (0xF8000..0xFDFFF)
+ *   VA patches      FL_VA_BASE       OBJ_UPVA, A/B (0xDE000..0xDFFFF, up_va.c)
  *   wheels          FL_WCAL_BASE     OBJ_WHEELCAL, A/B (0xFE000..0xFFFFF): the store's tail, see wheel_cal.h
  * The five high preset banks and the three high patch banks sit above the user samples because the low store is
  * full (P8c: 0xCC000..0xD2FFF). FL_FM6_A held the FM6 patch bank of 1.0..1.0.2 (OBJ_FM6BANK, retired): both that
@@ -61,6 +62,7 @@ enum {
     OBJ_UPRESET0, OBJ_UPRESET1, OBJ_UPRESET2, OBJ_UPRESET3, OBJ_UPRESET4, OBJ_UPRESET5, OBJ_UPRESET6,
     OBJ_FM6BANK,
     OBJ_UPFM6_0, OBJ_UPFM6_1, OBJ_UPFM6_2, OBJ_UPFM6_3,
+    OBJ_UPVA,                                    /* InfeKt patches beside the user presets (up_va.c) */
     OBJ_WHEELCAL,
     OBJ_COUNT
 };
@@ -113,6 +115,7 @@ static const uint32_t st_addr[OBJ_COUNT] = {
     [OBJ_UPFM6_1]      = FL_UPF_BASE,
     [OBJ_UPFM6_2]      = FL_UPF_BASE + 2u * ST_SECTOR,
     [OBJ_UPFM6_3]      = FL_UPF_BASE + 4u * ST_SECTOR,
+    [OBJ_UPVA]         = FL_VA_BASE,
     [OBJ_WHEELCAL]     = FL_WCAL_BASE,
 };
 

@@ -32,6 +32,7 @@ static inline int fl_jedec_ok(uint32_t id) { return id == FL_JEDEC_SMK || id == 
 #define FL_UPRESET5     0x000D3000u
 #define FL_UPRESET6     0x000D5000u
 #define FL_UPF_BASE     0x000D7000u   /* user preset FM6 patches, banks 1..3 (three A/B pairs) */
+#define FL_VA_BASE      0x000DE000u   /* the InfeKt user preset patches, A/B (up_va.c) */
 #define FL_WCAL_BASE    0x000DD000u   /* the wheels' calibration, A/B (wheel_cal.h) */
 #define SMP_USER_BASE   0x000E5000u
 #define SMP_USER_SIZE   0x00009000u

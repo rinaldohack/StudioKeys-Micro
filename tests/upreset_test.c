@@ -25,6 +25,7 @@ static int st_prog(uint32_t off, const void *src, uint32_t n)
 }
 #include "../firmware/src/storage.c"
 #include "../firmware/src/upreset.c"
+#include "../firmware/src/up_va.c"          /* (UP_HOST leaves it out of upreset.c; tested directly) */
 
 static int check(const char *what, int ok)
 {
@@ -407,6 +408,23 @@ int main(void)
         memset(st, 0, sizeof st);
         up_pat_from(&r, st);
         bad += check("empty sequencer -> empty pattern", up_pat_empty(&r));
+    }
+    {   /* the InfeKt patch store (up_va.c, Stage 4c): 256 bytes round-trip through 7-bit packing, a tag
+         * ties an entry to its record, and a changed record or an empty slot reads as none */
+        uint8_t pat[256], back[256];
+        up_rec_t rr;
+        for (i = 0; i < 256u; i++) pat[i] = (uint8_t)(i & 0x7Fu);
+        memset(&rr, 0, sizeof rr);
+        rr.used = UP_USED; rr.ver = UP_VER; rr.engine = 0; rr.np = P_COUNT;
+        memcpy(rr.name, "VA SLOT", 8);
+        *up_rec(30) = rr;
+        va_empty();
+        va_set(30, pat);
+        bad += check("the InfeKt patch store: 256 bytes round-trip", !va_get(30, back) && !memcmp(back, pat, 256));
+        up_rec(30)->engine = 3;                 /* another engine: the entry no longer belongs */
+        bad += check("  another engine's record leaves it without a patch", va_get(30, back) == 1);
+        up_rec(30)->engine = 0;
+        bad += check("  an empty slot has none", va_get(31, back) == 1);
     }
     printf("%s\n", bad ? "USER PRESET TEST FAILED" : "user preset test passed");
     return bad != 0;
