@@ -245,6 +245,10 @@ static const preset_t WT_PRESETS[] = {
     WT_P2("WT NOTCH", 127, 127, 0, 52, 60, 20, 0, 3),     /* the notch */
     {"WT SUB", {127, 0, 127, 64, 70, 2, 40, 0, 0, 20, 0, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
                                                          /* the square sub at 70 (E5 = SQR) */
+    {"WT PEAK", {127, 0, 127, 64, 0, 0, 110, 0, 100, 20, 0, 4}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                                                         /* the resonant peak (E11 = PEAK) */
+    {"WT SYNC", {127, 0, 127, 64, 0, 0, 40, 0, 0, 20, 1, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                                                         /* the SYNC warp (E10 = SYNC) */
 };
 
 static const engine_t ENG_WT = {
