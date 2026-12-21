@@ -7,6 +7,7 @@
  * envelope. The full engine (loaded tables, the 26 warps, the Serum filter set, 16 matrix slots) grows
  * on this, docs/SHRUB_SPEC.md. */
 #define WT_HARM 8u
+static const char *const N_WT_FMODE[] = {"LP", "BP", "HP", "NOTCH"};
 
 /* one sample of the 8-harmonic table at phase ph (Q32), levels p[0..7] 0..127 */
 static inline int32_t wt_sample(uint32_t ph, const int16_t *lv)
@@ -57,7 +58,17 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         int32_t cutl = clamp(cut + ((wt_lfo(lfo_rate) * p[P_E10]) >> 7), 0, 127 << 8);   /* E10 depth */
         tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
-        out[i] = tsvf_lp(&fc, x, &v->s[0], &v->s[1]);
+        {   /* the filter's mode (E11): one SVF, its taps */
+            int32_t lp;
+            tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
+            lp = tsvf_lp(&fc, x, &v->s[0], &v->s[1]);
+            switch (p[P_E11] & 3) {
+            case 1: out[i] = x - lp - ((x - lp) * (int32_t)p[P_E6]) / 128; break;   /* BP (the band's residue) */
+            case 2: out[i] = x - lp; break;                                            /* HP */
+            case 3: out[i] = x - ((x - lp) * (int32_t)p[P_E6]) / 64; break;             /* NOTCH */
+            default: out[i] = lp;
+            }
+        }
         v->ph[0] += m->inc;
         v->ph[1] += tuned_inc((uint32_t)clamp(m->pitch16 + ((int32_t)p[P_E3] << 16), 0, 2047 << 4));   /* the table's 0..2047 */
         sub = osc_sine(v->ph[0] / 2u) * p[P_E4] / 256;
@@ -90,6 +101,7 @@ static const engine_t ENG_WT = {
         {"A ENV", F_PCT, 0, 127, 0, 0, 0},
         {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},
         {"LFO DEP", F_PCT, 0, 127, 0, 0, 0},
+        {"FMODE", F_ENUM, 0, 3, 0, N_WT_FMODE, 0},
         {"B H2", F_PCT, 0, 127, 0, 0, 0},
     },
     .presets = WT_PRESETS,
