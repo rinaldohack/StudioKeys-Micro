@@ -216,6 +216,26 @@ int main()
           std::abs(skwt::ModCurve(2, 0.25f) + skwt::ModCurve(2, 0.75f) - 1.f) < 1e-6f);
   }
 
+  {   // the voice: two oscs + sub through one filter, the amp envelope shaping the block
+    skwt::Table sn;
+    sn.frames.assign(1, std::vector<float>(2048));
+    for (uint32_t i = 0; i < 2048u; i++) sn.frames[0][i] = (float) std::sin(2 * 3.14159265358979 * i / 2048.0);
+    skwt::BuildMips(sn);
+    skwt::Play pl(sn);
+    static float buf[2048];
+    skwt::Voice v;
+    v.slots[0].src = skwt::Source::Lfo1; v.slots[0].amount = 0.05f;
+    v.NoteOn();
+    v.Render(pl, pl, buf, 2048, 44100.f, 220.0 / 44100.0, 330.0 / 44100.0, 0.5f, 0.3f);
+    float pk = 0; double e = 0;
+    for (float x : buf) { pk = x > pk ? x : pk; e += (double) x * x; }
+    check("voice: renders a block (a signal, bounded)", pk > 0.05f && pk < 4.f && e > 0.0);
+    check("  the amp envelope rose and is in its decay/sustain", v.amp.level > 0.f && v.amp.stage != skwt::Adsr::Idle);
+    v.NoteOff();
+    for (int i = 0; i < 40; i++) v.Render(pl, pl, buf, 2048, 44100.f, 220.0 / 44100.0, 330.0 / 44100.0, 0.5f, 0.3f);
+    check("  after the release the envelope is idle", v.amp.stage == skwt::Adsr::Idle && v.amp.level == 0.f);
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }

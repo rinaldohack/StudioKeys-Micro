@@ -368,4 +368,66 @@ inline float ModRun(const ModSlot& s, const ModValues& in)
   return x * s.amount;
 }
 
+/** A minimal ADSR (the amp envelope): linear segments, 0..1 out. */
+struct Adsr
+{
+  enum Stage { Idle, Attack, Decay, Sustain, Release } stage = Idle;
+  float level = 0, a = 0.01f, d = 0.2f, sus = 0.7f, r = 0.2f;
+  void Reset() { stage = Idle; level = 0; }
+  void NoteOn() { stage = Attack; }
+  void NoteOff() { if (stage != Idle) stage = Release; }
+  float Tick(float rate)
+  {
+    switch (stage)
+    {
+      case Attack: level += rate / (a * rate + 1); if (level >= 1) { level = 1; stage = Decay; } break;
+      case Decay: level -= rate / (d * rate + 1) * (1 - sus > 0.001f ? 1 : 0); if (level <= sus) { level = sus; stage = Sustain; } break;
+      case Sustain: level = sus; break;
+      case Release: level -= rate / (r * rate + 1); if (level <= 0) { level = 0; stage = Idle; } break;
+      default: level = 0;
+    }
+    return level;
+  }
+};
+
+/** The voice (docs/SHRUB_SPEC.md "Voice architecture"): two wavetable oscs, a sine sub and one shared
+ *  filter, with the amp envelope, one LFO and the matrix. Render fills a block. */
+struct Voice
+{
+  Osc a, b;
+  float subPhase = 0, subLevel = 0.25f;
+  Svf shared;                                  // the one filter for all notes (a voice here)
+  Adsr amp;
+  double lfoPhase = 0;
+  float lfoRate = 1.f;
+  ModSlot slots[kMatrixSlots];
+
+  void NoteOn() { amp.NoteOn(); }
+  void NoteOff() { amp.NoteOff(); }
+
+  /** n samples at rate into out; aInc/bInc are the oscs' phase steps, cutoff/res the filter's. */
+  void Render(const Play& ta, const Play& tb, float* out, uint32_t n, float rate, double aInc, double bInc,
+              float cutoff, float res)
+  {
+    ModValues mv;
+    for (uint32_t i = 0; i < n; i++)
+    {
+      mv.v[(size_t) Source::Lfo1] = std::sin(6.2831853f * (float) lfoPhase);
+      mv.v[(size_t) Source::Env1] = amp.level;
+      float mod = 0;
+      for (const ModSlot& s : slots)
+        mod += ModRun(s, mv);
+      const float cut = cutoff + mod;
+      float x = a.Tick(ta, aInc, Remap::Flat, 0.f, 1.f, 0.f) + b.Tick(tb, bInc, Remap::Flat, 0.f, 1.f, 0.f);
+      subPhase = subPhase + 0.5f * (float) aInc >= 1 ? subPhase + 0.5f * (float) aInc - 1 : subPhase + 0.5f * (float) aInc;
+      x += subLevel * std::sin(6.2831853f * subPhase);
+      float lp, bp, hp;
+      shared.Run(x, cut, res, lp, bp, hp);
+      out[i] = lp * amp.Tick(1.f / rate);
+      lfoPhase += (double) lfoRate / rate;
+      if (lfoPhase >= 1) lfoPhase -= 1;
+    }
+  }
+};
+
 }  // namespace skwt
