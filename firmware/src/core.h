@@ -34,7 +34,7 @@
 #define SKM_FM4 0            /* the DIGITAL engine (eng_digital.c, four-operator FM): kept in the tree, not built
                                   * by default; replaced by FM6, its sounds convert (fm4_convert.c) */
 #endif
-#define NENGINES 13              /* SLICE (13) retired: the kept engines 0..12, their numbers unchanged */
+#define NENGINES 14              /* SLICE (13) retired, DRUM (10) a tombstone: 13 is the WAVETABLE's (Stage 6c) */
 #define ENGI_DIGITAL 1u          /* reserved without SKM_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define ENGI_SLICE 13u           /* retired (Stage 3): its stored sounds load as SAMPLE, slice_to_sample */
 #define NENG_SHOWN (NENGINES - !SKM_FM4 - 1)   /* the engines one can pick (-1: DRUM retired, Stage 3; SLICE is

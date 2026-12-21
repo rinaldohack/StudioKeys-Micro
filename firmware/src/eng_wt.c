@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) - StudioKEYS changes and the VST3 companion */
+/* WAVETABLE (Stage 6c): the SHRUB-style wavetable engine's first slice, our own code.
+ *
+ * Two wavetable oscillators (8 harmonic levels each: the wave is the sum of the first 8 harmonics,
+ * a frame built from them), a sine sub, one shared TPT filter for the part's voices and the amp
+ * envelope. The full engine (loaded tables, the 26 warps, the Serum filter set, 16 matrix slots) grows
+ * on this, docs/SHRUB_SPEC.md. */
+#define WT_HARM 8u
+
+/* one sample of the 8-harmonic table at phase ph (Q32), levels p[0..7] 0..127 */
+static inline int32_t wt_sample(uint32_t ph, const int16_t *lv)
+{
+    int32_t s = 0;
+    uint32_t k;
+    for (k = 0; k < WT_HARM; k++)
+        s += lv[k] * osc_sine(ph * (k + 1u));
+    return s / 127;
+}
+
+static void wt_note_on(track_t *t, voice_t *v)
+{
+    (void)t;
+    v->ph[0] = 0;
+    v->ph[1] = 0x20000000u;              /* a little apart: the two oscs do not start in phase */
+    v->s[0] = v->s[1] = 0;               /* the filter */
+}
+
+static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    const int16_t *p = t->p;
+    tsvf_t fc;
+    uint32_t i;
+    int32_t sub = 0;
+    tsvf_coef(&fc, m->cutoff, (int32_t)p[P_E6]);
+    for (i = 0; i < n; i++) {
+        int32_t a = wt_sample(v->ph[0], &p[P_E0]), b = wt_sample(v->ph[1], &p[P_E1]);
+        int32_t x = (a + b) * p[P_E2] / 256 + sub;
+        out[i] = tsvf_lp(&fc, x, &v->s[0], &v->s[1]);
+        v->ph[0] += m->inc;
+        v->ph[1] += tuned_inc((uint32_t)(m->pitch16 + ((int32_t)p[P_E3] << 16)));
+        sub = osc_sine(v->ph[0] / 2u) * p[P_E4] / 256;
+    }
+}
+
+/* the factory sounds: the harmonic levels of OSC A / B (8 each) and the mix, sub, offset, resonance */
+#define WT_P(n, h, mix, sub, off, res) {n, {h, 0, 0, 0, mix, res, sub, off}, {0, 127, 127, 60}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+static const preset_t WT_PRESETS[] = {
+    WT_P("WT SAW", 127, 127, 0, 64, 40),
+    WT_P("WT SQR", 100, 127, 0, 60, 40),
+    WT_P("WT BELL", 90, 127, 0, 40, 60),
+};
+
+static const engine_t ENG_WT = {
+    .name = "WAVETABLE",
+    .cost = 150,
+    .page_title = {"WT", "TONE"},
+    .edit = {
+        {"A H1", F_PCT, 0, 127, 127, 0, 0},   /* the 8 harmonic levels of OSC A, then B's, then the mix */
+        {"A H2", F_PCT, 0, 127, 0, 0, 0},
+        {"A H3", F_PCT, 0, 127, 0, 0, 0},
+        {"A H4", F_PCT, 0, 127, 0, 0, 0},
+        {"A H5", F_PCT, 0, 127, 0, 0, 0},
+        {"A H6", F_PCT, 0, 127, 0, 0, 0},
+        {"A H7", F_PCT, 0, 127, 0, 0, 0},
+        {"A H8", F_PCT, 0, 127, 0, 0, 0},
+        {"B H1", F_PCT, 0, 127, 0, 0, 0},
+        {"B H2", F_PCT, 0, 127, 0, 0, 0},
+        {"B H3", F_PCT, 0, 127, 0, 0, 0},
+        {"B H4", F_PCT, 0, 127, 0, 0, 0},
+    },
+    .presets = WT_PRESETS,
+    .npresets = NELEM(WT_PRESETS),
+    .poly = 8,
+    .note_on = wt_note_on,
+    .render = wt_render,
+    .knob = {P_E0, P_E1, P_E2, P_E5},
+};

@@ -19,6 +19,7 @@
 #include "eng_drum.c"           /* DRUM: the 8-lane kit (drum_voice.c) */
 #include "eng_grid.c"           /* the sequencer grid's lanes (was eng_drum.c), after drum_voice.c */
 #include "eng_noise.c"
+#include "eng_wt.c"             /* WAVETABLE: the SHRUB-style engine (Stage 6c) */
 #include "eng_fm6.c"            /* FM6: 6-operator FM, msfa ported (fm6_core.c, Apache-2.0) */
 #include "fm4_convert.c"        /* DIGITAL's tables, and its sounds -> FM6 */
 #if SKM_FM4
@@ -48,9 +49,9 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_DRUM_GONE,              /* 10: reserved (DRUM, retired: its sounds load as SAMPLE, core.h drum_to_sample) */
     &ENG_NOISE,                  /* 11 */
     &ENG_FM6,                    /* 12 (ENGI_FM6) */
+    &ENG_WT,                     /* 13: the WAVETABLE engine (SLICE retired here in Stage 3, its sounds load
+                                  * as SAMPLE: core.h slice_to_sample) */
 };
-/* SLICE retired (Stage 3): engine 13 is outside NENGINES now, never offered, and every stored SLICE
- * sound loads as SAMPLE (core.h slice_to_sample). No tombstone slot: the table ends at 12 */
 
 
 /* a track's engine number as an index (the audio paths: a compare, cheaper than % NENGINES; a bad number: 0) */
@@ -81,6 +82,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #endif
     2, 3, 4, 5, 6, 7, 8, 9,      /* PHASE LOFI SAMPLE VOICE TRIO WHEEL GRAIN PHYS */
     11,                          /* NOISE */
+    13,                          /* WAVETABLE */
 };
 
 /* the engines one can pick (engine 1 only with SKM_FM4), in ENGINE_ORDER: eng_ok(e), the n-th of them
