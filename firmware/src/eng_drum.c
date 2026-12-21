@@ -248,3 +248,24 @@ static const engine_t ENG_DRUM = {
     .oneshot = 1,
     .keys = drum_keys,
 };
+
+/* The DRUM engine retired (Stage 3): its slot 10 stays (stored engine numbers are protocol), it is never
+ * offered, and every stored DRUM sound loads as SAMPLE (core.h drum_to_sample). */
+static void eng_gone_note_on(struct track *t, voice_t *v) { (void)t; (void)v; }
+static void eng_gone_render(struct track *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    (void)t; (void)v; (void)out; (void)n; (void)m;
+}
+static const engine_t ENG_DRUM_GONE = {
+    .name = "-",
+    .page_title = {"-", "-"},
+    .edit = {
+        {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0},
+        {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0},
+        {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0},
+        {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0},
+    },
+    .note_on = eng_gone_note_on,
+    .render = eng_gone_render,
+    .knob = {P_E0, P_E1, P_E2, P_E3},
+};

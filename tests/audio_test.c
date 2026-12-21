@@ -81,11 +81,11 @@ static void overload(void)
     check("a lead alone on each part stays", lead->gate && bass->gate && shed_count == 0u);
 
     fresh();
-    host_preset(&trk[0], ENGI_DRUM, 0);
-    trk_note_on(&trk[0], 36, 100); trk_note_on(&trk[0], 38, 100);
-    lead = held(&trk[0], 36); extra = held(&trk[0], 38);
+    host_preset(&trk[0], 13, 0);                   /* SLICE: the one-shot engine (DRUM retired, Stage 3) */
+    trk_note_on(&trk[0], 60, 100); trk_note_on(&trk[0], 62, 100);
+    lead = held(&trk[0], 60); extra = held(&trk[0], 62);
     shed_voice(); mix_block(out, CTL);
-    check("a held drum hit is not cut short",
+    check("a held one-shot hit is not cut short",
           lead && extra && lead->active && extra->active && voices_busy() == 2u);
 
     fresh();

@@ -327,7 +327,6 @@ static const pad_action_t *pad_engine_map(const engine_t *e)
     if (e == &ENG_GRAIN)   return PAD_GRAIN;
     if (e == &ENG_PHYS)    return PAD_PHYS;
     if (e == &ENG_NOISE)   return PAD_NOISE;
-    if (e == &ENG_DRUM)    return PAD_DRUM;
     if (e == &ENG_WHEEL)   return PAD_WHEEL;
 #if SKM_SLICE
     if (e == &ENG_SLICE)   return PAD_SLICE;

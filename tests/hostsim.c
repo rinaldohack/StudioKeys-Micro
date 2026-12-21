@@ -128,7 +128,7 @@ static void host_preset_req(track_t *t, uint32_t e, uint32_t pi)
         return;
     }
 #endif
-    if (!n) {
+    if (!n || !ENGINES[e]->presets) {
         t->eng_req = (uint8_t)e;
         t->preset = 0;
         for (uint32_t i = 0; i < 8u; i++)
@@ -153,8 +153,8 @@ static void host_legacy_sample_perc(track_t *t)
     host_preset_values(t, ENGI_SAMPLE, SMP_SET_PERC, &PERC);
     t->engine = ENGI_SAMPLE;
 }
-/* the drums of the render tests: DRUM's kit (the power-on track 4; until 1.0.2 these used SAMPLE PERC) */
-static void host_drums(track_t *t) { host_preset(t, ENGI_DRUM, 0); }
+/* the drums of the render tests: SAMPLE set 0 (the power-on track 4; DRUM's kit until Stage 3) */
+static void host_drums(track_t *t) { host_preset(t, ENGI_SAMPLE, 0); }
 
 static void put_step(track_t *t, uint32_t i, uint32_t n, const uint8_t *notes, uint32_t time, uint32_t flags)
 {

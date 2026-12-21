@@ -445,15 +445,7 @@ static int drum_pads(void)
     int bad = 0, i;
     ui_power_on();
     track_t *t = &trk[0];
-    t->eng_req = t->engine = ENGI_DRUM;
-    pad_do_idx = 0;
-    pad_do(pad_get(0));                              /* row 1, pad 1 = the KICK lane */
-    bad += check("P5b DRUM: pad 1 strikes the kit (no MIDI note needed)",
-                 any_voice(t, DRUM_LANE_NOTE[0]));
-    pad_do_idx = 8;
-    pad_do(pad_get(8));                              /* row 2, pad 9 = PUNCH (GM 35) */
-    bad += check("P5b DRUM: the second row plays the extra GM voices", any_voice(t, 35));
-    for (i = 0; i < VOICE_POOL; i++)                 /* let the drums go */
+    for (i = 0; i < VOICE_POOL; i++)                 /* (the DRUM pad rows went with the engine, Stage 3) */
         if (vpool[i].part == 0u)
             vpool[i].gate = 0;
     t->eng_req = t->engine = ENGI_WHEEL;

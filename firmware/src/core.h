@@ -38,8 +38,8 @@
 #endif
 #define NENGINES (13 + SKM_SLICE)   /* SLICE (13) comes last: the other engines keep their numbers */
 #define ENGI_DIGITAL 1u          /* reserved without SKM_FM4: never selectable (eng_ok), its sounds load as FM6 */
-#define NENG_SHOWN (NENGINES - !SKM_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
-                                                * in the display order of engines.c ENGINE_ORDER */
+#define NENG_SHOWN (NENGINES - !SKM_FM4 - 1)   /* the engines one can pick (-1: DRUM retired, Stage 3): PRESETS,
+                                                  * the EDIT layer, the editor, in engines.c ENGINE_ORDER order */
 /* UP_SLOTS has two ceilings and one design choice. The hard ceiling is RAM: a save runs with the flash
  * (and so XIP) unavailable, so the mirror it writes from lives in RAMTEXT with the flash driver:
  * UP_BANKS x (UP_PER_BANK x 192 + 8) = UP_BANKS x 3,080 B. RAMTEXT is 0x01C00000..0x01C06000
@@ -204,6 +204,20 @@ static int drum_from_perc(uint32_t engine, int16_t *e)
         return 0;
     for (i = 0; i < 8u; i++)
         e[i] = KIT[i];
+    return 1;
+}
+
+/* The DRUM engine retired (Stage 3): a stored DRUM sound loads as SAMPLE set 0 (owner's choice: the
+ * nearest musical set; the grid's hits still play GM notes on any engine, eng_grid.c). The kit's E
+ * values have no SAMPLE meaning, so they go to the engine's defaults; the rest of the sound (mix,
+ * sends, matrix, LFO, envelope ..) stays. Idempotent; the engine ID stays a tombstone. */
+static int drum_to_sample(uint32_t engine, int16_t *e)
+{
+    uint32_t i;
+    if (engine != ENGI_DRUM)
+        return 0;
+    for (i = 0; i < 12u; i++)
+        e[i] = 0;                                   /* E0 SET 0 (the first set), the rest default */
     return 1;
 }
 

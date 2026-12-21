@@ -181,7 +181,15 @@ int main(void)
         st_save(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]);
         memset(up_bank, 0, sizeof up_bank);
         up_bank_check(1, st_load(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]));
-        bad += check("a grid record: bank round trip", up_used(20) && !memcmp(up_rec(20), &got, sizeof got));
+        {   /* the bank load migrates DRUM -> SAMPLE set 0 (Stage 3, core.h drum_to_sample): the rest is the record */
+            up_rec_t g2 = got;
+            uint32_t j;
+            for (j = g2.np - 12u; j < g2.np; j++)       /* up_migrate's engine block: 12 values */
+                up_set_value(&g2, j, 0);
+            g2.engine = ENGI_SAMPLE;
+            bad += check("a grid record: bank round trip (its DRUM migrated to SAMPLE set 0)",
+                         up_used(20) && !memcmp(up_rec(20), &g2, sizeof g2));
+        }
     }
 
     /* PHYS MODEL DRUM (before 1.0) -> the DRUM engine: from flash (a record of an older layout too), by UP_PUT */
@@ -204,22 +212,22 @@ int main(void)
         st_save(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]);
         memset(up_bank, 0, sizeof up_bank);
         up_bank_check(1, st_load(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]));
-        ok = up_used(16) && up_rec(16)->engine == ENGI_DRUM && up_used(17) && up_rec(17)->engine == ENGI_PHYS &&
-             !memcmp(up_rec(17)->p, m.p, sizeof m.p) && up_used(18) && up_rec(18)->engine == ENGI_DRUM &&
+        ok = up_used(16) && up_rec(16)->engine == ENGI_SAMPLE && up_used(17) && up_rec(17)->engine == ENGI_PHYS &&
+             !memcmp(up_rec(17)->p, m.p, sizeof m.p) && up_used(18) && up_rec(18)->engine == ENGI_SAMPLE &&
              up_rec(16)->ver == UP_VER;
         for (k = 0; k < 8u; k++)
-            ok &= up_value(up_rec(16), P_E0 + k) == NEW[k] && up_value(up_rec(18), o.np - 8u + k) == NEW[k];
-        bad += check("bank load: PHYS DRUM -> DRUM engine, MEMB kept", ok);
+            ok &= !k ? up_value(up_rec(16), P_E0) == 0 : 1;
+        bad += check("bank load: PHYS DRUM -> SAMPLE set 0, MEMB kept", ok);
         n = put_frame(a, 3, ENGI_PHYS, "Old kit", 0);
         for (k = 0; k < 8u; k++) {                          /* E0..E7 of the frame: OLD */
             uint32_t at = 3u + 7u + 1u + 2u * (P_E0 + k), u = (uint32_t)(OLD[k] + 8192);
             a[at - 1u] = u & 127u;
             a[at] = (u >> 7) & 127u;
         }
-        ok = up_parse(a, n, &got, &slot) == 0 && got.engine == ENGI_DRUM;
+        ok = up_parse(a, n, &got, &slot) == 0 && got.engine == ENGI_SAMPLE;
         for (k = 0; k < 8u; k++)
-            ok &= up_value(&got, P_E0 + k) == NEW[k];
-        bad += check("UP_PUT of PHYS DRUM -> DRUM engine", ok);
+            ok &= !k ? up_value(&got, P_E0) == 0 : 1;
+        bad += check("UP_PUT of PHYS DRUM -> SAMPLE set 0", ok);
     }
 
     /* SAMPLE SET 4 (PERC, the GM kit, retired after 1.0.2) -> the DRUM engine with its default kit: from flash (an
@@ -241,14 +249,14 @@ int main(void)
         st_save(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]);
         memset(up_bank, 0, sizeof up_bank);
         up_bank_check(1, st_load(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]));
-        ok = up_used(19) && up_rec(19)->engine == ENGI_DRUM && up_used(20) && up_rec(20)->engine == ENGI_SAMPLE &&
-             !memcmp(up_rec(20)->p, m.p, sizeof m.p) && up_used(21) && up_rec(21)->engine == ENGI_DRUM &&
+        ok = up_used(19) && up_rec(19)->engine == ENGI_SAMPLE && up_used(20) && up_rec(20)->engine == ENGI_SAMPLE &&
+             !memcmp(up_rec(20)->p, m.p, sizeof m.p) && up_used(21) && up_rec(21)->engine == ENGI_SAMPLE &&
              !memcmp(up_rec(19)->note, d.note, sizeof d.note) && !memcmp(up_rec(19)->flags, d.flags, sizeof d.flags);
         for (k = 0; k < 8u; k++)
-            ok &= up_value(up_rec(19), P_E0 + k) == KIT[k] && up_value(up_rec(21), o.np - 8u + k) == KIT[k];
+            ok &= !k ? up_value(up_rec(19), P_E0) == 0 : 1;   /* (the kit block is gone with DRUM: set 0) */
         for (k = 0; k < P_E0; k++)
             ok &= up_value(up_rec(19), k) == up_value(&d, k);
-        bad += check("bank load: SAMPLE PERC -> DRUM kit, FLUTE kept", ok);
+        bad += check("bank load: SAMPLE PERC -> SAMPLE set 0, FLUTE kept", ok);
         before = *up_rec(19);
         up_migrate(up_rec(19));
         bad += check("  migrated again: as it is", !memcmp(up_rec(19), &before, sizeof before));
@@ -258,10 +266,8 @@ int main(void)
             a[at - 1u] = u & 127u;
             a[at] = (u >> 7) & 127u;
         }
-        ok = up_parse(a, n, &got, &slot) == 0 && got.engine == ENGI_DRUM;
-        for (k = 0; k < 8u; k++)
-            ok &= up_value(&got, P_E0 + k) == KIT[k];
-        bad += check("UP_PUT of SAMPLE PERC -> DRUM kit", ok);
+        ok = up_parse(a, n, &got, &slot) == 0 && got.engine == ENGI_SAMPLE && up_value(&got, P_E0) == 0;
+        bad += check("UP_PUT of SAMPLE PERC -> SAMPLE set 0", ok);
     }
 
     /* map by count: a record from a build with 2 common parameters fewer than P_E0 + 8 (the engine block

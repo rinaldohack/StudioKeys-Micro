@@ -62,10 +62,11 @@ static void mapping_test(void)
     for (k = 0; k < 27u; k++)
         assert(kb_map(t, k) == 48u + k);
     t->p[P_QUANT] = 2;
-    host_preset(t, ENGI_DRUM, 0);              /* DRUM (the GM map, any part; SAMPLE PERC until 1.0.2): the first */
-    t->engine = t->eng_req = ENGI_DRUM;        /* C is the kick */
+    host_preset(t, 13, 0);                     /* SLICE (DRUM, with its GM map, retired in Stage 3): an engine
+    t->engine = t->eng_req = 13;               /* with its own key map still wins over the scale settings */
+    t->p[P_ROOT] = 0;
     for (k = 0; k < 27u; k++)
-        assert(kb_map(t, k) == 29u + k);
+        assert(kb_map(t, k) == (uint32_t)clamp(SLC_BASE + (int32_t)k, 0, 127));
     t->engine = t->eng_req = 0;                /* SNAP (QNT 1, the old ON): every key, rounded down */
     t->p[P_QUANT] = 1;
     t->p[P_SCALE] = 2;                         /* C minor */
@@ -247,18 +248,20 @@ static void seq_quant_test(void)
     assert(gated(t) == 0 && t->seq_n == 0);
     t->step[1].flags = 0;
 
-    /* drum kits and the DRUM engine never snap: their notes are GM drums */
-    host_preset(t, ENGI_DRUM, 0);
-    t->engine = t->eng_req = ENGI_DRUM;
+    /* the sequence snaps to the scale (DRUM, whose GM drums never snapped, retired in Stage 3) */
+    host_preset(t, ENGI_SAMPLE, 0);
+    t->engine = t->eng_req = ENGI_SAMPLE;
     t->p[P_SCALE] = 1;
     t->p[P_ROOT] = 0;
     t->step[0] = (step_t){.note = {37, 39}, .n = 2, .hit = 1u << 0, .time = ST_NOTE};
     seq_start();
     events_block(CTL);
-    assert(t->seq_n == 3 && t->seq_notes[0] == 37 && t->seq_notes[1] == 39 && t->seq_notes[2] == DRUM_LANE_NOTE[0]);
+    assert(t->seq_n == 3);
+    for (i = 0; i < t->seq_n; i++)
+        assert(scale_mask(t) & (1u << (t->seq_notes[i] % 12u)));
     seq_stop();
     assert(gated(t) == 0);
-    puts("scales: QNT SEQ snaps the sequence as it plays (steps unchanged), no stuck notes over scale changes, kits never");
+    puts("scales: QNT SEQ snaps the sequence as it plays (steps unchanged), no stuck notes over scale changes");
 }
 
 int main(void)

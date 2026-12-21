@@ -112,6 +112,10 @@ static void up_migrate(up_rec_t *r)
         r->engine = ENGI_DRUM;
         for (k = 0; k < ne; k++) up_set_value(r, eo + k, e[k]);
     }
+    if (drum_to_sample(r->engine, e)) {              /* DRUM retired (Stage 3): SAMPLE set 0 (core.h) */
+        r->engine = ENGI_SAMPLE;
+        for (k = 0; k < ne; k++) up_set_value(r, eo + k, e[k]);
+    }
 }
 
 static void up_bank_check(uint32_t b, int len)  /* after loading bank b (len bytes, -1 = none): wrong shape -> empty */

@@ -219,7 +219,8 @@ static void proj_trk_from(proj_trk_t *d, const int16_t *p, uint32_t np, uint8_t 
     }
 }
 
-/* the DRUM tracks of a project of before the grid: their lanes' notes as hits (see the top) */
+/* the DRUM tracks of a project of before the grid: their lanes' notes as hits (see the top); and
+ * DRUM's retirement (Stage 3): the tracks load as SAMPLE set 0 (core.h drum_to_sample) */
 static void proj_grid(project_t *q)
 {
     uint32_t k, i;
@@ -228,6 +229,23 @@ static void proj_grid(project_t *q)
             for (i = 0; i < NSTEP; i++)
                 step_to_grid(&q->t[k].step[i]);
     q->sum = proj_sum(q);
+}
+
+/* DRUM retired (Stage 3): its tracks load as SAMPLE set 0 (core.h drum_to_sample), the stored record
+ * untouched until saved again. On every path that brings a project in: the importers (proj_grid calls
+ * it) and a RAM slot's restore. Idempotent */
+static void proj_drum_retired(project_t *q)
+{
+    uint32_t k, hit = 0;
+    for (k = 0; k < NTRK; k++)
+        if (drum_to_sample(q->t[k].engine, &q->t[k].p[P_E0])) {
+            q->t[k].engine = ENGI_SAMPLE;
+            if (q->t[k].preset < PROJ_DEF_KEEP)
+                q->t[k].preset = 0;
+            hit = 1;
+        }
+    if (hit)
+        q->sum = proj_sum(q);
 }
 static void proj_trk_from_v2(proj_trk_t *d, const proj_trk_v2_t *s)
 {
@@ -321,7 +339,8 @@ static void proj_perc(project_t *q)
         proj_trk_t *d = &q->t[k];
         if (!drum_from_perc(d->engine, &d->p[P_E0]))
             continue;
-        d->engine = ENGI_DRUM;
+        d->engine = ENGI_SAMPLE;                   /* was DRUM until Stage 3: the first set (owner's choice) */
+        d->p[P_E0] = 0;
         if (d->preset < PROJ_DEF_KEEP)
             d->preset = 0;
         hit |= 1u << k;
@@ -439,6 +458,7 @@ static void proj_fm6_init(project_t *q)
     q->sum = proj_sum(q);
 }
 static int proj_import_old(project_t *q, const void *b, int n);
+static void proj_drum_retired(project_t *q);
 static int proj_import_any(project_t *q, const void *b, int n);
 /* n bytes of a stored project (any format) -> q as today's, DIGITAL and SAMPLE PERC tracks converted; 0 = not a
  * project */
@@ -448,6 +468,7 @@ static int proj_import(project_t *q, const void *b, int n)
         return 0;
     proj_fm4(q);
     proj_perc(q);
+    proj_drum_retired(q);
     return 1;
 }
 static int proj_import_any(project_t *q, const void *b, int n)
@@ -631,27 +652,21 @@ static int proj_unpack(project_t *q, const uint8_t *b, uint32_t st)
 
 #ifndef PROJ_HOST
 /* the GM drum part of a project of before 1.0 (proj_drums_to_part): DRUM's first kit, as a preset load sets it
- * (until 1.0.2 the SAMPLE engine's PERC set, retired since) */
+ * (until 1.0.2 the SAMPLE engine's PERC set, retired since; DRUM itself retired in Stage 3: SAMPLE set 0) */
 static void proj_legacy_drums(track_t *t)
 {
     static const uint8_t FX_DEF[4] = {0, 24, 28, 36};
-    const preset_t *pr = &ENGINES[ENGI_DRUM]->presets[0];
     uint32_t i;
-    t->eng_req = ENGI_DRUM;
+    t->eng_req = ENGI_SAMPLE;
     t->preset = 0;
     for (i = 0; i < P_E0; i++)
         if (!param_kept(i))
             t->p[i] = TP[i].def;
     for (i = 0; i < 12u; i++)
-        t->p[P_E0 + i] = pr->e[i];
-    t->p[P_ATK] = pr->env[0];
-    t->p[P_DEC] = pr->env[1];
-    t->p[P_SUS] = pr->env[2];
-    t->p[P_REL] = pr->env[3];
-    t->p[P_ED_FLT] = pr->fenv;
-    t->p[P_VOICE] = pr->mono ? V_LEGATO : V_POLY;
+        t->p[P_E0 + i] = ENGINES[ENGI_SAMPLE]->edit[i].def;
+    t->p[P_VOICE] = V_POLY;
     for (i = 0; i < 4u; i++)
-        t->p[P_DIST + i] = (int16_t)(pr->fx[i] ? pr->fx[i] - 1 : FX_DEF[i]);
+        t->p[P_DIST + i] = (int16_t)FX_DEF[i];
 }
 
 static project_t proj_scratch;              /* decoded main-loop work, never audio ISR */
@@ -835,6 +850,7 @@ static int project_restore_runtime(const project_t *input)
     proj_phys(p);                                       /* .. before PHYS lost DUST and DRUM */
     proj_fm4(p);                                        /* .. that had DIGITAL tracks */
     proj_perc(p);                                       /* .. or SAMPLE PERC tracks */
+    proj_drum_retired(p);                               /* .. or DRUM tracks (retired) */
     transport_req = 2;
     panic_req = (1u << NTRK) - 1u;
     fm1_irq_off();                                      /* the audio ISR must not see half a project */

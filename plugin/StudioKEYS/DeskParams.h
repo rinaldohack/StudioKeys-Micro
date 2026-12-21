@@ -26,9 +26,8 @@ static constexpr const char* kParams_GRAIN[] = {"SRC", "POS", "SIZE", "DENS", "P
 static constexpr const char* kParams_PHYS[] = {"MODEL", "STRC", "BRIT", "DAMP", "POS", "ACC", "BOW", "EXC"};
 static constexpr const char* kParams_NOISE[] = {"MODE", "COLR", "FREQ", "RES", "TRK", "DENS", "DRFT", "CRSH"};
 static constexpr const char* kParams_SLICE[] = {"SRC", "DIV", "START", "PTCH", "MODE", "REV", "DCAY", "TONE"};
-static constexpr const char* kParams_DRUM[] = {"KIT", "TUNE", "TONE", "DECY", "SNAP", "ACC", "KICK", "DRV"};
 
-/* ANALOG FM6 PHASE LOFI SAMPLE VOICE TRIO WHEEL GRAIN PHYS NOISE SLICE DRUM */
+/* ANALOG FM6 PHASE LOFI SAMPLE VOICE TRIO WHEEL GRAIN PHYS NOISE SLICE (DRUM retired, Stage 3) */
 static constexpr EngineDesk kEngines[] = {
   {"ANALOG", kParams_ANALOG, 8},
   {"FM6", kParams_FM6, 8},
@@ -42,7 +41,6 @@ static constexpr EngineDesk kEngines[] = {
   {"PHYS", kParams_PHYS, 8},
   {"NOISE", kParams_NOISE, 8},
   {"SLICE", kParams_SLICE, 8},
-  {"DRUM", kParams_DRUM, 8},
 };
 
 static constexpr int kNumEngines = (int) (sizeof(kEngines) / sizeof(kEngines[0]));

@@ -376,11 +376,6 @@ static voice_t *voice_alloc(track_t *t, uint32_t note)
     uint32_t i, k, np = trk_nvoice(t), best = np, low, nfree = 0, best_age = 0;
     int32_t bd = 0x7FFFFFFF;
     voice_t *v;
-    if (t->engine == ENGI_DRUM) {
-        v = drum_reuse(t, note);
-        if (v)
-            return voice_reuse(t, v);
-    }
     for (k = 0; k < np; k++) {
         v = voice_at(t, k);
         if (v && v->active && v->note == note)

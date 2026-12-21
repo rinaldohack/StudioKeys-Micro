@@ -866,7 +866,6 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         {"PHYS",   "PHYSICAL MODEL · MODAL / STRING / MEMBRANE / SYMPATHETIC", skphys::AttachPhysDesk},
         {"NOISE",  "NOISE SOURCE · COLOUR / RESONANCE · TRACK & DRIFT", sknoise::AttachNoiseDesk},
         {"SLICE",  "SLICER · DIVISIONS / START / REVERSE · PLAY MODES", skslice::AttachSliceDesk},
-        {"DRUM",   "DRUM KIT · EIGHT VOICES · KIT / HIT SHAPING", skdrum::AttachDrumDesk},
       };
       const DeskRoute* route = nullptr;
       for (const DeskRoute& d : kDesks)

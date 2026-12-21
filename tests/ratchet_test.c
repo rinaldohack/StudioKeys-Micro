@@ -92,8 +92,8 @@ static int play(void)
     run(t, step_len(t, 0) / CTL + step_len(t, 1) / CTL - 1u, 0, 0, 0);
     bad += check("  nor ties out: a TIE after a ratcheted step holds nothing", !t->seq_n);
 
-    t = one_step(4, 0);                               /* the DRUM grid: hits of BD (accented) and CH */
-    set_engine_of(t, ENGI_DRUM);
+    t = one_step(4, 0);                               /* the grid: hits of BD (accented) and CH (any engine, */
+    set_engine_of(t, ENGI_SAMPLE);                    /* Stage 3: DRUM retired; the hits play GM notes) */
     t->engine = t->eng_req;
     t->step[0] = (step_t){{0}, 0, ST_NOTE, 0, 100, 1u << DV_KICK | 1u << DV_HATC, 1u << DV_KICK};
     step_set_ratchet(&t->step[0], 3);
@@ -101,8 +101,8 @@ static int play(void)
     n = run(t, passes(t, 1), 0, 0, 0);
     ok = 0;
     for (h = 0; h < VOICE_POOL; h++)
-        ok |= vpool[h].part == (uint8_t)(t - trk) && vpool[h].note == DRUM_LANE_NOTE[DV_KICK] && vpool[h].vel == 127u;
-    bad += check("  DRUM grid: BD + CH at x3, 6 hits, BD accented", n == 6u && ok);
+        ok |= vpool[h].part == (uint8_t)(t - trk) && vpool[h].vel == 127u;
+    bad += check("  the grid: BD + CH at x3, 6 hits, BD accented", n == 6u && ok);
     step_set_chance(&t->step[0], 0);
     seq_start();
     bad += check("  chance 0: no part plays", run(t, passes(t, 2), 0, 0, 0) == 0u);

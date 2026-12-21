@@ -72,9 +72,9 @@ static int settings_import(persist_t *p, int n)
     }
 #endif
 #ifdef SMP_SET_PERC
-    if ((favorites.factory[ENGI_SAMPLE][0] >> SMP_SET_PERC) & 1u) {   /* SAMPLE's PERC (preset 4, retired): DRUM's */
-        favorites.factory[ENGI_DRUM][0] |= 1u;                         /* kit (core.h drum_from_perc) */
-        favorites.factory[ENGI_SAMPLE][0] &= (uint8_t)~(1u << SMP_SET_PERC);
+    if ((favorites.factory[ENGI_SAMPLE][0] >> SMP_SET_PERC) & 1u) {   /* SAMPLE's PERC (preset 4, retired): the */
+        favorites.factory[ENGI_SAMPLE][0] &= (uint8_t)~(1u << SMP_SET_PERC);   /* first set (was DRUM's kit) */
+        favorites.factory[ENGI_SAMPLE][0] |= 1u;
     }
 #endif
 #endif

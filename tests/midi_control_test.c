@@ -52,8 +52,9 @@ static int controls_test(void)
     bad += check("Reset Controllers centres bend and preserves RPN sensitivity", !midi_bend_target[0] && midi_ch[0].semis == 12 && gate_note(t, 60));
     queued(0xB0, 1, 87, 1); queued(0xB0, 11, 23, 1); queued(0xD0, 90, 0, 1);
     bad += check("existing modwheel/expression/aftertouch stay routed to the track", t->mw == 87 && t->ex_off == 104 && t->at == 90);
-    queued(0xE4, 127, 127, 1);                     /* channel 5 is part 4: the drum track */
-    bad += check("drum track ignores pitch bend", !midi_bend_target[3]);
+    queued(0xE4, 127, 127, 1);                     /* channel 5 is part 4 (bends like any part since Stage 3) */
+    track_render(&trk[3], out, 0, CTL);
+    bad += check("part 4 takes pitch bend", midi_bend_target[3] != 0);
     return bad;
 }
 static int sustain_test(void)

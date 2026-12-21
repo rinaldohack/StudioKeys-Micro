@@ -142,9 +142,9 @@ static int preferences(void)
         host_wire[5] == 2 && host_wire[8] == 9 && host_wire[10] == 127);
     a[0] = 2; request(ED_UI_SET, a, 2);
     bad += check("unsupported preference is reported without applying it", host_wire[5] == 2);
-    a[0] = ENGI_DRUM; a[1] = 0; a[2] = 64; a[3] = 1;
+    a[0] = ENGI_WHEEL; a[1] = 0; a[2] = 64; a[3] = 1;
     request(ED_FAV_SET, a, 4);
-    bad += check("FAV_SET marks DRUM as a normal engine", host_wire[5] == 3 && favorite_has(ENGI_DRUM, 0));
+    bad += check("FAV_SET marks a normal engine", host_wire[5] == 3 && favorite_has(ENGI_WHEEL, 0));
     request(ED_FAV_GET, a, 4);
     bad += check("FAV_GET reads the bounded favorite range", host_wire[5] == 0 && host_wire[10] == 1);
     a[0] = NENGINES; a[1] = 31; request(ED_FAV_SET, a, 4);
@@ -909,60 +909,37 @@ static int menu_protocol(void)
     return bad;
 }
 
-/* DRUM KIT 1..3 (HAND CYM H+CYM until 1.0.4, retired): DESC names them as the kit they play (66 10 77), a SET of
- * one lands on that kit (the reply says so), a user preset sent with one loads as that kit */
+/* DRUM retired (Stage 3): a DRUM sound from the editor lands on SAMPLE set 0, the rest kept; a project's
+ * DRUM tracks too */
 static int drum_kit_retired(void)
 {
-    static const uint8_t MAP[4] = {0, 6, 5, 8};
     static uint8_t a[16 + 2u * P_COUNT + 32u];
     int16_t got[P_COUNT];
-    uint32_t r, i, k = 0, ok = 1;
+    uint32_t i, k = 0;
     int bad = 0;
     reset();
-    a[0] = 1; a[1] = G_ENGSEL; a[2] = (8192 + ENGI_DRUM) & 127; a[3] = (8192 + ENGI_DRUM) >> 7;
-    request(ED_SET, a, 4);
-    a[0] = 0; a[1] = P_E0;
-    request(ED_DESC, a, 2);
-    {   /* scope, id, fmt, min, max, def (v14 each), "KIT", "", then the 9 names */
-        const char *n = (const char *)host_wire + 5 + 3 + 6;
-        static const char *const WANT[9] = {"STD", "66", "10", "77", "80", "10", "66", "55", "77"};
-        n += strlen(n) + 1; n += strlen(n) + 1;
-        for (i = 0; i < 9u; i++, n += strlen(n) + 1)
-            ok &= !strcmp(n, WANT[i]);
-    }
-    bad += check("DESC of DRUM KIT: STD 66 10 77 80 10 66 55 77 (1..3 as the kits they play)", ok);
-    for (r = 1, ok = ed_eng(TSEL) == ENGI_DRUM; r < 4u; r++) {
-        uint32_t u = r + 8192u;
-        a[0] = 0; a[1] = P_E0; a[2] = u & 127u; a[3] = u >> 7;
-        request(ED_SET, a, 4);
-        ok &= TSEL->p[P_E0] == MAP[r] && (int32_t)(host_wire[7] | host_wire[8] << 7) - 8192 == MAP[r];
-    }
-    bad += check("SET of DRUM KIT 1..3 lands on 66 10 77 (and replies it)", ok);
-    a[k++] = 5; a[k++] = ENGI_DRUM;                        /* slot U06, DRUM, KIT 3 (H+CYM) */
+    a[k++] = 5; a[k++] = ENGI_DRUM;                        /* slot U06, DRUM */
     memcpy(a + k, "OLDKIT", 6); k += 6; a[k++] = 0;
     for (i = 0; i < P_COUNT; i++) {
-        uint32_t u = (uint32_t)((i == P_E0 ? 3 : param_desc_of(ENGI_DRUM, i)->def) + 8192);
+        uint32_t u = (uint32_t)((i == P_E0 ? 3 : i == P_ATK ? 40 : param_desc_of(ENGI_DRUM, i)->def) + 8192);
         a[k++] = u & 127u; a[k++] = (u >> 7) & 127u;
     }
     for (i = 0; i < 16u; i++) { a[k++] = 0; a[k++] = 0; }
     request(ED_UP_PUT, a, k);
     up_values(up_rec(5), got);
-    bad += check("a user preset of DRUM KIT 3 (H+CYM) loads as 77", up_used(5) && got[P_E0] == 8);
-    {   /* a project whose DRUM tracks hold KIT 0..3: loaded (and bounded, as from flash) as STD 66 10 77 */
+    bad += check("a user preset of a DRUM sound loads as SAMPLE set 0, its ATK kept",
+                 up_used(5) && up_rec(5)->engine == ENGI_SAMPLE && got[P_E0] == 0 && got[P_ATK] == 40);
+    {   /* a project whose tracks are DRUM: loaded, they are SAMPLE set 0 */
         static project_t p;
+        uint32_t r, ok = 1;
         for (r = 0; r < NTRK; r++) {
             set_engine_of(&trk[r], ENGI_DRUM); apply_preset_to(&trk[r], 0);
             trk[r].engine = trk[r].eng_req;
         }
         project_capture(&p);
-        for (r = 0; r < NTRK; r++) p.t[r].p[P_E0] = (int16_t)r;
-        p.sum = proj_sum(&p);
         ok = !project_restore_runtime(&p);
-        for (r = 0; r < NTRK; r++) ok &= trk[r].p[P_E0] == MAP[r];
-        for (r = 0; r < NTRK; r++) p.t[r].p[P_E0] = (int16_t)r;
-        proj_bound(&p);
-        for (r = 0; r < NTRK; r++) ok &= p.t[r].p[P_E0] == MAP[r];
-        bad += check("a project of DRUM KIT 1..3 loads as 66 10 77 (STD stays)", ok);
+        for (r = 0; r < NTRK; r++) ok &= trk[r].eng_req == ENGI_SAMPLE && trk[r].p[P_E0] == 0;
+        bad += check("a project of DRUM tracks loads as SAMPLE set 0", ok);
     }
     return bad;
 }
