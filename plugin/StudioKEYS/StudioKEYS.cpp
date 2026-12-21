@@ -261,8 +261,7 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
       return;
     sk_host_select_track(tr);
     /* Use the desk RANK (ENGINE_ORDER position), not the firmware engine
-     * INDEX: FM6 index 12 => rank 1, SLICE index 13 => rank 11. Feeding the raw
-     * index opened the wrong card (FM6 -> DRUM) or SETTINGS (SLICE). */
+     * INDEX: FM6 index 12 => rank 1. Feeding the raw index opened the wrong card. */
     uint32_t rank = sk_host_trk_engine_rank(tr);
     GetParam(kParamDesk)->Set((int)rank);
     sk_host_set_desk(rank);
@@ -865,7 +864,6 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         {"GRAIN",  "GRANULAR · POSITION / SIZE / DENSITY · SPRAY & RANDOM", skgrain::AttachGrainDesk},
         {"PHYS",   "PHYSICAL MODEL · MODAL / STRING / MEMBRANE / SYMPATHETIC", skphys::AttachPhysDesk},
         {"NOISE",  "NOISE SOURCE · COLOUR / RESONANCE · TRACK & DRIFT", sknoise::AttachNoiseDesk},
-        {"SLICE",  "SLICER · DIVISIONS / START / REVERSE · PLAY MODES", skslice::AttachSliceDesk},
       };
       const DeskRoute* route = nullptr;
       for (const DeskRoute& d : kDesks)

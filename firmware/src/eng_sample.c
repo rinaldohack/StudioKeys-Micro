@@ -76,22 +76,15 @@ static const char *const SMP_ALL_NAMES[SMP_NALL] = {SMP_SET_NAMES_INIT, "USR1", 
 #define SMP_USER_XIP(k) fm1_xip_ptr(SMP_USER_BASE + (k) * SMP_USER_SIZE)
 #endif
 static const uint8_t *smp_user_xip(uint32_t k) { return SMP_USER_XIP(k); }
-#if SKM_SLICE
-static void slc_user_scan(uint32_t k, int valid);   /* eng_slice.c: SLICE's slice table of the slot */
-#else
-#define slc_user_scan(k, valid) ((void)0)
-#endif
 static uint32_t smp_user_gen;                       /* + 1 per slot scan (GRAIN: its seek index follows uploads) */
 
-/* (re)read slot k from flash: valid header -> zones usable; call after boot and after an upload
- * (main loop: SLICE scans the slot's audio here) */
+/* (re)read slot k from flash: valid header -> zones usable; call after boot and after an upload (main loop) */
 static void smp_user_scan(uint32_t k)
 {
     const smp_user_hdr_t *h = (const smp_user_hdr_t *)smp_user_xip(k);
     uint32_t i, base;
     smp_user_gen++;
     usr_nz[k] = 0;
-    slc_user_scan(k, 0);
     if (h->magic != SMP_USER_MAGIC || h->version != 1 || !h->nz || h->nz > 16u ||
         h->data_len > SMP_USER_SIZE - SMP_USER_DATA)
         return;
@@ -105,10 +98,9 @@ static void smp_user_scan(uint32_t k)
         z->off += base;
     }
     usr_nz[k] = h->nz;
-    slc_user_scan(k, 1);
 }
 
-/* A missing sample (SAMPLE, GRAIN, SLICE: an empty or invalid user slot, a set this build has no data for) plays
+/* A missing sample (SAMPLE, GRAIN: an empty or invalid user slot, a set this build has no data for) plays
  * this instead, like a hardware sampler with its sample gone: a plain sine at the note's pitch (+ d16, 1/16
  * semitones), at half the peak of a full sample, through the engine's one-pole low-pass (lp Q15, state *y) and the
  * voice's amp (the ADSR: no click at the start, phase 0, or the end). *ph its phase. The UI says so once

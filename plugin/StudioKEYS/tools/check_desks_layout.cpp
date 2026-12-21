@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) */
 // Layout verifier for the P7 engine desks (plugin/StudioKEYS/{Lofi,Sample,Voice,Trio,Grain,
-// Phys,Noise,Slice,Drum}Desk.h).
+// Phys,Noise}Desk.h).
 //
 // The nine desks share one skeleton: three module columns (scope | params | params) over a
 // full-width ADSR strip. This re-implements the IRECT math with the same iPlug2 helpers and
@@ -11,6 +11,7 @@
 // Build/run: tools/check_desks_layout.sh
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -143,7 +144,7 @@ static void Desk(const char* name, float scopeFrac, float midFrac, float rightFr
 }
 
 /**
- * SAMPLE / SLICE skeleton: scope (with the USR1..USR3 drop bay under it) | params | params over the
+ * SAMPLE skeleton: scope (with the USR1..USR3 drop bay under it) | params | params over the
  * ADSR strip. P19 moved the bay from a full-width row into the scope column precisely because the
  * old stack left the 2x2 param cells ~36 px tall at the shipped size: a menu needs 38 px for its
  * label + value bands, so they printed over each other. This now asserts the cells have that room.
@@ -221,7 +222,7 @@ int main()
     {"LOFI", 0.32f, 0.30f, 0.38f},   {"SAMPLE", 0.40f, 0.28f, 0.32f},
     {"VOICE", 0.40f, 0.28f, 0.32f},  {"TRIO", 0.36f, 0.30f, 0.34f},
     {"GRAIN", 0.40f, 0.28f, 0.32f},  {"PHYS", 0.38f, 0.30f, 0.32f},
-    {"NOISE", 0.40f, 0.28f, 0.32f},  {"SLICE", 0.40f, 0.28f, 0.32f},
+    {"NOISE", 0.40f, 0.28f, 0.32f},
     {"DRUM", 0.36f, 0.30f, 0.34f},   {"PHASE", 0.42f, 0.30f, 0.28f},
   };
 
@@ -241,7 +242,7 @@ int main()
     for (const Size& s : sizes)
     {
       std::printf("== %s @ %s\n", d.name, s.label);
-      if (!std::strcmp(d.name, "SAMPLE") || !std::strcmp(d.name, "SLICE"))
+      if (!std::strcmp(d.name, "SAMPLE"))
         DeskWithBay(d.name, d.a, d.b, d.c, s.w, s.h);
       else
         Desk(d.name, d.a, d.b, d.c, s.w, s.h);

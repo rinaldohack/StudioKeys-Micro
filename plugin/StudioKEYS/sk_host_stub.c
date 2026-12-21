@@ -375,8 +375,8 @@ const char *sk_host_engine_name(uint32_t desk)
 {
   static const char *k[] = {
     "ANALOG", "FM6", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL",
-    "GRAIN", "PHYS", "NOISE", "SLICE", "DRUM"};
-  return desk < 13u ? k[desk] : "";
+    "GRAIN", "PHYS", "NOISE"};
+  return desk < 11u ? k[desk] : "";
 }
 uint32_t sk_host_page_count(void) { return 31u; }
 const char *sk_host_page_title(uint32_t page)

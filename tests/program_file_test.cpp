@@ -45,7 +45,7 @@ int main()
   /* 2. a bank of several programs, an empty name, and a trailing newline. */
   {
     std::vector<skpg::Program> in;
-    const char* engines[] = {"LOFI", "SAMPLE", "VOICE", "TRIO", "GRAIN", "PHYS", "NOISE", "SLICE", "DRUM"};
+    const char* engines[] = {"LOFI", "SAMPLE", "VOICE", "TRIO", "GRAIN", "PHYS", "NOISE", "DRUM", "SLICE"};
     for (const char* e : engines)
     {
       skpg::Program p;
@@ -54,7 +54,7 @@ int main()
       in.push_back(p);
     }
     std::vector<skpg::Program> out;
-    check("nine engines parse", skpg::Parse(skpg::Encode(in), out) && out.size() == 9);
+    check("nine engines parse", skpg::Parse(skpg::Encode(in), out) && out.size() == 9);   /* SLICE / DRUM: just names now */
     bool all = out.size() == 9;
     for (size_t i = 0; i < out.size() && all; ++i)
       all = out[i].engine == engines[i] && out[i].name.empty() && out[i].values.size() == 91;

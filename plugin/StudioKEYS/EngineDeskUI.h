@@ -414,7 +414,6 @@ inline const GroupDef* GroupsFor(const char* eng, int& nOut)
   static const GroupDef kGrain[] = {{"GRAIN", 0, 4}, {"SPRAY", 4, 4}};
   static const GroupDef kPhys[] = {{"BODY", 0, 4}, {"EXCITE", 4, 4}};
   static const GroupDef kNoise[] = {{"SOURCE", 0, 4}, {"MOTION", 4, 4}};
-  static const GroupDef kSlice[] = {{"SLICE", 0, 4}, {"PLAY", 4, 4}};
   static const GroupDef kDrum[] = {{"KIT", 0, 4}, {"HIT", 4, 4}};
   static const GroupDef kDefault[] = {{"EDIT 1", 0, 4}, {"EDIT 2", 4, 4}};
 
@@ -430,14 +429,13 @@ inline const GroupDef* GroupsFor(const char* eng, int& nOut)
   if (!std::strcmp(eng, "GRAIN")) return pick(kGrain, 2);
   if (!std::strcmp(eng, "PHYS")) return pick(kPhys, 2);
   if (!std::strcmp(eng, "NOISE")) return pick(kNoise, 2);
-  if (!std::strcmp(eng, "SLICE")) return pick(kSlice, 2);
   if (!std::strcmp(eng, "DRUM")) return pick(kDrum, 2);
   return pick(kDefault, 2);
 }
 
 /* --------------------------------------------------------------------------------------------
  * P7 desk kit — the pieces every dedicated engine desk shares, so ANALOG/FM6/WHEEL and the
- * nine new desks (LOFI, SAMPLE, VOICE, TRIO, GRAIN, PHYS, NOISE, SLICE, DRUM) read as one
+ * dedicated desks (LOFI, SAMPLE, VOICE, TRIO, GRAIN, PHYS, NOISE) read as one
  * instrument instead of one finished UI plus a fallback grid.
  * ------------------------------------------------------------------------------------------ */
 

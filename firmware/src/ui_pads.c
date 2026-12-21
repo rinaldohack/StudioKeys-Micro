@@ -165,14 +165,6 @@ static const pad_action_t PAD_NOISE[16] = {
     PAD_TAIL,
 };
 
-static const pad_action_t PAD_SLICE[16] = {
-    {PAD_WAVE0, PC_AMB, P_E0, "SRC", "SOURCE CYCLE"}, {PAD_WAVE1, PC_AMB, P_E1, "DIV", "DIVISION CYCLE"},
-    {PAD_PARAM0, PC_YEL, P_E2, "STA", "START"}, {PAD_PARAM1, PC_YEL, P_E3, "PIT", "PITCH"},
-    {PAD_PARAM2, PC_YEL, P_E4, "MOD", "MODE CYCLE"}, {PAD_TOGGLE, PC_RED, P_E5, "REV", "REVERSE"},
-    {PAD_PARAM0, PC_YEL, P_E6, "DCY", "DECAY"}, {PAD_PARAM1, PC_YEL, P_E7, "TNE", "TONE"},
-    PAD_TAIL,
-};
-
 /* WHEEL (organ), P5: all nine drawbars live on 5 knobs (K1..K5 on SOUND) *and* four pad pairs — pad
  * columns 1..4, the TOP pad a step down and the BOTTOM pad a step up (the pull) — then the switch
  * half on pad columns 5..8: Leslie (cycles OFF/SLOW/FAST), overdrive (the track's DIST), percussion
@@ -328,9 +320,6 @@ static const pad_action_t *pad_engine_map(const engine_t *e)
     if (e == &ENG_PHYS)    return PAD_PHYS;
     if (e == &ENG_NOISE)   return PAD_NOISE;
     if (e == &ENG_WHEEL)   return PAD_WHEEL;
-#if SKM_SLICE
-    if (e == &ENG_SLICE)   return PAD_SLICE;
-#endif
     if (e == &ENG_FM6)     return PAD_FM6;
     return PAD_DEF;
 }

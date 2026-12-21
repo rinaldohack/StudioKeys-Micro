@@ -31,7 +31,6 @@
 #include "GrainDesk.h"
 #include "PhysDesk.h"
 #include "NoiseDesk.h"
-#include "SliceDesk.h"
 #include "DrumDesk.h"
 #include "PhaseDesk.h"
 

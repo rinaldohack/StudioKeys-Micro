@@ -80,14 +80,7 @@ static void overload(void)
     shed_voice();
     check("a lead alone on each part stays", lead->gate && bass->gate && shed_count == 0u);
 
-    fresh();
-    host_preset(&trk[0], 13, 0);                   /* SLICE: the one-shot engine (DRUM retired, Stage 3) */
-    trk_note_on(&trk[0], 60, 100); trk_note_on(&trk[0], 62, 100);
-    lead = held(&trk[0], 60); extra = held(&trk[0], 62);
-    shed_voice(); mix_block(out, CTL);
-    check("a held one-shot hit is not cut short",
-          lead && extra && lead->active && extra->active && voices_busy() == 2u);
-
+    /* (a held one-shot hit not cut short: no engine is a one-shot since DRUM and SLICE were retired, Stage 3) */
     fresh();
     trk[0].p[P_VOICE] = V_UNISON;
     trk_note_on(&trk[0], 55, 100);

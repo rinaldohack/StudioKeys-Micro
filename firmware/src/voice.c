@@ -258,7 +258,7 @@ static voice_t *voice_pi(track_t *t, uint32_t k)
 }
 
 /* a side-state slot of the part's engine that no other voice of the part is using (PHYS 3, GRAIN 3,
- * FM6 6, WHEEL / SLICE / DIGITAL 8): the engines index their tables with it, so it must not be the
+ * FM6 6, WHEEL / DIGITAL 8): the engines index their tables with it, so it must not be the
  * pool index any more. A voice keeps the slot of its own pi when that one is free - the old
  * (v - t->v) mapping - so an engine's table does not shuffle between voices and a note sounds the
  * same as it did before the pool; only a voice beyond the cap (a mode or engine switch left it) and a

@@ -33,7 +33,6 @@ static void check(const char* what, int ok, const std::string& note = {})
 static const uint32_t kLevel = 0;  /* P_LEVEL (core.h enum order) — a mix param: kept */
 static const uint32_t kAtk = 1;    /* P_ATK */
 static const uint32_t kDec = 2;
-static const uint32_t kPe0 = 83;   /* P_E0 */
 
 static void advance_ms(uint32_t ms)
 {
@@ -109,8 +108,14 @@ int main()
 
   /* an edit made after an undo is a new branch: the redo of the swap is gone */
   check("undo leaves a redo", sk_host_undo() == 1 && sk_host_redo_depth() == 1u);
+  const uint32_t kPe0 = sk_host_pe0_id();   /* the firmware's P_E0 (the id drifts; never hard-code it) */
   const int32_t pe0a = sk_host_get_param(kPe0);
-  sk_host_set_param(kPe0, pe0a == 70 ? 64 : 70);
+  {   /* an edit to another value: E0's range depends on the engine, so pick from it (never clamp to the
+       * value it already has - that would change nothing and make no step) */
+    sk_host_param_info info{};
+    sk_host_get_param_info(kPe0, &info);
+    sk_host_set_param(kPe0, pe0a == info.max ? info.min : info.max);
+  }
   check("an edit discards redo", sk_host_redo_depth() == 0u && !sk_host_redo());
 
   /* ---- the mix stays out of it --------------------------------------------------- */

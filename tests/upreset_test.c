@@ -4,7 +4,7 @@
 /* Host test of the user preset record (firmware/src/upreset.c, -DUP_HOST part):
  * UP_PUT parsing, a bank round trip through storage.c on a simulated NOR,
  * bank / record version checks, map-by-count, pattern <-> steps, PHYS MODEL DRUM records -> the DRUM engine,
- * drum grid records (version 3: UP_PUT's kind 1 and its high bits, a round trip). */
+ * drum grid records (version 3: UP_PUT's kind 1 and its high bits, a round trip), SLICE records -> SAMPLE. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -89,7 +89,7 @@ int main(void)
     bad += check("UP_PUT slot 89 -> a slot (the last)", up_parse(a, n, &r, &slot) == 0 && slot == UP_SLOTS - 1u);
     n = put_frame(a, UP_SLOTS, 0, "X", 0);
     bad += check("UP_PUT slot 90 -> args", up_parse(a, n, &r, &slot) == 1);
-    n = put_frame(a, 0, NENGINES, "X", 0);
+    n = put_frame(a, 0, NENGINES + 1u, "X", 0);        /* 14: past every engine (13 is SLICE, migrated) */
     bad += check("UP_PUT bad engine -> args", up_parse(a, n, &r, &slot) == 1);
     n = put_frame(a, 3, ENGI_DIGITAL, "OLD FM", 0);   /* (DIGITAL, retired: a record keeps it, its load converts) */
     bad += check("UP_PUT engine 1 (DIGITAL): kept as it is", up_parse(a, n, &r, &slot) == 0 && slot == 3u &&
@@ -268,6 +268,38 @@ int main(void)
         }
         ok = up_parse(a, n, &got, &slot) == 0 && got.engine == ENGI_SAMPLE && up_value(&got, P_E0) == 0;
         bad += check("UP_PUT of SAMPLE PERC -> SAMPLE set 0", ok);
+    }
+
+    /* SLICE (engine 13, retired in Stage 3) -> SAMPLE, E0 kept (its SRC, a sample source in SAMPLE's numbering),
+     * the rest of the engine block defaulted (core.h slice_to_sample); from a bank and by UP_PUT; idempotent */
+    {
+        up_rec_t d = r, before;
+        uint32_t k;
+        d.engine = ENGI_SLICE;
+        for (k = 0; k < 12u; k++)
+            up_set_value(&d, P_E0 + k, (int16_t)(k == 0 ? 2 : 40 + k));   /* SRC USR2, DIV..TONE */
+        *up_rec(24) = d;
+        st_save(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]);
+        memset(up_bank, 0, sizeof up_bank);
+        up_bank_check(1, st_load(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]));
+        ok = up_used(24) && up_rec(24)->engine == ENGI_SAMPLE && up_value(up_rec(24), P_E0) == 2;
+        for (k = 1; k < 12u; k++)
+            ok &= up_value(up_rec(24), P_E0 + k) == 0;
+        for (k = 0; k < P_E0; k++)
+            ok &= up_value(up_rec(24), k) == up_value(&d, k);
+        bad += check("bank load: SLICE -> SAMPLE, E0 kept, E1..E11 default", ok);
+        before = *up_rec(24);
+        up_migrate(up_rec(24));
+        bad += check("  migrated again: as it is", !memcmp(up_rec(24), &before, sizeof before));
+        n = put_frame(a, 4, ENGI_SLICE, "Old slice", 0);
+        {
+            uint32_t at = 3u + 9u + 1u + 2u * P_E0, u = (uint32_t)(2 + 8192);   /* E0 of the frame: SRC USR2 */
+            a[at - 1u] = u & 127u;
+            a[at] = (u >> 7) & 127u;
+        }
+        ok = up_parse(a, n, &got, &slot) == 0 && got.engine == ENGI_SAMPLE && up_value(&got, P_E0) == 2 &&
+             up_value(&got, P_E1) == 0;
+        bad += check("UP_PUT of SLICE -> SAMPLE, E0 kept", ok);
     }
 
     /* map by count: a record from a build with 2 common parameters fewer than P_E0 + 8 (the engine block

@@ -17,8 +17,8 @@ keep their own licences ([LICENSES/](LICENSES/)).
 
 ## Features
 
-- **Thirteen engines** (below), each with its own factory presets
-- **Four tracks**, one synth part each with its own engine and sound (drums are the DRUM engine);
+- **Eleven engines** (below), each with its own factory presets
+- **Four tracks**, one synth part each with its own engine and sound;
   48 voices in one pool shared between them, each charged what its engine costs (a light patch
   plays all 48, a seven-saw supersaw pad 12). ALGORITHM selects the track on every page
 - **Sequencer:** 64 steps per track with chords, ties, accent, slide, per-step chance and ratchets
@@ -136,24 +136,16 @@ In the order the device lists them:
 - **GRAIN**: granular textures from the built-in samples or a user slot
 - **PHYS**: physical models: modal resonators, strings, struck membranes, sympathetic strings
 - **NOISE**: noise from analog to digital: colours, crackle, shift-register and metallic tones
-- **SLICE**: the built-in strings material or your own sample cut into slices, one per key;
-  set the slices by hand on the SLICES page
-- **DRUM**: an 8-lane kit of synthesized drum voices on the General MIDI key map. KIT picks the
-  standard kit or one of five virtual-analog (VA) kits in the manner of
-  classic analog drum machines (the numbers are a hint), every lane its own voice: **80** (deep sine kick with a long decay, noisy snare,
-  six-square hats), **10** (swept kick, white-noise snare, long-tailed claps, a cymbal), **66** (soft
-  round kick, bright snare, noise hats, a conga), **55** (dropping kick, high metal hats, a metal bell)
-  and **77** (swelling kick, multi-burst claps, claves, a cymbal). All of them are synthesized, no samples
 
 The DIGITAL engine of 0.9 has been replaced by FM6: projects and presets with DIGITAL sounds load
 as FM6 sounds converted from them. The SAMPLE engine's PERC kit was removed in 1.0.2: sounds and
-projects that used it load as the DRUM engine's kit, on the same key map. FM6's patch bank (the B
+projects that used it load as SAMPLE set 0 (the DRUM engine's kit until Stage 3). FM6's patch bank (the B
 slots) was removed in 1.0.3: user presets keep their own FM6 patch, and presets that used a B slot get
 that patch on the first start of 1.0.3. Since 1.0.4 a missing sample (an empty user slot, or a set missing
-from the build) plays a plain sine at the note's pitch on SAMPLE, GRAIN and SLICE, and the screen says
-NO SAMPLE once. SLICE's own sounds changed twice: 1.0.4 added PIANO next to BREAK, then 1.0.6 replaced both
-with the STRINGS material (SRC 0); stored sounds that named either play the strings. DRUM's KIT variants
-HAND, CYM and H+CYM were retired in 1.0.5: sounds and projects that used them play the 66, 10 and 77 kits.
+from the build) plays a plain sine at the note's pitch on SAMPLE and GRAIN, and the screen says
+NO SAMPLE once. DRUM's KIT variants HAND, CYM and H+CYM were retired in 1.0.5. The DRUM and SLICE engines
+were retired in Stage 3: sounds and projects that used them load as SAMPLE (SLICE keeps its sample
+source), and their old patterns still load (a pattern is numbers).
 
 **SLICER** (FX page, every track): a tempo-synced 16-step gate or stutter, with 16 patterns.
 

@@ -299,14 +299,10 @@ static int midi_in(void)
 static int kits(void)
 {
     int bad = 0;
-    track_t *d = &trk[3];
     uint8_t out[CHORD_MAX];
     reset();
-    song.sel = 3;
-    d->eng_req = d->engine = 13;                                   /* SLICE: a one-shot engine (DRUM retired) */
-    d->p[P_CHRD] = CH_DIA7;
-    bad += check("a one-shot engine: chords off", chord_kit(d) && chord_build(d, 60, out) == 1u && out[0] == 60);
-    song.sel = 0;
+    /* (a kit - an engine of hits or with a key map of its own - ignores CHRD: no engine is one since DRUM
+     * and SLICE were retired, Stage 3) */
     trk[0].eng_req = trk[0].engine = ENGI_SAMPLE;                   /* SAMPLE: no set is a kit (PERC, retired, */
     trk[0].p[P_CHRD] = CH_DIA3;                                     /* loads as DRUM; its SET 4 is a HORN alias) */
     trk[0].p[P_E0] = SMP_SET_PERC;

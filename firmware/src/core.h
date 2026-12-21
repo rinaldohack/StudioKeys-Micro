@@ -3,8 +3,9 @@
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion */
 /* StudioKEYS Micro core types: tracks, voices, engines, parameters.
  * Four tracks, each a synth part: its own engine, preset, parameters, voices and 64-step
- * pattern. The parts share one budget of NVOICE sounding voices (voice.c). Drums are the DRUM
- * engine (General MIDI map) on any part; the SAMPLE engine's PERC set is retired (drum_from_perc).
+ * pattern. The parts share one budget of NVOICE sounding voices (voice.c). The drum lanes of a
+ * step play GM notes on any engine (eng_grid.c); the SAMPLE engine's PERC set is retired
+ * (drum_from_perc). The DRUM and SLICE engines are retired (Stage 3: drum_to_sample, slice_to_sample).
  * Sections: sizes, parameters, voices and engines, tracks and the song, system. */
 #include <stdint.h>
 
@@ -13,7 +14,7 @@
 /* The keyboard's voice pool and budget, in one place (voice_budget.h): VOICE_POOL is the arena the
  * four parts draw from, and the engine_t.cost weights decide how many of it each part gets (voice.c).
  * The engines whose per-voice side state is expensive cap themselves below it (PHYS 3, GR 3, FM6 6,
- * WHEEL/SLICE/DIGITAL 8). */
+ * WHEEL/DIGITAL 8). */
 #include "voice_budget.h"
 
 /* The pool is also each part's cap: the point of a shared arena is that one part may take all of it
@@ -29,17 +30,16 @@
 #define NTRK NPART               /* tracks (the formats and the protocol count these): every track is a part */
 #define NSTEP 64
 #define HALF_FRAMES 128          /* I2S half buffer: 2.9 ms at 44.1 kHz (a key waits 0..1 half, then plays 1 half later) */
-#ifndef SKM_SLICE
-#define SKM_SLICE 1          /* the SLICE engine (eng_slice.c), engine 13; SKM_SLICE=0 builds without it */
-#endif
 #ifndef SKM_FM4
 #define SKM_FM4 0            /* the DIGITAL engine (eng_digital.c, four-operator FM): kept in the tree, not built
                                   * by default; replaced by FM6, its sounds convert (fm4_convert.c) */
 #endif
-#define NENGINES (13 + SKM_SLICE)   /* SLICE (13) comes last: the other engines keep their numbers */
+#define NENGINES 13              /* SLICE (13) retired: the kept engines 0..12, their numbers unchanged */
 #define ENGI_DIGITAL 1u          /* reserved without SKM_FM4: never selectable (eng_ok), its sounds load as FM6 */
-#define NENG_SHOWN (NENGINES - !SKM_FM4 - 1)   /* the engines one can pick (-1: DRUM retired, Stage 3): PRESETS,
-                                                  * the EDIT layer, the editor, in engines.c ENGINE_ORDER order */
+#define ENGI_SLICE 13u           /* retired (Stage 3): its stored sounds load as SAMPLE, slice_to_sample */
+#define NENG_SHOWN (NENGINES - !SKM_FM4 - 1)   /* the engines one can pick (-1: DRUM retired, Stage 3; SLICE is
+                                                  * outside NENGINES now): PRESETS, the EDIT layer, the editor, in
+                                                  * engines.c ENGINE_ORDER order */
 /* UP_SLOTS has two ceilings and one design choice. The hard ceiling is RAM: a save runs with the flash
  * (and so XIP) unavailable, so the mirror it writes from lives in RAMTEXT with the flash driver:
  * UP_BANKS x (UP_PER_BANK x 192 + 8) = UP_BANKS x 3,080 B. RAMTEXT is 0x01C00000..0x01C06000
@@ -218,6 +218,22 @@ static int drum_to_sample(uint32_t engine, int16_t *e)
         return 0;
     for (i = 0; i < 12u; i++)
         e[i] = 0;                                   /* E0 SET 0 (the first set), the rest default */
+    return 1;
+}
+
+/* The SLICE engine retired (Stage 3): a stored SLICE sound loads as SAMPLE. SLICE's E0 is its SRC, a
+ * sample source in SAMPLE's own numbering (SET: 0 the sampled material, 1..3 USR1..3, eng_slice.c
+ * slc_src_of), so E0 is kept and the rest of the E values go: the slice grid / start / mode / reverse
+ * have no SAMPLE meaning (they were DIV START PTCH MODE REV DCAY TONE). The rest of the sound stays;
+ * the stored MAN slice tables in the user slots are left untouched (slice_store.c is no longer
+ * compiled: read-only one round). Idempotent; engine 13 stays reserved */
+static int slice_to_sample(uint32_t engine, int16_t *e)
+{
+    uint32_t i;
+    if (engine != ENGI_SLICE)
+        return 0;
+    for (i = 1; i < 12u; i++)
+        e[i] = 0;
     return 1;
 }
 

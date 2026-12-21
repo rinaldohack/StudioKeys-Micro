@@ -5,8 +5,8 @@
  * files above it define, so the order matters. Filename studiokeys.c stays for build scripts. */
 
 /* ---------------------------------------------------- build options --- */
-/* build.py: SKM_<NAME>=0 / 1 in the environment overrides these. Elsewhere: SKM_SLICE, SKM_FM4
- * (core.h: the SLICE engine, the DIGITAL engine), SKM_ICONS (icons.c, the parameter icons; on by default),
+/* build.py: SKM_<NAME>=0 / 1 in the environment overrides these. Elsewhere: SKM_FM4
+ * (core.h: the DIGITAL engine), SKM_ICONS (icons.c, the parameter icons; on by default),
  * SKM_OTA_RAMONLY (ota.c). */
 #ifndef SKM_FLASH
 #define SKM_FLASH 1          /* flash driver + storage.c: settings, projects, user presets */

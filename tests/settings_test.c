@@ -10,6 +10,7 @@
 #define UP_FAV_WORDS ((UP_SLOTS + 31u) / 32u)
 #define ENGI_SAMPLE 4u                           /* (core.h: SAMPLE, DRUM, the retired PERC set) */
 #define ENGI_DRUM 10u
+#define ENGI_SLICE 13u                           /* (core.h: SLICE, retired in Stage 3) */
 #define SMP_SET_PERC 4u
 static uint8_t fx_lowcut;
 static void fm1_led_key(unsigned k, int on) { (void)k; (void)on; }
@@ -67,6 +68,12 @@ int main(void)
         p = original; assert(settings_import(&p, sizeof p) == 1); settings_init();
     }
 #ifdef SKM_FAVORITES
+    {   /* a SLICE favourite (engine 13, retired) stays in its byte: a stored number, not a sound to load */
+        persist_t q = original;
+        q.favorites.factory[ENGI_SLICE][1] = 1u << 3;
+        assert(settings_import(&q, sizeof q) == 1 && (favorites.factory[ENGI_SLICE][1] & (1u << 3)));
+        p = original; assert(settings_import(&p, sizeof p) == 1);
+    }
     assert(favorite_has(8, 0) && favorite_has(NENGINES, 31) && favorites.filter);
     {   /* SAMPLE's PERC starred (preset 4, retired): DRUM's kit (preset 0) instead; SAMPLE's others kept; twice the same */
         persist_t q = original;

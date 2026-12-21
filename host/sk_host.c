@@ -2405,8 +2405,7 @@ uint32_t sk_host_trk_engine(uint32_t tr0_3)
 
 /* Desk rank (ENGINE_ORDER position) of a track's engine: what kParamDesk /
  * sk_host_set_desk() expect. sk_host_trk_engine() returns the firmware engine
- * INDEX (FM6=12, DRUM=10, SLICE=13); feeding that straight into the desk made
- * FM6 open the DRUM card and SLICE open SETTINGS. */
+ * INDEX (FM6=12); feeding that straight into the desk opened the wrong card. */
 uint32_t sk_host_trk_engine_rank(uint32_t tr0_3)
 {
     return eng_rank((uint32_t)trk[tr0_3 % NTRK].eng_req);

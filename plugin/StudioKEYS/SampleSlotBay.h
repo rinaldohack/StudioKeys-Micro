@@ -5,8 +5,8 @@
 
 /* P15: the user sample slots as drop targets. A WAV dropped on USR1..USR3 is decoded here and
  * handed to the host, which resamples to 22.05 kHz, IMA-encodes it and writes the slot record
- * exactly as a USB upload does (smp_user_scan rescans it, so SAMPLE and SLICE play it at once).
- * The bay sits under the SAMPLE and SLICE desks, where the SET / SRC knob points at these slots. */
+ * exactly as a USB upload does (smp_user_scan rescans it, so SAMPLE plays it at once).
+ * The bay sits under the SAMPLE desk, where the SET knob points at these slots. */
 
 #include "EngineDeskUI.h"
 #include "SkWav.h"
@@ -149,7 +149,7 @@ private:
     return s;
   }
 
-  /** Point the SAMPLE / SLICE source knob at the slot just loaded (when the engine has one). */
+  /** Point the SAMPLE source knob at the slot just loaded (when the engine has one). */
   void SelectSet(int slot)
   {
     const uint32_t pe0 = sk_host_pe0_id();

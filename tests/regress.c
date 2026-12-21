@@ -315,7 +315,7 @@ static void job_song(const job_t *j)
     finish();
 }
 
-/* CPU: parts[k] = {engine, preset, notes} (POLY, SUS 127, no ARP; SLICE: MODE LOOP; DRUM, an engine of hits:
+/* CPU: parts[k] = {engine, preset, notes} (POLY, SUS 127, no ARP; DRUM, an engine of hits:
  * the notes are its 8 lanes, struck again every 46 ms, else they ring out); notes DRUM_HITS on part 4:
  * drum_hit (hostsim.c) on 16ths;
  * 0.5 s to settle, then 1 s counted */
@@ -345,10 +345,6 @@ static void job_cpu(const job_t *j)
         trk[p].p[P_VOICE] = V_POLY;
         trk[p].p[P_SUS] = 127;
         trk[p].p[P_AMODE] = 0;
-#if SKM_SLICE
-        if (ENGINES[parts[p][0]] == &ENG_SLICE)
-            trk[p].p[P_E4] = SLC_LOOP;                  /* SLICE: its slices end by themselves; loop them */
-#endif
         for (i = 0; i < parts[p][2]; i++)
             trk_note_on(&trk[p], ENGINES[parts[p][0]]->oneshot ? KIT[i] : NOTES[i] + 12u * p, 100);
     }

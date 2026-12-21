@@ -63,9 +63,6 @@
 # PADLED (tests/padled_parity_test.c): the Leslie pad's blink, the CFW against the companion (host/sk_host.c):
 #                   one script (ROTR SLOW -> FAST -> STOP) hashed over the 16 pads' RGB after every audio
 #                   block, byte for byte the same in both builds.
-# SLICE (tests/slice_test.c): slice tables, AUTO onsets of a user-slot loop, reverse, keys, modes, the MAN slices
-#                   (SLICES page) and their store in the slot (src/slice_store.c); the presets and the loop;
-#                   demos in build/slice_demo/.
 # INPUT (tests/input_test.c): the key / button debounce of hal/fm1_input.h against the TIMER5 scan and bouncing
 #                   contacts: a press within 2 scans (<= 2.3 ms), one note per bouncy press, no early or hanging
 #                   release, stray samples ignored, fast repeats, the encoders' detents; the LED scan: lit LEDs every
@@ -317,18 +314,6 @@ if [ -f build/gen/skm_tables.h ]; then
     run "FM6: algorithms, envelopes, retrigger, DC, clipping, macros, patch formats, voices, cost, demos" "$OUT/fm6_test" build/fm6_demo
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/signed_audio_scaling_test" tests/signed_audio_scaling_test.c -lm
     run "signed audio scaling: DC blocker, lowcut and FM6 velocity/phase" "$OUT/signed_audio_scaling_test"
-    # SLICE is in the standard build (firmware/src/core.h): its test always runs (after #22 by andreahaku)
-    if grep -q '^#define SLC_SRC_NOTE ' build/gen/skm_samples.h; then
-        mkdir -p build/slice_demo
-        python3 tests/slice_loop.py build/slice_demo/loop
-        python3 tools/fm1_sample_upload.py build LOOP build/slice_demo/loop build/slice_demo/loop.wav:60 >/dev/null
-        $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/slice_test" tests/slice_test.c -lm
-        run "SLICE: tables, onsets, reverse, keys, modes, MAN slices and their store, demos" "$OUT/slice_test" \
-            build/slice_demo/loop build/slice_demo
-    else
-        echo "== SLICE: build/gen has no PIANO (SKM_SLICE=0 or SKM_CC0=0); run ./build.sh without it first"
-        fail=1
-    fi
 else
     echo "== skip hostsim (run ./build.sh once)"
 fi

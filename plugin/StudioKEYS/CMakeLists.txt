@@ -55,7 +55,6 @@ set(STUDIOKEYS_SOURCES
   GrainDesk.h
   PhysDesk.h
   NoiseDesk.h
-  SliceDesk.h
   DrumDesk.h
   PatchOverlays.h
   resources/resource.h

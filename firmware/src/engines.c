@@ -24,9 +24,6 @@
 #if SKM_FM4
 #include "eng_digital.c"        /* DIGITAL: four-operator FM (retired; SKM_FM4=1 builds it) */
 #endif
-#if SKM_SLICE
-#include "eng_slice.c"
-#endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
 static const engine_t *const ENGINES[NENGINES] = {
@@ -51,15 +48,15 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_DRUM_GONE,              /* 10: reserved (DRUM, retired: its sounds load as SAMPLE, core.h drum_to_sample) */
     &ENG_NOISE,                  /* 11 */
     &ENG_FM6,                    /* 12 (ENGI_FM6) */
-#if SKM_SLICE
-    &ENG_SLICE,                  /* 13 (SKM_SLICE=0 builds without it) */
-#endif
 };
+/* SLICE retired (Stage 3): engine 13 is outside NENGINES now, never offered, and every stored SLICE
+ * sound loads as SAMPLE (core.h slice_to_sample). No tombstone slot: the table ends at 12 */
+
 
 /* a track's engine number as an index (the audio paths: a compare, cheaper than % NENGINES; a bad number: 0) */
 static inline uint32_t eng_idx(uint32_t e) { return e < NENGINES ? e : 0u; }
 
-/* the sample source a track's sound plays that has no data (SAMPLE's SET, GRAIN's SRC, SLICE's SRC: an empty or
+/* the sample source a track's sound plays that has no data (SAMPLE's SET, GRAIN's SRC: an empty or
  * invalid user slot, a set this build lacks): its name (it plays a sine: eng_sample.c smp_sine), 0 = none;
  * *code a small number for it (1.., per engine and source) so the UI says it once (ui_input.c sample_notice) */
 static uint8_t snd_said[NTRK];   /* per track: the code last said, 0 = none (a project load clears them: said again) */
@@ -67,13 +64,6 @@ static const char *snd_missing(const track_t *t, uint32_t *code)
 {
     const engine_t *e = ENGINES[eng_idx(t->eng_req)];
     uint32_t si = (uint32_t)t->p[P_E0] % SMP_NALL;
-#if SKM_SLICE
-    if (e == &ENG_SLICE) {
-        si = slc_src_of(t->p);
-        *code = 64u + si;
-        return slc_get(si) ? 0 : N_SLC_SRC[si];
-    }
-#endif
     if (e != &ENG_SAMPLE && e != &ENG_GRAIN)
         return 0;
     *code = (e == &ENG_GRAIN ? 32u : 1u) + si % 32u;
@@ -91,9 +81,6 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #endif
     2, 3, 4, 5, 6, 7, 8, 9,      /* PHASE LOFI SAMPLE VOICE TRIO WHEEL GRAIN PHYS */
     11,                          /* NOISE */
-#if SKM_SLICE
-    13,                          /* SLICE */
-#endif
 };
 
 /* the engines one can pick (engine 1 only with SKM_FM4), in ENGINE_ORDER: eng_ok(e), the n-th of them
@@ -139,7 +126,7 @@ static const struct {
      {1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
     {"SUB", {36, 0, 0, 0, 0, 0, 0, 36, 0, 0, 34, 0, 0, 0, 0, 0},                   /* 8 low, held */
      {1, T_, T_, T_, 0, 0, 0, 0, 0, 0, 0, T_, T_, T_, 0, 0}},
-    /* SLICE (eng_slice.c): note = C4 + slice */
+    /* SLICE's (eng_slice.c, retired): note = C4 + slice; the patterns stay (a stored pattern is numbers) */
     {"CHOP", {60, 61, 62, 67, 64, 65, 60, 69, 68, 70, 62, 67, 72, 72, 74, 64},     /* 9 16 slices re-ordered */
      {1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
     {"STUTTER", {60, 60, 61, 61, 62, 0, 63, 63, 64, 65, 65, 0, 66, 66, 66, 67},    /* 10 8 slices, repeats */

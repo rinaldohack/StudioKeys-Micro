@@ -72,7 +72,7 @@ static int mix_sane(const mix_keep_t *r)
     if (r->sel >= NTRK)
         return 0;
     for (i = 0; i < NPART; i++)
-        if (r->ep[i * 2u] >= NENGINES)
+        if (r->ep[i * 2u] >= NENGINES && r->ep[i * 2u] != ENGI_SLICE)   /* 13: SLICE, migrated below */
             return 0;
     return 1;
 }
@@ -88,6 +88,12 @@ void mixer_keep_boot(void)
     undo_depth++;                                       /* power-on recall takes no undo copy */
     for (i = 0; i < NPART; i++) {
         track_t *t = &trk[i];
+        int16_t e0 = 0;
+        if (slice_to_sample(r.ep[i * 2u], &e0)) {           /* SLICE retired (Stage 3): SAMPLE, the first set */
+            set_engine_of(t, ENGI_SAMPLE);                 /* (the record keeps no E values: only its preset) */
+            t->engine = t->eng_req;
+            continue;
+        }
         set_engine_of(t, r.ep[i * 2u]);
         apply_preset_to(t, r.ep[i * 2u + 1u]);
         t->engine = t->eng_req;                         /* sounding engine, as skm_init snaps it */

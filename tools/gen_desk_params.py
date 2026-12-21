@@ -22,9 +22,7 @@ ORDER = [
     ("GRAIN", "eng_grain.c"),
     ("PHYS", "eng_phys.c"),
     ("NOISE", "eng_noise.c"),
-    ("SLICE", "eng_slice.c"),
-    ("DRUM", "eng_drum.c"),
-]
+]   # DRUM and SLICE retired (Stage 3): no desk
 DESK = ROOT / "plugin" / "StudioKEYS" / "DeskParams.h"
 
 # The desk's own grid is 4 x 2, so `kParams_*[]` and `EngineDesk::nParams` are 8. The engines have

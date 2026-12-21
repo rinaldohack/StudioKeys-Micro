@@ -65,7 +65,7 @@ static constexpr uint32_t kUpVerGrid = 5u;
 static constexpr uint32_t kUpPmax = 72u;
 static constexpr uint32_t kPCount = 95u; /* core.h P_COUNT: P_E0..P_E11 are the last 12 */
 static constexpr uint32_t kPE0 = 83u;
-static constexpr uint32_t kNEngines = 14u; /* with SLICE */
+static constexpr uint32_t kNEngines = 14u; /* engine ids 0..13 stay protocol: 10 DRUM and 13 SLICE are tombstones */
 
 /* storage.c st_addr[]: object id -> sector offset of copy A */
 static constexpr uint32_t kObjAddr[] = {
@@ -138,7 +138,7 @@ inline const char* FwEngineName(uint8_t e)
 {
   static const char* kNames[] = {
     "ANALOG", "DIGITAL", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL",
-    "GRAIN", "PHYS", "DRUM", "NOISE", "FM6", "SLICE"};
+    "GRAIN", "PHYS", "DRUM", "NOISE", "FM6", "SLICE"}; /* 10 and 13 retired: their stored sounds load as SAMPLE */
   if (e == 1u) /* DIGITAL → played as FM6 */
     return "FM6";
   if (e < sizeof(kNames) / sizeof(kNames[0]))

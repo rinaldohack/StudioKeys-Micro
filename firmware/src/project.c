@@ -231,14 +231,15 @@ static void proj_grid(project_t *q)
     q->sum = proj_sum(q);
 }
 
-/* DRUM retired (Stage 3): its tracks load as SAMPLE set 0 (core.h drum_to_sample), the stored record
- * untouched until saved again. On every path that brings a project in: the importers (proj_grid calls
- * it) and a RAM slot's restore. Idempotent */
-static void proj_drum_retired(project_t *q)
+/* DRUM and SLICE retired (Stage 3): their tracks load as SAMPLE set 0 (DRUM) or SAMPLE keeping E0 (SLICE)
+ * (core.h drum_to_sample, slice_to_sample), the stored record untouched until saved again. On every path
+ * that brings a project in: the importers and a RAM slot's restore. Idempotent */
+static void proj_eng_retired(project_t *q)
 {
     uint32_t k, hit = 0;
     for (k = 0; k < NTRK; k++)
-        if (drum_to_sample(q->t[k].engine, &q->t[k].p[P_E0])) {
+        if (drum_to_sample(q->t[k].engine, &q->t[k].p[P_E0]) ||
+            slice_to_sample(q->t[k].engine, &q->t[k].p[P_E0])) {
             q->t[k].engine = ENGI_SAMPLE;
             if (q->t[k].preset < PROJ_DEF_KEEP)
                 q->t[k].preset = 0;
@@ -458,7 +459,7 @@ static void proj_fm6_init(project_t *q)
     q->sum = proj_sum(q);
 }
 static int proj_import_old(project_t *q, const void *b, int n);
-static void proj_drum_retired(project_t *q);
+static void proj_eng_retired(project_t *q);
 static int proj_import_any(project_t *q, const void *b, int n);
 /* n bytes of a stored project (any format) -> q as today's, DIGITAL and SAMPLE PERC tracks converted; 0 = not a
  * project */
@@ -468,7 +469,7 @@ static int proj_import(project_t *q, const void *b, int n)
         return 0;
     proj_fm4(q);
     proj_perc(q);
-    proj_drum_retired(q);
+    proj_eng_retired(q);
     return 1;
 }
 static int proj_import_any(project_t *q, const void *b, int n)
@@ -850,7 +851,7 @@ static int project_restore_runtime(const project_t *input)
     proj_phys(p);                                       /* .. before PHYS lost DUST and DRUM */
     proj_fm4(p);                                        /* .. that had DIGITAL tracks */
     proj_perc(p);                                       /* .. or SAMPLE PERC tracks */
-    proj_drum_retired(p);                               /* .. or DRUM tracks (retired) */
+    proj_eng_retired(p);                                /* .. or DRUM / SLICE tracks (retired) */
     transport_req = 2;
     panic_req = (1u << NTRK) - 1u;
     fm1_irq_off();                                      /* the audio ISR must not see half a project */
@@ -928,9 +929,6 @@ static void project_load(uint32_t slot)
  * boot (the .noinit copies are garbage after a power-off). */
 #include "settings_persist.c"
 #include "wheel_cal.c"                            /* the wheels' calibration: its own object, FL_WCAL_BASE */
-#if SKM_FLASH && SKM_SLICE
-#include "slice_store.c"                          /* SLICE's MAN slices, kept in the user slots */
-#endif
 #if SKM_FLASH
 static persist_t persist_saved;
 static uint8_t persist_pending;                 /* 1 requested, 2 waiting after a flash error */
@@ -952,9 +950,6 @@ static void persist_boot(void)                    /* before settings_init / pane
     wcal_boot();                                   /* the wheels' calibration: before anything measures them */
     fl_plain_window_init();                        /* the store above 0xC2000 reads as plaintext through XIP
                                                     * (user sample sets are played from there) */
-#if SKM_SLICE
-    slc_store_boot();                              /* (the scans read each slot's stored slices) */
-#endif
     {
         uint32_t k;
         for (k = 0; k < SMP_USER_SLOTS; k++)
@@ -1026,9 +1021,6 @@ static void settings_poll(void)
 {
 #if SKM_FLASH
     persist_t p;
-#if SKM_SLICE
-    slc_store_poll();                              /* SLICE's slices edited on the SLICES page */
-#endif
     if (!persist_pending || !flash_ok || transport_busy() ||
         (persist_pending == 2u && (uint32_t)(fm1_ms - persist_retry_ms) < 1000u))
     {

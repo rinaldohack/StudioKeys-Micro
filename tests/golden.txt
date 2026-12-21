@@ -118,8 +118,6 @@ preset/FM6/42_DIGI_ORGAN 940b91b06077ee45
 preset/FM6/43_DIGI_PAD c351f7a42bc1626f
 preset/FM6/44_DIGI_MARIMBA ca7e1f84d7cba83c
 preset/FM6/45_DIGI_FUNK ed76313339315227
-preset/SLICE/00_CHOP ffaa7723c7d32dfa
-preset/SLICE/01_STUTTER 72ff81c5792cc629
 drums/drum_gm_kit 083cefd1a79c37de
 drums/kit_80 e69546287859eea4
 drums/kit_10 083cefd1a79c37de

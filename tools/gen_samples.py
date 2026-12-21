@@ -27,16 +27,11 @@ loads as DRUM with its default kit (core.h drum_from_perc); what that cannot rea
 SRC, a value sent live) plays the alias, STRINGS.
 
 The PIANO set (16 zones, 70 KB, 4-bit) is gone: the same flash bought the ensembles twice the
-length instead, and a 4-bit piano was the weakest thing in the box. Set 0 and SLICE's SRC 0 now
-play STRINGS, so a stored sound that named the piano plays the strings.
+length instead, and a 4-bit piano was the weakest thing in the box. Set 0 now plays STRINGS, so a
+stored sound that named the piano plays the strings.
 
-The SLICE engine's built-in BREAK (eng_slice.c) is gone (its one bar of 16ths cost 22 KB of flash the
-sampled sets needed), along with the drum-kit builder that arranged it. SRC 0 is a SAMPLE set's
-material now (it was 4 in 1.0.4), so a stored SRC 0 plays it; no data follows the sets.
-
-SLICE's SRC 0 is SLC_SRC_SET's zone nearest middle C: no data of its own, only its slice table
-(one AUTO slice, the note's attack): SLC_SRC_INIT, its rate folded so the material's own root
-plays at C4. Without the CC0 library it has no material (SLICE plays a sine there).
+The SLICE engine (with its BREAK material and its SRC 0 slice table) was retired in Stage 3: no
+engine's table follows the sets any more.
 
 The header is cached (build/gen_samples.cache) under a hash of every
 input file, this script, sampleio.py and the Python version, so unchanged
@@ -72,7 +67,7 @@ Q15 = 1 << 15                                    # the decay table's unity, Q15 
 # with -- so the retired ones stay as aliases ("alias": the set named, no data): 1 was TRANH, and
 # 4 was PERC (PERC_SLOT; its sounds load as the DRUM engine). 0 was PIANO, the 16-zone 4-bit
 # piano: removed (70 KB of flash, and the flash buys the two sets a player holds notes on instead),
-# so a stored 0 and SLICE's SRC 0 now play STRINGS.
+# so a stored 0 plays STRINGS.
 CC0_SETS = [("STRINGS", "alias"), ("STRINGS", "alias"), ("FLUTE", "sus"), ("SAX", "sus"),
             ("HORN", "alias"), ("STRINGS", "own"), ("HORN", "own")]
 PERC_SLOT = 4                                # core.h SMP_SET_PERC: SAMPLE's factory presets once ended before it
@@ -81,12 +76,6 @@ MEASURED_TUNING = ()                         # sets whose recordings are not at 
 KIT_BASE = 53                     # F3, the lowest FM-1 key
 
 NOTE = {"C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4, "F": 5, "F#": 6, "G": 7, "G#": 8, "A": 9, "A#": 10, "B": 11}
-
-# SLICE's BREAK and the drum-kit builder that fed it are gone (22 KB of flash the sampled sets
-# needed). SRC 0 stays: a stored SLICE SRC 0 plays a SAMPLE set's material (STRINGS since PIANO left).
-SLC_SRC_SET = "STRINGS"                      # SLICE's SRC 0: this set's zone nearest SLC_SRC_NOTE
-SLC_SRC_NOTE = 60                            # ... and the note the material is played at (middle C)
-SLC_GRID, SLC_AUTO = 128, 32                # eng_slice.c slc_src_t
 
 ENV = {"wave":(5, 80, 100, 50), "kit": (0, 127, 127, 60), "multi": (0, 85, 0, 75),
        "oneshot": (0, 127, 127, 70), "sus": (12, 80, 120, 60),
@@ -209,53 +198,11 @@ def bake_all(log=print):
         subprocess.run([sys.executable, str(tool), "bake", "--set", name], check=True)
 
 
-def ima_states(data, positions):
-    """IMA ADPCM decoder state before sample p for each p (ascending), packed as eng_slice.c reads it:
-    (predictor & 0xFFFF) | index << 16 (segment 0)"""
-    pred, idx, out, want = 0, 0, [], list(positions)
-    for n in range(max(want) + 1 if want else 0):
-        while want and want[0] == n:
-            out.append((pred & 0xFFFF) | idx << 16)
-            want.pop(0)
-        code = (data[n >> 1] >> (4 * (n & 1))) & 15
-        step = sio.IMA_STEP[idx]
-        vd = step >> 3
-        if code & 4:
-            vd += step
-        if code & 2:
-            vd += step >> 1
-        if code & 1:
-            vd += step >> 2
-        pred = max(-32768, min(32767, pred - vd if code & 8 else pred + vd))
-        idx = max(0, min(88, idx + sio.IMA_IDX[code & 7]))
-    return out
-
-
 class Builder:
     def __init__(self):
         self.zones, self.blob, self.kinds = [], bytearray(), {}
         self.sets = [None] * len(CC0_SETS)       # by set index: (name, z0, nz), aliases filled after
         self.alias = {}                          # set index -> the set index it aliases
-        self.slc = None
-
-    def slice_material(self):
-        """SLICE's SRC 0: SLC_SRC_SET's zone nearest SLC_SRC_NOTE (its data, no copy); its slice table:
-        decoder states at k * len / SLC_GRID, one AUTO slice at 0 (a single note has one attack).
-        The material's own root is folded into the table's rate, so playing SLC_SRC_NOTE plays it at
-        that pitch (the slicer has no root of its own: note 60 is unity varispeed)."""
-        zi = next((i for i, s in enumerate(self.sets) if s and s[0] == SLC_SRC_SET), None)
-        if zi is None:
-            return
-        _, z0, nz = self.sets[zi]
-        zs = self.zones[z0:z0 + nz]
-        z = min(zs, key=lambda q: abs(q["root16"] - SLC_SRC_NOTE * 16))
-        off, n, root = z["off"], z["n"], z["root16"] / 16.0
-        data = self.blob[off:off + (n + 1) // 2]
-        grid = ima_states(data, [k * n // SLC_GRID for k in range(SLC_GRID)])
-        ratio = 2.0 ** ((SLC_SRC_NOTE - root) / 12.0)     # slower = lower, so the material's pitch lands on C4
-        rate = int(round(TR / 44100 * ratio * 65536))
-        self.slc = dict(off=off, n=n, grid=grid, apos=[0], ast=ima_states(data, [0]), rate=rate,
-                        root=root)
 
     def add(self, s, loop_start):
         """ADPCM-encode s into the blob (each sample starts on an even offset) -> (offset, state at loop_start)"""
@@ -381,41 +328,12 @@ class Builder:
         names = ", ".join(f'"{n}"' for n, _, _ in named)
         L.append("#define SMP_SET_NAMES_INIT " + names)
         L.append("static const char *const SMP_SET_NAMES[] = {" + names + "};")
-        L += self.slc_header()
         return "\n".join(L) + "\n"
 
-    @staticmethod
-    def slc_init(name, b, rate=None):
-        """an eng_slice.c slc_src_t initializer (len, rate, nseg, nauto, seg[], grid[], apos[], ast[])"""
-        rate = int(round(TR / 44100 * 65536)) if rate is None else rate
-
-        def lst(v, k):
-            v = list(v) + [0] * (k - len(v))
-            return ", \\\n    ".join(", ".join(map(str, v[i:i + 12])) for i in range(0, len(v), 12))
-        return [f"#define {name} {{{b['n']}, {rate}, 1, {len(b['apos'])}, {{{{{b['off']}, 0, {b['n']}}}}}, {{ \\",
-                "    " + lst(b["grid"], SLC_GRID) + "}, { \\", "    " + lst(b["apos"], SLC_AUTO) + "}, { \\",
-                "    " + lst(b["ast"], SLC_AUTO) + "}}"]
-
-    def slc_header(self):
-        """SLC_SRC_INIT: SLICE's SRC 0, a SAMPLE set's zone ({0}: none, no CC0 library)"""
-        b = self.slc
-        if not b:
-            return ["#define SLC_SRC_INIT {0}"]
-        return ["", f"/* SLICE's SRC 0: the {SLC_SRC_SET} zone nearest MIDI {SLC_SRC_NOTE} (root {b['root']:g}, "
-                    f"{b['n']} samples at SMP_DATA[{b['off']}], rate folded so it plays at C4) */",
-                f"#define SLC_SRC_NOTE {SLC_SRC_NOTE}"] + self.slc_init("SLC_SRC_INIT", b, b["rate"])
-
     def summary(self):
-        brk = f", SLICE SRC 0 (shared) {self.slc['n']} samples" if self.slc else ""
         dec = sum(1 for z in self.zones if z.get("dec") and (z["dec"]["m1"] or z["dec"]["m2"]))
-        if dec:
-            brk += f", {dec} zones decay-flattened"
+        brk = f", {dec} zones decay-flattened" if dec else ""
         return f"samples: {len(self.sets)} sets, {len(self.zones)} zones, {len(self.blob)} B ADPCM{brk}"
-
-
-def slice_on():
-    """the SLICE engine is built (src/core.h: on unless SKM_SLICE=0)"""
-    return os.environ.get("SKM_SLICE", "1") != "0"
 
 
 def input_key(have_cc0):
@@ -424,7 +342,7 @@ def input_key(have_cc0):
     here = Path(__file__).resolve().parent
     for p in (here / "gen_samples.py", here / "sampleio.py"):
         h.update(p.read_bytes())
-    h.update(repr((sys.version_info[:2], have_cc0, slice_on())).encode())   # sum() differs across versions
+    h.update(repr((sys.version_info[:2], have_cc0)).encode())   # sum() differs across versions
     files = sorted(GENDIR.glob("*.wav"))
     if have_cc0:
         files += sorted(CC0.glob("*/*.wav"))
@@ -463,8 +381,6 @@ def main(out):
         for i, (name, kind) in enumerate(CC0_SETS):  # then every retired index, as an alias by name
             if kind == "alias":
                 b.alias_set(i, name)
-    if slice_on():                                  # SLICE's SRC 0: the zone itself, its slice table
-        b.slice_material()                          # (no data of its own: the STRINGS set's)
     text = b.header()
     Path(out).write_text(text)
     CACHE.parent.mkdir(parents=True, exist_ok=True)

@@ -43,6 +43,10 @@
  * A record of engine 1 (DIGITAL, retired in 1.0) stays as it is (UP_PUT takes it too): its values are DIGITAL's,
  * and every load converts them to an FM6 sound with its own patch (ui.c fm4_apply, fm4_convert.c); lists count it
  * with FM6's (up_engine).
+ * A record of engine 13 (SLICE, retired in Stage 3) is read and loads as SAMPLE: E0 (its SRC, a sample source in
+ * SAMPLE's numbering) kept, the rest of its engine values defaulted (core.h slice_to_sample). up_migrate rewrites
+ * it in the RAM mirror when a bank is read and when UP_PUT sends one; flash keeps the old record until its bank
+ * is written again. Engine 10 (DRUM) is a tombstone: its records load as SAMPLE set 0 (core.h drum_to_sample).
  *
  * With -DUP_HOST (host test) only the part above #ifndef UP_HOST is built;
  * it needs nothing but core.h. */
@@ -87,7 +91,8 @@ static up_rec_t *up_rec(uint32_t k) { return &up_bk(k / UP_PER_BANK)->r[k % UP_P
 
 static int up_valid(const up_rec_t *r)
 {
-    if (!(r->used == UP_USED && r->ver >= 1u && r->ver <= UP_VER_GRID && r->engine < NENGINES &&
+    /* engine 13 (SLICE, retired) is kept as a valid record so up_migrate can load it as SAMPLE (Stage 3) */
+    if (!(r->used == UP_USED && r->ver >= 1u && r->ver <= UP_VER_GRID && (r->engine < NENGINES || r->engine == ENGI_SLICE) &&
           r->np >= 8u && r->np <= (r->ver >= 4u ? UP_PMAX * 2u : UP_PMAX) && r->name[0])) return 0;
     if (r->ver >= 4u) for (uint32_t i = 0; i < r->np; i++) if (r->packed[i] > 191u) return 0;
     return 1;
@@ -112,8 +117,8 @@ static void up_migrate(up_rec_t *r)
         r->engine = ENGI_DRUM;
         for (k = 0; k < ne; k++) up_set_value(r, eo + k, e[k]);
     }
-    if (drum_to_sample(r->engine, e)) {              /* DRUM retired (Stage 3): SAMPLE set 0 (core.h) */
-        r->engine = ENGI_SAMPLE;
+    if (drum_to_sample(r->engine, e) || slice_to_sample(r->engine, e)) {   /* DRUM / SLICE retired (Stage 3) */
+        r->engine = ENGI_SAMPLE;                     /* SAMPLE set 0, or SAMPLE keeping E0 (core.h) */
         for (k = 0; k < ne; k++) up_set_value(r, eo + k, e[k]);
     }
 }
@@ -201,7 +206,7 @@ static int up_parse(const uint8_t *a, uint32_t na, up_rec_t *r, uint32_t *slot)
         ;
     k = 3u + n;                                  /* after the name's 0 */
     end = k + 2u * P_COUNT + 32u;
-    if (a[0] >= UP_SLOTS || a[1] >= NENGINES || 2u + n >= na || !up_name_ok(a + 2, n) ||
+    if (a[0] >= UP_SLOTS || (a[1] >= NENGINES && a[1] != ENGI_SLICE) || 2u + n >= na || !up_name_ok(a + 2, n) ||   /* 13: SLICE, migrated */
         (na != end && (na != end + 17u || a[end] > 1u)))
         return 1;
     up_rec_t staged, *target = r;

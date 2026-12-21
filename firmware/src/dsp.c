@@ -22,7 +22,7 @@ static inline uint32_t trim_inc(uint32_t inc)
 }
 static inline uint32_t tuned_inc(uint32_t p) { return trim_inc(pitch_inc(p)); }
 
-/* a Q16 samples-per-output step (SAMPLE, SLICE, GRAIN keep their own zone rates) through the same lock */
+/* a Q16 samples-per-output step (SAMPLE, GRAIN keep their own zone rates) through the same lock */
 static inline uint32_t tuned_step(uint32_t q16) { return trim_inc(q16); }
 
 static inline int32_t mulq15(int32_t a, int32_t b) { return (a * b) >> 15; }

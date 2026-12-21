@@ -107,12 +107,13 @@ Ports on the keyboard: **StudioKEYS** (perf), **StudioKEYS Live**, **StudioKEYS 
 
 ## E. Desks, pages, panel
 
-13 engine desks + SETTINGS; 34 firmware pages.
+11 engine desks + SETTINGS; 33 firmware pages.
 
 - [ ] **E1** Every desk draws and its eight knobs match the labels the hardware shows: ANALOG,
-      FM6, PHASE, LOFI, SAMPLE, VOICE, TRIO, WHEEL, GRAIN, PHYS, NOISE, SLICE, DRUM.
-- [ ] **E2** All 34 pages reachable from the plugin: ENV, LFO, MOD, FX, SLICER, DLY, REVERB,
-      CHORUS, SCL, CHORD, EDIT, EDIT 2, SLICES, OP1–OP4 ENV, VOICE, GLOBAL, SYSTEM, PRESETS, USER,
+      FM6, PHASE, LOFI, SAMPLE, VOICE, TRIO, WHEEL, GRAIN, PHYS, NOISE. (DRUM and SLICE retired: their
+      stored sounds load as SAMPLE.)
+- [ ] **E2** All 33 pages reachable from the plugin: ENV, LFO, MOD, FX, SLICER, DLY, REVERB,
+      CHORUS, SCL, CHORD, EDIT, EDIT 2, OP1–OP4 ENV, VOICE, GLOBAL, SYSTEM, PRESETS, USER,
       PROJECT, TOOLS, PERFORM, SPLIT, ARP, STEP, PATTERN, PHRASES, MIXER, SONG, CHANCE, AUTOMATION.
       (EDIT 2 — the engine's tail params E8–E11 — is WHEEL-only; check it on the WHEEL desk.)
 - [ ] **E3** Changing a control jumps to the page that owns it (both directions while locked).
@@ -184,7 +185,7 @@ same note and velocity. Compare pitch, level (±1 dB), attack/decay shape, filte
       stealing matches at the same note count.
 - [ ] **F4** FM6: cartridge patch loads on both, operator envelopes (OP1–OP4 ENV) identical.
 - [ ] **F5** PHASE, LOFI, SAMPLE (start/end + audition), VOICE, TRIO, WHEEL, GRAIN, PHYS,
-      NOISE, SLICE, DRUM — each sounds like its hardware counterpart and its page edits the same
+      NOISE — each sounds like its hardware counterpart and its page edits the same
       parameter.
 - [ ] **F6** FX: per-track DIST/CHORUS/DLY/REV and global DLY/REVERB/CHORUS; tail lengths match.
 - [ ] **F7** Mod matrix: four slots, source/dest/amount behave the same; velocity and aftertouch.

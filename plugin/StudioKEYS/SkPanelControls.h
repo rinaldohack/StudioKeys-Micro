@@ -822,7 +822,7 @@ public:
     g.DrawRoundRect(skmint::kTheme, mRECT, 4.f, 0, 1.25f);
 
     /* P19: a squeezed cell used to print the 18 px label band and the 20 px value band over each
-     * other (the SAMPLE / SLICE parameter columns did exactly that). The bands now share whatever
+     * other (the SAMPLE parameter columns did exactly that). The bands now share whatever
      * height the cell has, and a cell too short for both drops the label instead of overlapping. */
     const float cellH = mRECT.H();
     const float labH = std::min(18.f, cellH * 0.34f);

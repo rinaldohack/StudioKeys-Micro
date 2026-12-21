@@ -16,7 +16,8 @@
  * of before 1.0 (`phys` 0) its DUST as MODAL bowed. The steps of a DRUM track of before FUN5 (DRUM, or
  * PHYS DRUM become DRUM) get their lanes' notes as hits, the other notes (a low tom, a crash) kept, the
  * step accent as the hits' accents; other tracks' steps stay as they were (no hits). A SAMPLE track of the retired
- * PERC set (SET 4) loads as DRUM with its default kit, in any format (proj_perc).
+ * PERC set (SET 4) loads as SAMPLE set 0, in any format (proj_perc). DRUM and SLICE tracks load as SAMPLE
+ * (Stage 3: SLICE keeps its E0, its sample source).
  * Run by tests/run_tests.sh (needs build/gen from one firmware build). */
 #define main hostsim_main
 #include "hostsim.c"
@@ -285,7 +286,19 @@ int main(void)
                      q2.t[0].p[P_E0] == 0 && q2.t[1].engine == 8 &&
                      q2.t[2].p[P_M2AMT] == -17 && q2.t[0].step[0].n == 2u && q2.t[0].step[0].hit == 1u << DV_SNARE);
     }
+    /* a SLICE track (engine 13, retired in Stage 3): it loads as SAMPLE, E0 (its SRC) kept, E1..E11 defaulted and
+     * the checksum refreshed (core.h slice_to_sample) */
+    q.t[0].engine = ENGI_SLICE;
+    q.t[0].p[P_E0] = 2;                                 /* SRC USR2 */
+    q.t[0].p[P_E1] = 3;                                 /* DIV */
+    q.sum = proj_sum(&q);
+    memcpy(&buf, &q, sizeof q);
+    bad += check("FUN6 -> FUN6: a SLICE track is SAMPLE, E0 kept, E1.. default",
+                 proj_import(&q2, &buf, (int)sizeof q) && proj_ok(&q2) && q2.t[0].engine == ENGI_SAMPLE &&
+                 q2.t[0].p[P_E0] == 2 && q2.t[0].p[P_E1] == 0 && q2.sum == proj_sum(&q2));
     q.t[0].engine = 3;
+    q.t[0].p[P_E0] = q.t[1].p[P_E0];
+    q.t[0].p[P_E1] = q.t[1].p[P_E1];
     q.t[0].step[0] = q.t[0].step[1];
     q.sum = proj_sum(&q);
 

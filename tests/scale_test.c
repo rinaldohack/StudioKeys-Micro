@@ -62,11 +62,8 @@ static void mapping_test(void)
     for (k = 0; k < 27u; k++)
         assert(kb_map(t, k) == 48u + k);
     t->p[P_QUANT] = 2;
-    host_preset(t, 13, 0);                     /* SLICE (DRUM, with its GM map, retired in Stage 3): an engine
-    t->engine = t->eng_req = 13;               /* with its own key map still wins over the scale settings */
-    t->p[P_ROOT] = 0;
-    for (k = 0; k < 27u; k++)
-        assert(kb_map(t, k) == (uint32_t)clamp(SLC_BASE + (int32_t)k, 0, 127));
+    /* (the engine's own key map over the scale settings: no engine has one since SLICE followed DRUM
+     * out (Stage 3), kb_map's e->keys branch is untested here until one does) */
     t->engine = t->eng_req = 0;                /* SNAP (QNT 1, the old ON): every key, rounded down */
     t->p[P_QUANT] = 1;
     t->p[P_SCALE] = 2;                         /* C minor */
@@ -74,7 +71,7 @@ static void mapping_test(void)
     t->p[P_TRANS] = 0;
     song.octave = 0;
     assert(kb_map(t, 11) == 63u && kb_map(t, 10) == 63u && kb_map(t, 7) == 60u && kb_map(t, 8) == 60u);
-    puts("scales: all 16 scales, 12 roots, octave/transpose ranges, bypass, drums and SNAP ok");
+    puts("scales: all 16 scales, 12 roots, octave/transpose ranges, bypass and SNAP ok");
 }
 
 static void key_events_test(void)

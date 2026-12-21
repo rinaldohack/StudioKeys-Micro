@@ -3,6 +3,10 @@
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion */
 /* SLICE's MAN slices in flash, kept with the sample they were set on (based on hugelton/Felucca#27 by andreahaku).
  *
+ * SLICE retired (Stage 3): nothing includes this file any more, so the stored records stay on flash untouched
+ * (read-only one round; the next one may delete it and, deliberately, the records). It is kept for that record
+ * of the layout, and its text is what a reader of the stored data needs.
+ *
  * Where: in the user slot itself, a record at the start of the slot's last sector (slot + SLC_REC_OFF). The slot
  * header has no room (its 32 spare bytes hold 8 slice starts at most, and NOR could write them only once), and every
  * free sector of the map is taken (FM6's bank has 0x9F000 / 0xFE000). An upload writes the sample from the slot's
