@@ -349,3 +349,12 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   state in `.pool`) plus 12,114 B of XIP code/constants - so the retirement returns ~7.3 KB of RAM
   toward the engine's 109,568 B at 6 voices. SLICE's retirement (in progress) adds its share. The
   FX port's `dly_buf` shrink (~67 KB) remains the decisive lever; the overlay decision stays open.
+- **Gate D decision (2026-12-21, written before any code, as Stage 4a requires)**: the engine goes
+  on device at 6 voices with the trimmed build (109,568 B), paid by (1) the FX port's `dly_buf`
+  shrink (~67 KB, Felucca 1.8.x), (2) the DRUM + SLICE retirements (~7.3 KB and SLICE's share,
+  measured from the ELF), (3) the remaining gap from `sy_synth` part state in `.pool` NOLOAD and
+  one part. If after (1)+(2) the gap still exceeds the pool headroom, the engine keeps ONE part
+  (not four) with a shared pool of at most 2 voices, rather than shrinking the sound further;
+  `SKM_INFECT=0` stays the documented fallback and the VST keeps the full engine either way.
+  Numbers are re-measured with `tests/va_size_probe.c` at the end of the port and the outcome
+  recorded here.
