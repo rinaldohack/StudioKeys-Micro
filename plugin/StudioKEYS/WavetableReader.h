@@ -390,25 +390,59 @@ struct Adsr
   }
 };
 
-/** An LFO with the guide's three modes: FREE keeps running, RETRIG restarts with each note,
- *  ENVELOPE runs once per note like an envelope. */
+/** An LFO with the guide's three modes (FREE keeps running, RETRIG restarts with each note,
+ *  ENVELOPE runs once per note like an envelope) and its shape controls: SKEW moves the sine's peak
+ *  earlier or later in the cycle, START / PEAK / END set the three levels it passes through, and
+ *  RANDOM replaces the shape with a stepped (S&H) or smoothed random value, a new one each cycle. */
 struct Lfo
 {
   enum Mode : uint8_t { Free, Retrig, Envelope } mode = Free;
+  enum Rand : uint8_t { Off, Sh, Smooth } random = Off;
   double phase = 0;
   float rate = 1.f;              // Hz
   bool done = false;
-  void NoteOn() { if (mode != Free) { phase = 0; done = false; } }
-  /** one sample at rate; -1..1 (a sine) */
+  float skew = 0.5f;             // the peak's place in the cycle (0.5 = a plain sine)
+  float start = 0.f, peak = 1.f, end = 0.f;   // the levels at phase 0, at the peak and at the cycle's end
+  float rnd = 0, rndNext = 0;     // RANDOM: this cycle's value and the next one's
+  uint32_t seed = 1;
+  float NextRand() { seed = seed * 1664525u + 1013904223u; return ((seed >> 8) & 0xFFFFu) / 32768.f - 1.f; }
+  void NoteOn()
+  {
+    if (mode != Free) { phase = 0; done = false; }
+    rnd = rndNext = NextRand();
+  }
+  /** the shaped sine: the rising part 0..skew stretched to phase 0..1, the fall back to 0 */
+  float Shape(float ph) const
+  {
+    const float s = skew < 0.01f ? 0.01f : skew > 0.99f ? 0.99f : skew;
+    if (ph < s)
+    {
+      const float a = ph / s;                          // 0..1 up to the peak
+      return start + (peak - start) * std::sin(3.14159265358979f * 0.5f * a);
+    }
+    const float a = (ph - s) / (1.f - s);              // 0..1 down from the peak
+    return peak + (end - peak) * (1.f - std::cos(3.14159265358979f * 0.5f * a));
+  }
+  /** one sample at rate; -1..1 */
   float Tick(float sr)
   {
-    const float v = std::sin(6.2831853f * (float) phase);
+    float v;
+    if (random != Off)
+    {
+      v = random == Sh ? rnd : rnd + (rndNext - rnd) * (float) phase;   // held, or the glide to the next
+    }
+    else
+      v = Shape((float) phase);
     if (!(mode == Envelope && done))
       phase += (double) rate / sr;
     if (phase >= 1)
     {
       if (mode == Envelope) { phase = 1; done = true; }
-      else phase -= 1;
+      else {
+        phase -= 1;
+        rnd = rndNext;
+        rndNext = NextRand();
+      }
     }
     return v;
   }

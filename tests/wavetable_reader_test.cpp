@@ -252,6 +252,48 @@ int main()
     check("  RETRIG wraps back around", r.phase < 1.0);
   }
 
+  {   // the LFO's shape: SKEW moves the peak, START/PEAK/END its levels, RANDOM steps or glides
+    skwt::Lfo s;
+    s.rate = 1000.f;
+    bool pk = s.Shape(0.5f) >= s.Shape(0.25f) && s.Shape(0.5f) >= s.Shape(0.75f), ends;
+    s.skew = 0.25f;
+    pk = pk && s.Shape(0.25f) > s.Shape(0.3f) && s.Shape(0.24f) < s.Shape(0.25f);
+    check("lfo shape: the peak sits at SKEW, the plain sine at half a cycle", pk);
+    s.start = -0.5f; s.end = 0.5f; s.peak = 1.f;
+    ends = std::abs(s.Shape(0.f) - (-0.5f)) < 1e-6f && std::abs(s.Shape(0.9999f) - 0.5f) < 1e-3f;
+    check("  START and END are the levels at the cycle's two ends", ends);
+    skwt::Lfo r1, r2;
+    r1.random = r2.random = skwt::Lfo::Sh;
+    r1.seed = r2.seed = 7;
+    r1.NoteOn(); r2.NoteOn();
+    bool same = true, held = true, bounded = true;
+    for (int i = 0; i < 500; i++)
+    {
+      const float a = r1.Tick(44100.f), b = r2.Tick(44100.f);
+      same &= a == b;
+      bounded &= a >= -1.f && a <= 1.f;
+      if (i > 0 && i < 40) held &= a == r1.rnd;       // flat within a cycle
+    }
+    check("lfo random: S&H is deterministic from the seed, held, in -1..1", same && held && bounded);
+    skwt::Lfo sm, sh;
+    sm.random = skwt::Lfo::Smooth;
+    sh.random = skwt::Lfo::Sh;
+    sm.seed = sh.seed = 3;
+    sm.rate = sh.rate = 1000.f;
+    sm.NoteOn(); sh.NoteOn();
+    int moves = 0, holds = 0;
+    float prev = sm.Tick(44100.f);
+    for (int i = 0; i < 500; i++)
+    {
+      const float v = sm.Tick(44100.f), h = sh.Tick(44100.f);
+      moves += std::abs(v - prev) > 1e-6f;
+      holds += h == sh.rnd;
+      prev = v;
+    }
+    check("  SMOOTH moves every sample, S&H holds (a cycle's wrap is the one flat sample)",
+          moves >= 500 - 44 && holds >= 500 - 44);
+  }
+
   {   // the sub's six shapes and the per-note random
     bool ok = true;
     for (uint32_t sh = 0; sh < (uint32_t) skwt::SubShape::Count; sh++)
