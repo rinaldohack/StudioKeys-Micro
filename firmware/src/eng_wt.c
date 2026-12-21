@@ -8,7 +8,7 @@
  * on this, docs/SHRUB_SPEC.md. */
 #define WT_HARM 8u
 #define WT_DET 10          /* OSC A unison spread: the u-th voice at (2u - (nu-1)) * WT_DET Q12 */
-static const char *const N_WT_FMODE[] = {"LP", "BP", "HP", "NOTCH"};
+static const char *const N_WT_FMODE[] = {"LP", "BP", "HP", "NOTCH", "PEAK"};
 static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE"};
 static const char *const N_WT_WARP[] = {"OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD"};
 
@@ -208,6 +208,7 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             case 1: out[i] = x - lp - ((x - lp) * (int32_t)p[P_E6]) / 128; break;   /* BP (the band's residue) */
             case 2: out[i] = x - lp; break;                                            /* HP */
             case 3: out[i] = x - ((x - lp) * (int32_t)p[P_E6]) / 64; break;             /* NOTCH */
+            case 4: out[i] = lp - (x - lp); break;                                      /* PEAK (lp + hp = 2 lp - x) */
             default: out[i] = lp;
             }
         }
@@ -251,7 +252,7 @@ static const engine_t ENG_WT = {
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */
         {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},  /* E9 */
         {"WARP", F_ENUM, 0, 5, 0, N_WT_WARP, 0},   /* E10 (the LFO's depth is fixed now) */
-        {"FMODE", F_ENUM, 0, 3, 0, N_WT_FMODE, 0},   /* E11 */
+        {"FMODE", F_ENUM, 0, 4, 0, N_WT_FMODE, 0},   /* E11 */
     },
     .presets = WT_PRESETS,
     .npresets = NELEM(WT_PRESETS),
