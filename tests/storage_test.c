@@ -120,11 +120,11 @@ int main(void)
                  st_sector(OBJ_UPRESET0 + 2, 0) == 0xEE000u && st_sector(OBJ_UPRESET0 + 4, 1) == 0xF3000u &&
                      st_sector(OBJ_UPRESET0 + 5, 0) == 0xD3000u && st_sector(OBJ_UPRESET0 + 6, 1) == 0xD6000u &&
                      OBJ_WHEELCAL == OBJ_COUNT - 1);
-    bad += check("patch banks at 0xD7000..0xDCFFF, wheel calibration A/B in 0xDD000 / 0xDE000",
-                 OBJ_WHEELCAL == OBJ_UPFM6_3 + 1 && st_sector(OBJ_UPFM6_1, 0) == 0xD7000u &&
-                     st_sector(OBJ_UPFM6_3, 1) == 0xDC000u && st_sector(OBJ_WHEELCAL, 0) == 0xDD000u &&
-                     st_sector(OBJ_WHEELCAL, 1) == 0xDE000u && st_sector(OBJ_UPFM6_3, 1) + 4096 == 0xDD000u &&
-                     st_sector(OBJ_WHEELCAL, 1) + 4096 <= 0xE0000u);
+    bad += check("patch banks at 0xD7000..0xDCFFF, wheel calibration one sector 0xDD000, VA patches A/B 0xDE000",
+                 st_sector(OBJ_UPFM6_1, 0) == 0xD7000u && st_sector(OBJ_UPFM6_3, 1) == 0xDC000u &&
+                     st_sector(OBJ_WHEELCAL, 0) == 0xDD000u && st_sector(OBJ_UPVA, 0) == 0xDE000u &&
+                     st_sector(OBJ_UPVA, 1) == 0xDF000u && st_sector(OBJ_UPFM6_3, 1) + 4096 == 0xDD000u &&
+                     st_sector(OBJ_UPVA, 1) + 4096 <= 0xE0000u);
     {
         static uint8_t bank[3472], back[3728], tab[3728];
         uint32_t i;
@@ -151,17 +151,22 @@ int main(void)
         }
     }
     {
-        /* a calibration is a measurement of the unit: its own object, at the store's tail, in its own A/B pair,
-         * so a settings import or a backup restore never overwrites what the wizard learned (wheel_cal.h) */
-        static uint8_t w1[16], w2[16], wb[16];
+        /* a calibration is a measurement of the unit: its own object at the store's tail, so a settings
+         * import or a backup restore never overwrites what the wizard learned (wheel_cal.h). One sector
+         * (the store is full): a save rewrites it in place, and never touches the VA pair after it */
+        static uint8_t w1[16], w2[16], wb[16], va[8];
         uint32_t i;
         memset(nor, 0xFF, sizeof nor);
         for (i = 0; i < sizeof w1; i++) w1[i] = (uint8_t)(0x40u + i), w2[i] = (uint8_t)(0x80u + i);
-        bad += check("wheel calibration round trip in its own sectors",
+        for (i = 0; i < sizeof va; i++) va[i] = (uint8_t)(0x20u + i);
+        bad += check("wheel calibration round trip in its own sector",
                      st_save(OBJ_WHEELCAL, w1, sizeof w1) == 0 && st_sector(OBJ_WHEELCAL, 0) == 0xDD000u &&
+                         st_sector(OBJ_WHEELCAL, 1) == 0xDD000u &&
                          st_load(OBJ_WHEELCAL, wb, sizeof wb) == (int)sizeof w1 && !memcmp(wb, w1, sizeof w1) &&
+                         st_save(OBJ_UPVA, va, sizeof va) == 0 &&
                          st_save(OBJ_WHEELCAL, w2, sizeof w2) == 0 &&
                          st_load(OBJ_WHEELCAL, wb, sizeof wb) == (int)sizeof w2 && !memcmp(wb, w2, sizeof w2) &&
+                         st_load(OBJ_UPVA, wb, sizeof wb) == (int)sizeof va && !memcmp(wb, va, sizeof va) &&
                          st_load(OBJ_UPFM6_3, wb, sizeof wb) < 0 && nor[0xD7000u] == 0xFFu);
     }
     {

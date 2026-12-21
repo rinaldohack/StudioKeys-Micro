@@ -33,8 +33,9 @@ _Static_assert(FL_PRE_HI + 3u * 2u * ST_SECTOR == FL_DATA_HI,
 _Static_assert(FL_UPRESET5 == FL_MIX_BASE + ST_SECTOR, "the relocated tail starts right after the mixer sector");
 _Static_assert(FL_UPRESET6 == FL_UPRESET5 + 2u * ST_SECTOR && FL_UPF_BASE == FL_UPRESET6 + 2u * ST_SECTOR,
                "preset banks 5/6 then the patch banks");
-_Static_assert(FL_WCAL_BASE == FL_UPF_BASE + 3u * 2u * ST_SECTOR && FL_WCAL_BASE + 2u * ST_SECTOR <= FL_OTA_LO,
-               "the wheels' calibration ends the relocated tail, clear of the OTA window");
+_Static_assert(FL_WCAL_BASE == FL_UPF_BASE + 3u * 2u * ST_SECTOR && FL_VA_BASE == FL_WCAL_BASE + ST_SECTOR &&
+               FL_VA_BASE + 2u * ST_SECTOR == FL_OTA_LO,
+               "the wheels' one sector and the InfeKt patches' A/B pair end the store, clear of the OTA window");
 _Static_assert(FL_DATA_HI <= 0x000F4000u, "the store ends below the stock-protected USR range");
 _Static_assert(FL_DATA_LO > 0xC0000u && FL_DATA_LO >= 0xC2000u, "the store starts above BTIF / USRTRIM");
 
@@ -48,8 +49,8 @@ _Static_assert(FL_DATA_LO > 0xC0000u && FL_DATA_LO >= 0xC2000u, "the store start
  *   user samples    SMP_USER_BASE    (eng_sample.c)
  *   user presets    FL_PRE_HI        banks 2..6, A/B (0xEE000..0xF7FFF)
  *   FM6 patches     FL_UPF_BASE      OBJ_UPFM6_1..3, A/B (0xF8000..0xFDFFF)
- *   VA patches      FL_VA_BASE       OBJ_UPVA, A/B (0xDE000..0xDFFFF, up_va.c)
- *   wheels          FL_WCAL_BASE     OBJ_WHEELCAL, A/B (0xFE000..0xFFFFF): the store's tail, see wheel_cal.h
+ *   wheels          FL_WCAL_BASE     OBJ_WHEELCAL, one sector (0xDD000): the store's tail, see wheel_cal.h
+ *   VA patches      FL_VA_BASE       OBJ_UPVA, A/B (0xDE000..0xDFFFF, up_va.c): the last pair
  * The five high preset banks and the three high patch banks sit above the user samples because the low store is
  * full (P8c: 0xCC000..0xD2FFF). FL_FM6_A held the FM6 patch bank of 1.0..1.0.2 (OBJ_FM6BANK, retired): both that
  * object and OBJ_UPFM6_0 use the same pair, told apart by the commit record's type. The bank is only read, once, to
@@ -119,9 +120,16 @@ static const uint32_t st_addr[OBJ_COUNT] = {
     [OBJ_WHEELCAL]     = FL_WCAL_BASE,
 };
 
+/* objects with one sector: no B copy (the store is full, see smk_map.h). The wheels' calibration is
+ * one small measurement the wizard can redo; every other object keeps A/B */
+static int st_single(uint32_t obj)
+{
+    return obj == OBJ_WHEELCAL;
+}
+
 static uint32_t st_sector(uint32_t obj, uint32_t copy)  /* flash offset of copy A (0) / B (1) */
 {
-    return st_addr[obj] + copy * ST_SECTOR;
+    return st_addr[obj] + (st_single(obj) ? 0u : copy) * ST_SECTOR;
 }
 
 static uint8_t st_buf[ST_PAYLOAD_MAX] __attribute__((aligned(4)));
@@ -151,7 +159,7 @@ static int st_body(uint32_t obj, uint32_t copy, const st_hdr_t *h)   /* payload 
 static int st_current(uint32_t obj, st_hdr_t *h)
 {
     st_hdr_t a, b;
-    int va = st_head(obj, 0, &a) == 0, vb = st_head(obj, 1, &b) == 0;
+    int va = st_head(obj, 0, &a) == 0, vb = !st_single(obj) && st_head(obj, 1, &b) == 0;
     if (vb && (!va || (b.seq != a.seq && b.seq - a.seq < 0x80000000u))) {
         if (st_body(obj, 1, &b) == 0) {
             *h = b;
@@ -230,7 +238,7 @@ static int st_save_to(uint32_t obj, const void *src, uint32_t len, int to)
     cur = st_current(obj, &h);
     seq = cur < 0 ? 0u : h.seq;
     if (to < 0)
-        to = cur == 0 ? 1 : 0;                        /* write the other copy */
+        to = st_single(obj) ? 0 : cur == 0 ? 1 : 0;   /* write the other copy (a single-sector object: its own) */
     return st_write(obj, src, len, (uint32_t)to, seq);
 }
 

@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) */
 /* The wheels' calibration in its own flash object (wheel_cal.h has the record and what it is for).
- * Included after storage.c: one A/B pair at FL_WCAL_BASE, written like every other object (erase, payload,
- * the commit record last), so a power cut mid-write leaves the previous calibration in charge. A write is
+ * Included after storage.c: one sector at FL_WCAL_BASE (the store is full: no A/B copy), written like every
+ * other object (erase, payload, the commit record last), so a power cut mid-write leaves the factory numbers
+ * in charge and the wizard can redo it. A write is
  * only made when the wizard finishes, and only when the transport is stopped (a flash erase silences the
  * audio); otherwise it is queued and wcal_poll writes it at the first stop. */
 #include "wheel_cal.h"                     /* (the wizard's TU includes it earlier: this is the record itself) */

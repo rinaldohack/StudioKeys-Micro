@@ -35,8 +35,8 @@
 #define UPF_SIZE 2916u                       /* up_fm6.c: 25 * 116 + 16 */
 #define LOW_OBJ_SECTORS (2u + PROJ_SLOTS * 2u + PRE_LO_BANKS * 2u + 2u + 1u)   /* settings A/B, projects A/B,
                                               * low preset banks A/B, FM6 pair, mixer */
-#define TAIL_OBJ_SECTORS (PRE_TAIL_BANKS * 2u + UPF_HI_BANKS * 2u + 2u)        /* preset banks 5/6, patch banks
-                                              * 1..3 A/B, the wheels' calibration A/B (FL_WCAL_BASE) */
+#define TAIL_OBJ_SECTORS (PRE_TAIL_BANKS * 2u + UPF_HI_BANKS * 2u + 1u + 2u)   /* preset banks 5/6, patch banks
+                                              * 1..3 A/B, the wheels' one sector, the VA patches' A/B pair */
 #define HIGH_OBJ_SECTORS (PRE_HI_BANKS * 2u) /* preset banks 2..4 A/B */
 
 static int bad;
@@ -86,7 +86,8 @@ int main(void)
         {"mixer parts", FL_MIX_BASE, SECTOR},
         {"user preset banks 5/6 A/B (relocated)", FL_UPRESET5, PRE_TAIL_BANKS * 2u * SECTOR},
         {"FM6 patch banks 1..3 A/B (relocated)", FL_UPF_BASE, UPF_HI_BANKS * 2u * SECTOR},
-        {"wheel calibration A/B (relocated)", FL_WCAL_BASE, 2u * SECTOR},
+        {"wheel calibration, one sector (relocated)", FL_WCAL_BASE, SECTOR},
+        {"VA patches A/B (relocated)", FL_VA_BASE, 2u * SECTOR},
         {"OTA staging", FL_OTA_LO, FL_OTA_HI - FL_OTA_LO},
         {"user samples", SMP_USER_BASE, SMP_USER_SIZE},
         {"user preset banks 2..4 A/B", FL_PRE_HI, PRE_HI_BANKS * 2u * SECTOR},
@@ -115,9 +116,9 @@ int main(void)
     ok("relocated tail starts after the mixer", FL_UPRESET5 == FL_MIX_BASE + SECTOR);
     ok("preset bank 6 follows bank 5", FL_UPRESET6 == FL_UPRESET5 + 2u * SECTOR);
     ok("patch banks follow preset banks 5/6", FL_UPF_BASE == FL_UPRESET6 + 2u * SECTOR);
-    ok("the wheels' calibration ends the relocated tail",
+    ok("the wheels' calibration follows the patch banks",
        FL_WCAL_BASE == FL_UPF_BASE + UPF_HI_BANKS * 2u * SECTOR);
-    ok("the relocated tail ends before the OTA window", FL_WCAL_BASE + 2u * SECTOR <= FL_OTA_LO);
+    ok("the VA patches' pair ends the relocated tail at the OTA window", FL_VA_BASE + 2u * SECTOR == FL_OTA_LO);
     ok("OTA ends where the user samples start", FL_OTA_HI == SMP_USER_BASE);
     /* one 36 KiB slot fills the free tail: the other SMP_USER_SLOTS-1 slots would land in the high
      * preset banks (P8c), so editor.c ed_smp_ok refuses them instead of erasing over the presets */
@@ -126,14 +127,14 @@ int main(void)
     ok("high preset banks end the store at the stock USR boundary",
        FL_PRE_HI + PRE_HI_BANKS * 2u * SECTOR == DATA_HI && DATA_HI == USR_LO);
 
-    /* the object budget: low 17 + tail 12 + high 6 sectors; the store has 50 (9 samples, 5 OTA), 1 free */
+    /* the object budget: low 17 + tail 15 + high 6 sectors; the store has 50 (9 samples, 5 OTA), none free */
     ok("low object map is 17 sectors", LOW_OBJ_SECTORS == 17u);
-    ok("relocated tail is 12 sectors", TAIL_OBJ_SECTORS == 12u);
+    ok("relocated tail is 13 sectors", TAIL_OBJ_SECTORS == 13u);
     ok("high object map is 6 sectors", HIGH_OBJ_SECTORS == 6u);
     ok("the store holds every object",
        LOW_OBJ_SECTORS + TAIL_OBJ_SECTORS + HIGH_OBJ_SECTORS + FL_OTA_HI / SECTOR - FL_OTA_LO / SECTOR +
-               SMP_USER_SIZE / SECTOR + 1u == (DATA_HI - FL_DATA_LO) / SECTOR);
-    ok("one sector stays free", FL_WCAL_BASE + 2u * SECTOR + SECTOR == FL_OTA_LO);
+               SMP_USER_SIZE / SECTOR == (DATA_HI - FL_DATA_LO) / SECTOR);
+    ok("no sector stays free: the tail ends at the OTA window", FL_VA_BASE + 2u * SECTOR == FL_OTA_LO);
 
     /* P6's record growth and the 100-slot stores: every record still fits one sector's payload */
     ok("project record fits a sector", PROJ_STORE_SIZE <= PAYLOAD);
