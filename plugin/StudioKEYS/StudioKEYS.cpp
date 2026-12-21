@@ -1494,6 +1494,14 @@ void StudioKEYS::OnReset()
   mLock.Claim();
   mMeterSender.Reset(GetSampleRate());
   mMidi.ClearAll();
+  /* the link frames mirror onto the USB wire (Stage 5d): SKL from the lock session, SKS from the
+   * surface, both on cable 3 (the plugin link port), when the port is open */
+  auto wire = [this](const uint8_t* d, uint32_t n) {
+    if (mUsb.IsOpen())
+      mUsb.Send(d, n);
+  };
+  mLock.SetWire(wire);
+  mSurf.SetWire(wire);
   sk_host_set_gparam(14 /* G_ROUTE */, 0);
 }
 

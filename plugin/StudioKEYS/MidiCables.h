@@ -37,7 +37,7 @@ inline constexpr bool AcceptsNotes(Cable c)
   return c != Cable::Link;
 }
 
-// Lock-free-ish ring stubs. Real host queues land in a later phase.
+// Lock-free SPSC rings (one producer, one consumer), one queue per cable.
 template <size_t Capacity = 256>
 class MidiCableQueue
 {
