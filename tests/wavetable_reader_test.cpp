@@ -252,6 +252,34 @@ int main()
     check("  RETRIG wraps back around", r.phase < 1.0);
   }
 
+  {   // the sub's six shapes and the per-note random
+    bool ok = true;
+    for (uint32_t sh = 0; sh < (uint32_t) skwt::SubShape::Count; sh++)
+      for (int i = 0; i < 64; i++)
+      {
+        const float v = skwt::SubAt((skwt::SubShape) sh, i / 64.f);
+        ok &= v >= -1.01f && v <= 1.01f;
+      }
+    check("sub: every shape stays in -1..1", ok);
+    check("sub: SINE starts at 0 rising, SQUARE holds +1 then -1, SAW rises through 0",
+          std::abs(skwt::SubAt(skwt::SubShape::Sine, 0.25f) - 1.f) < 1e-6f &&
+          skwt::SubAt(skwt::SubShape::Square, 0.25f) == 1.f && skwt::SubAt(skwt::SubShape::Square, 0.75f) == -1.f &&
+          std::abs(skwt::SubAt(skwt::SubShape::Saw, 0.5f)) < 1e-6f);
+    skwt::NoteRandom r1, r2;
+    r1.seed = 7;
+    float seq1[16];
+    for (float& v : seq1) v = r1.Next();
+    r2.seed = 7;
+    bool same = true, rng = true;
+    for (int i = 0; i < 16; i++)
+    {
+      const float z = r2.Next();
+      same &= z == seq1[i];
+      rng &= z >= -1.f && z <= 1.f;
+    }
+    check("random: deterministic from its seed, in -1..1", same && rng);
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }

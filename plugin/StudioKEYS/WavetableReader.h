@@ -417,10 +417,37 @@ struct Lfo
 /** The voice (docs/SHRUB_SPEC.md "Voice architecture"): two wavetable oscs, a sine sub and one shared
  *  filter, with the amp envelope (ENV 1), ENV 2 into the filter, ENV 3 and four LFOs, and the matrix.
  *  Render fills a block. */
+/** The sub oscillator's shapes (the guide: SINE, TRIANGLE, SQUARE, SAW, ROUND RECT, PULSE). */
+enum class SubShape : uint8_t { Sine, Tri, Square, Saw, RoundRect, Pulse, Count };
+inline float SubAt(SubShape sh, float ph)
+{
+  ph = ph - std::floor(ph);
+  switch (sh)
+  {
+    case SubShape::Tri: return 4.f * std::abs(ph - 0.5f) - 1.f;
+    case SubShape::Square: return ph < 0.5f ? 1.f : -1.f;
+    case SubShape::Saw: return 2.f * ph - 1.f;
+    case SubShape::RoundRect: return std::tanh(3.f * (ph < 0.5f ? 1.f : -1.f));   // soft-clipped square
+    case SubShape::Pulse: return ph < 0.25f ? 1.f : -1.f;
+    default: return std::sin(6.2831853f * ph);
+  }
+}
+
+/** A small deterministic random per note (RAND CUT / TUN / PAN / VOL, VOICING page 2). */
+struct NoteRandom
+{
+  uint32_t seed = 1;
+  float Next() { seed = seed * 1664525u + 1013904223u; return ((seed >> 8) & 0xFFFFu) / 32768.f - 1.f; }
+};
+
 struct Voice
 {
   Osc a, b;
   float subPhase = 0, subLevel = 0.25f;
+  SubShape subShape = SubShape::Sine;
+  NoteRandom rnd;                              // per note: the seed changes on NoteOn
+  float rndCut = 0, rndTune = 0, rndPan = 0, rndVol = 0;   // the last note's offsets (-1..1)
+  float randAmount[4] = {0, 0, 0, 0};           // CUT, TUN, PAN, VOL depth
   Svf shared;                                  // the one filter for all notes (a voice here)
   Adsr amp, env2, env3;
   float env2ToCutoff = 0.f;
@@ -429,6 +456,11 @@ struct Voice
 
   void NoteOn()
   {
+    rnd.seed = rnd.seed * 1664525u + 1u;
+    rndCut = rnd.Next() * randAmount[0];
+    rndTune = rnd.Next() * randAmount[1];
+    rndPan = rnd.Next() * randAmount[2];
+    rndVol = rnd.Next() * randAmount[3];
     amp.NoteOn();
     env2.NoteOn();
     env3.NoteOn();
@@ -454,13 +486,13 @@ struct Voice
       float mod = 0;
       for (const ModSlot& s : slots)
         mod += ModRun(s, mv);
-      const float cut = cutoff + mod + env2ToCutoff * env2.level;
+      const float cut = cutoff + mod + env2ToCutoff * env2.level + rndCut;
       float x = a.Tick(ta, aInc, Remap::Flat, 0.f, 1.f, 0.f) + b.Tick(tb, bInc, Remap::Flat, 0.f, 1.f, 0.f);
-      subPhase = subPhase + 0.5f * (float) aInc >= 1 ? subPhase + 0.5f * (float) aInc - 1 : subPhase + 0.5f * (float) aInc;
-      x += subLevel * std::sin(6.2831853f * subPhase);
+      subPhase = subPhase + (float) aInc >= 1 ? subPhase + (float) aInc - 1 : subPhase + (float) aInc;
+      x += subLevel * SubAt(subShape, subPhase);
       float lp, bp, hp;
       shared.Run(x, cut, res, lp, bp, hp);
-      out[i] = lp * amp.Tick(1.f / rate);
+      out[i] = lp * amp.Tick(1.f / rate) * (1.f + rndVol);
     }
   }
 };
