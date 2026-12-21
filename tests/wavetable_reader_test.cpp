@@ -190,6 +190,32 @@ int main()
     }
   }
 
+  {   // the mod matrix: 16 slots, the sources, amount, bipolar fold, curves and the aux
+    skwt::ModValues in;
+    in.v[(size_t) skwt::Source::Lfo1] = 0.5f;
+    in.v[(size_t) skwt::Source::ModWheel] = 1.0f;
+    in.v[(size_t) skwt::Source::Velocity] = 0.25f;
+    skwt::ModSlot s;
+    check("matrix: 16 slots, ANALOG-like source list from the guide", skwt::kMatrixSlots == 16u &&
+          (uint32_t) skwt::Source::Count == 25u && skwt::Source::Lfo1 != skwt::Source::Lfo2);
+    s.src = skwt::Source::ModWheel; s.amount = 1.f;
+    check("matrix: a unipolar source passes as it is", skwt::ModRun(s, in) == 1.f);
+    s.src = skwt::Source::Lfo1;
+    check("matrix: -1..1 folded to 0..1 when not bipolar", skwt::ModRun(s, in) == 0.75f);
+    s.bipolar = true;
+    check("matrix: bipolar keeps the sign", skwt::ModRun(s, in) == 0.5f);
+    s.amount = 0.5f;
+    check("matrix: the amount scales", skwt::ModRun(s, in) == 0.25f);
+    s.aux = skwt::Source::Velocity;
+    check("matrix: an aux source scales it", std::abs(skwt::ModRun(s, in) - 0.0625f) < 1e-6f);
+    s.auxInvert = true;
+    check("matrix: an inverted aux flips the sign", skwt::ModRun(s, in) < 0.f);
+    s.aux = skwt::Source::Count; s.amount = 1.f; s.bipolar = false;
+    check("matrix: the exp curve starts slow, the S curve is symmetric",
+          skwt::ModCurve(1, 0.25f) < 0.25f && std::abs(skwt::ModCurve(2, 0.5f) - 0.5f) < 1e-6f &&
+          std::abs(skwt::ModCurve(2, 0.25f) + skwt::ModCurve(2, 0.75f) - 1.f) < 1e-6f);
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }

@@ -322,4 +322,50 @@ struct Osc
   }
 };
 
+/** The modulation matrix (docs/SHRUB_SPEC.md): 16 slots, each a source to a destination by an
+ *  amount, with BIPOLAR, a CURVE and an optional AUX source scaling it. The sources are the guide's
+ *  own list, in its order. */
+enum class Source : uint8_t
+{
+  Lfo1, Lfo2, Lfo3, Lfo4, Env1, Env2, Env3, Chaos1X, Chaos1Y, Chaos2X, Chaos2Y, Note, Rand, Velocity,
+  ModWheel, Aftertouch, Bend, Macro1, Macro2, Macro3, Macro4, Cc2Breath, Cc5Glide, Fixed, VoiceMod,
+  Count
+};
+inline constexpr uint32_t kMatrixSlots = 16u;
+struct ModSlot
+{
+  Source src = Source::Lfo1, aux = Source::Count;   // Count: no aux
+  bool bipolar = false, auxInvert = false;
+  uint32_t curve = 0;                               // 0 linear, 1 exp, 2 S
+  float amount = 0.f;
+  float auxAmount = 1.f;
+};
+/** The source's value (the caller supplies them; -1..1 for the oscillating ones, 0..1 for the rest). */
+struct ModValues
+{
+  float v[(size_t) Source::Count] = {};
+  float Get(Source s) const { return v[(size_t) s]; }
+};
+inline float ModCurve(uint32_t c, float a)
+{
+  a = a < 0 ? 0 : a > 1 ? 1 : a;
+  if (c == 1u) return a * a;                        // exp: slow start
+  if (c == 2u) return 0.5f - 0.5f * std::cos(3.14159265358979f * a);   // S
+  return a;
+}
+/** One slot's contribution: source x amount (x aux), bipolar or unipolar (0..1 folded to 0..1). */
+inline float ModRun(const ModSlot& s, const ModValues& in)
+{
+  float x = in.Get(s.src);
+  if (!s.bipolar) x = 0.5f * (x + 1.f);             // -1..1 -> 0..1
+  x = ModCurve(s.curve, x);
+  if (s.aux != Source::Count)
+  {
+    float a = in.Get(s.aux);
+    if (s.auxInvert) a = -a;
+    x *= a;
+  }
+  return x * s.amount;
+}
+
 }  // namespace skwt
