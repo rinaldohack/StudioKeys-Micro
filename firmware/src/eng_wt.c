@@ -32,12 +32,13 @@ static inline int32_t wt_sub(uint32_t shape, uint32_t ph)
     }
 }
 
-/* one sample of the 8-harmonic table at phase ph (Q32), levels p[0..7] 0..127 */
-static inline int32_t wt_sample(uint32_t ph, const int16_t *lv)
+/* one sample of the 8-harmonic table at phase ph (Q32), levels p[0..7] 0..127, the harmonics from
+ * the low ones up to nh (band-limiting: a harmonic above the rate's half folds) */
+static inline int32_t wt_sample(uint32_t ph, const int16_t *lv, uint32_t nh)
 {
     int32_t s = 0;
     uint32_t k;
-    for (k = 0; k < WT_HARM; k++)
+    for (k = 0; k < nh; k++)
         s += lv[k] * osc_sine(ph * (k + 1u));
     return s / 127;
 }
@@ -141,25 +142,32 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     uint32_t i;
     int32_t sub = 0, cut = m->cutoff + ((m->envq15 * p[P_E7]) >> 9);   /* ENV 2 (the amp env here) to cutoff */
     uint32_t lfo_rate = (uint32_t)((int64_t)(p[P_E9] + 1) << 18);       /* E9 speed */
+    const uint32_t nu = (uint32_t)(p[P_E1] & 7) + 1u;
+    const int32_t det = WT_DET << 12;
+    const float frame_a = (float)(p[P_E3] & 127) * (wt_nf ? (float)(wt_nf - 1u) : 0.f) / 127.f;
+    const uint32_t binc = tuned_inc((uint32_t)clamp(m->pitch16 + ((int32_t)p[P_E3] << 8) +
+                                                   ((m->shape - (64 << 8)) >> 4), 0, 2047 << 4));   /* B's 0..2047 + the shape */
+    /* the harmonic cap: a cycle is 65536 / (inc >> 16) samples, so harmonic k (k cycles a cycle)
+     * stays below the rate's half while k < half that; inc >> 16 of 0: an untuned voice */
+    uint32_t nh = (m->inc >> 16) ? 32768u / (m->inc >> 16) : WT_HARM;
+    nh = nh < 1u ? 1u : nh > WT_HARM ? WT_HARM : nh;   /* the fundamental always plays */
     cut = clamp(cut, 0, 127 << 8);
     tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
     for (i = 0; i < n; i++) {
         int32_t a = 0, b;
-        const float fpos_a = (float)v->ph[0] / 4294967296.f;
-        const float frame_a = (float)(p[P_E3] & 127) * (wt_nf ? (float)(wt_nf - 1u) : 0.f) / 127.f;
         if (wt_frames) {    /* the loaded table (Gate W): E3 sweeps its frames */
-            uint32_t u, nu = (uint32_t)(p[P_E1] & 7) + 1u;
+            uint32_t u;
+            const float fpos_a = (float)v->ph[0] / 4294967296.f;
             for (u = 0; u < nu; u++)
                 a += wt_loaded(fpos_a + (float)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (WT_DET / 4096.f), frame_a);
             a /= (int32_t)nu;
             b = wt_loaded((float)v->ph[1] / 4294967296.f, frame_a) * p[P_E8] / 127;
-        } else {    /* no loaded table: the 8-harmonic oscs from E0 */
-            uint32_t u, nu = (uint32_t)(p[P_E1] & 7) + 1u, sp = v->ph[0];   /* A unison, spread by WT_DET */
-            int32_t det = WT_DET << 12;
+        } else {    /* no loaded table: the harmonic oscs from E0 */
+            uint32_t u, sp = v->ph[0];   /* A unison, spread by WT_DET */
             for (u = 0; u < nu; u++)
-                a += wt_sample(sp + (uint32_t)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (uint32_t)det, &p[P_E0]);
+                a += wt_sample(sp + (uint32_t)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (uint32_t)det, &p[P_E0], nh);
             a /= (int32_t)nu;
-            b = wt_sample(v->ph[1], &p[P_E0]) * p[P_E8] / 127;   /* B: A's table at its own level */
+            b = wt_sample(v->ph[1], &p[P_E0], nh) * p[P_E8] / 127;   /* B: A's table at its own level */
         }
         int32_t cutl = clamp(cut + ((wt_lfo(v, lfo_rate) * p[P_E10]) >> 7), 0, 127 << 8);   /* E10 depth */
         tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
@@ -174,8 +182,7 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             }
         }
         v->ph[0] += m->inc;
-        v->ph[1] += tuned_inc((uint32_t)clamp(m->pitch16 + ((int32_t)p[P_E3] << 8) +
-                                             ((m->shape - (64 << 8)) >> 4), 0, 2047 << 4));   /* the table's 0..2047 (E3 spans it), + the matrix's shape */
+        v->ph[1] += binc;
         sub = wt_sub((uint32_t)p[P_E5], v->ph[0] / 2u) * p[P_E4] / 256;
     }
 }

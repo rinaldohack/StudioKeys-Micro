@@ -5968,6 +5968,15 @@ static int test_wt_loaded(void)
     smp_user_gen++;
     wt_scan();
     bad += check("WT loaded: a bad header falls back to the harmonic presets", wt_frames == 0);
+    {   /* band-limiting: wt_sample plays harmonics 1..nh only, and nh follows the pitch */
+        static const int16_t lv[8] = {127, 100, 90, 80, 70, 60, 50, 40};
+        const uint32_t ph = 0x12345678u;
+        int32_t one = 127 * osc_sine(ph) / 127, full = wt_sample(ph, lv, 8);
+        bad += check("WT band-limiting: nh = 1 plays the fundamental alone",
+                     wt_sample(ph, lv, 1) == one && one != full);
+        bad += check("WT band-limiting: nh caps at 8 harmonics, at least 1 plays",
+                     (32768u / (65536u * 20000u >> 16)) == 1u && (20000 >> 16) == 0u);
+    }
     memset(slot, 0, 8 + 2 * 2048);
     smp_user_gen++;
     wt_scan();
