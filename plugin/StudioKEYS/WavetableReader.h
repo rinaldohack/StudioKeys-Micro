@@ -159,6 +159,63 @@ inline int Load(const char* path, Table& out, std::string& err)
   return 1;
 }
 
+/** The REMAP warp curves (docs/SHRUB_SPEC.md: the 26 the guide pictures at amount 100%). Each maps
+ *  the cycle position 0..1 to where in the wave it reads. The guide's own descriptions are the
+ *  source; where it only names a shape ("knee", "chirp") the exact curve is ours. */
+enum class Remap : uint8_t
+{
+  R8Sqr, R16Sqr, Flat, Black, S2Saw, S3Saw, S4Saw, S8Saw, S12Saw, S16Saw, T4ri, T8ri, T12ri, T16ri, Knee,
+  Peak, Peak2, Peak4, Peak8, Sin1, Sin2, Sin3, Down4, Hold, Chirp, Rand, Count
+};
+inline float RemapAt(Remap c, float x)
+{
+  x = x < 0 ? 0 : x >= 1 ? 0.999999f : x;
+  switch (c)
+  {
+    case Remap::R8Sqr: return ((int) (x * 16)) % 2 ? 1.f : 0.f;       // 16 steps, low and high
+    case Remap::R16Sqr: return ((int) (x * 32)) % 2 ? 1.f : 0.f;      // 32 steps
+    case Remap::Flat: return 0.5f;
+    case Remap::Black: return x < 0.5f ? 0.f : 1.f;
+    case Remap::S2Saw: return (float) (x * 2.0 - (int) (x * 2.0));
+    case Remap::S3Saw: return (float) (x * 3.0 - (int) (x * 3.0));
+    case Remap::S4Saw: return (float) (x * 4.0 - (int) (x * 4.0));
+    case Remap::S8Saw: return (float) (x * 8.0 - (int) (x * 8.0));
+    case Remap::S12Saw: return (float) (x * 12.0 - (int) (x * 12.0));
+    case Remap::S16Saw: return (float) (x * 16.0 - (int) (x * 16.0));
+    case Remap::T4ri: case Remap::T8ri: case Remap::T12ri: case Remap::T16ri: {
+      const float n = c == Remap::T4ri ? 4.f : c == Remap::T8ri ? 8.f : c == Remap::T12ri ? 12.f : 16.f;
+      const float y = x * n - (int) (x * n);                          // one saw
+      return y < 0.5f ? 2 * y : 2 - 2 * y;                            // forward and back
+    }
+    case Remap::Knee: return std::pow(x, 0.25f);                       // most of the wave in the first half
+    case Remap::Peak: return x < 0.5f ? 2 * x : 2 - 2 * x;
+    case Remap::Peak2: case Remap::Peak4: case Remap::Peak8: {
+      const float n = c == Remap::Peak2 ? 2.f : c == Remap::Peak4 ? 4.f : 8.f;
+      const float y = x * n - (int) (x * n);
+      return y < 0.5f ? 2 * y : 2 - 2 * y;
+    }
+    case Remap::Sin1: case Remap::Sin2: case Remap::Sin3: {
+      const float n = c == Remap::Sin1 ? 1.f : c == Remap::Sin2 ? 2.f : 3.f;
+      float y = x + std::sin(6.2831853f * n * x) / 6.2831853f;         // FM by a sine at the pitch
+      return y - std::floor(y);
+    }
+    case Remap::Down4: { const float y = x * 4 - (int) (x * 4); return 1.f - y; }   // backwards, 4 times
+    case Remap::Hold: return x < 0.25f ? 2 * x : x > 0.75f ? 0.5f + 2 * (x - 0.75f) : 0.5f;   // the middle held
+    case Remap::Chirp: return x * x;                                   // faster and faster
+    case Remap::Rand: {
+      static const uint8_t P[16] = {7, 2, 12, 0, 9, 4, 15, 6, 1, 11, 3, 14, 8, 5, 13, 10};
+      return (P[(int) (x * 16)] + 0.5f) / 16.f;                        // 16 steps in no order
+    }
+    default: return x;
+  }
+}
+/** A REMAP warp: amount 0 leaves the position, 1 is the curve. */
+inline float RemapWarp(Remap c, float amount, float x)
+{
+  amount = amount < 0 ? 0 : amount > 1 ? 1 : amount;
+  return x + (RemapAt(c, x) - x) * amount;
+}
+
 /** The playing side: a table's mip level for a pitch (samples a cycle at the output rate), the
  *  frame crossfade and the phase interpolation, all linear. */
 struct Play

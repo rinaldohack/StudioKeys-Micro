@@ -129,6 +129,31 @@ int main()
     check("play: the phase wraps", rp.Sample(1.0 + 10.0 / 2048.0, 0) > 9.99f && rp.Sample(1.0 + 10.0 / 2048.0, 0) < 10.01f);
   }
 
+  {   // the REMAP curves (the guide's descriptions): range, key points and the amount blend
+    bool rng = true;
+    for (uint32_t c = 0; c < (uint32_t) skwt::Remap::Count; c++)
+      for (int i = 0; i < 100; i++)
+      {
+        const float v = skwt::RemapAt((skwt::Remap) c, i / 100.f);
+        rng &= v >= 0.f && v < 1.001f;
+      }
+    check("remap: every curve stays in 0..1", rng);
+    check("remap: SQUARE steps alternate, BLACK jumps once, FLAT holds",
+          skwt::RemapAt(skwt::Remap::R8Sqr, 0.01f) == 0.f && skwt::RemapAt(skwt::Remap::R8Sqr, 0.07f) == 1.f &&
+          skwt::RemapAt(skwt::Remap::Black, 0.4f) == 0.f && skwt::RemapAt(skwt::Remap::Black, 0.6f) == 1.f &&
+          skwt::RemapAt(skwt::Remap::Flat, 0.77f) == 0.5f);
+    check("remap: 2SAW is two rising ramps, 2SIN bends around a sine",
+          skwt::RemapAt(skwt::Remap::S2Saw, 0.25f) < 0.51f && skwt::RemapAt(skwt::Remap::S2Saw, 0.24f) <
+          skwt::RemapAt(skwt::Remap::S2Saw, 0.26f) && skwt::RemapAt(skwt::Remap::Sin1, 0.25f) > 0.25f);
+    check("remap: HOLD keeps the middle, 4DOWN goes back, CHIRP starts slow",
+          skwt::RemapAt(skwt::Remap::Hold, 0.5f) == 0.5f && skwt::RemapAt(skwt::Remap::Down4, 0.1f) > 0.5f &&
+          skwt::RemapAt(skwt::Remap::Chirp, 0.1f) < 0.1f);
+    check("remap: amount 0 is the plain position, 1 the curve, half between",
+          skwt::RemapWarp(skwt::Remap::Black, 0.f, 0.3f) == 0.3f &&
+          skwt::RemapWarp(skwt::Remap::Black, 1.f, 0.3f) == 0.f &&
+          skwt::RemapWarp(skwt::Remap::Black, 0.5f, 0.3f) > 0.14f && skwt::RemapWarp(skwt::Remap::Black, 0.5f, 0.3f) < 0.16f);
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }
