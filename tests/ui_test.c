@@ -5932,6 +5932,49 @@ static int test_wheel_edit_knobs(void)
     return bad;
 }
 
+/* WAVETABLE, a loaded table (Stage 6, Gate W): user sample slot 0 holds "FSWT" 8-bit frames,
+ * read through XIP; E3 sweeps the frames; a bad header leaves the harmonic presets playing */
+static int test_wt_loaded(void)
+{
+    uint8_t *slot = (uint8_t *)host_slots;
+    track_t *t = &trk[0];
+    voice_t *v;
+    vmod_t m = {.inc = 20000, .pitch16 = 960, .amp0 = 32767, .amp1 = 32767, .cutoff = 127 << 8, .shape = 64 << 8};
+    int32_t out[64], s0 = 0, s1 = 0;
+    int bad = 0, i, k;
+    ui_power_on();
+    host_tracks_init();
+    host_preset(t, 13, 0);                              /* WAVETABLE, WT SAW */
+    t->p[P_E8] = 100;                                   /* OSC B audible */
+    v = voice_pi(t, 0);
+    memset(v, 0, sizeof *v);
+    for (i = 0; i < 2048; i++)                          /* frame 1 is frame 0 shifted a half cycle: the frames
+                                                         * never cancel, so a crossfade stays audible */
+        slot[8 + i] = (uint8_t)(int8_t)(i / 16u - 64), slot[8 + 2048 + i] = slot[8 + (i + 1024u) % 2048u];
+    slot[0] = 'F'; slot[1] = 'S'; slot[2] = 'W'; slot[3] = 'T'; slot[4] = 1; slot[5] = 2;
+    smp_user_gen++;                                    /* an upload */
+    v->active = 1;
+    wt_note_on(t, v);
+    wt_scan();
+    bad += check("WT loaded: the samples slot's FSWT header is read (2 frames)", wt_frames && wt_nf == 2u);
+    for (k = 0; k < 4; k++)
+        wt_render(t, v, out, 64, &m);
+    for (i = 0; i < 64; i++) { s0 += out[i]; bad += out[i] > 60000 || out[i] < -60000; }
+    t->p[P_E3] = 127;                                   /* frame 1: the opposite ramp */
+    wt_render(t, v, out, 64, &m);
+    for (i = 0; i < 64; i++) s1 += out[i];
+    bad += check("WT loaded: E3 sweeps to the next frame (the render moves)", s0 != 0 && s1 != 0 && s0 != s1);
+    slot[0] = 'X';                                     /* a bad header: back to the harmonic table */
+    smp_user_gen++;
+    wt_scan();
+    bad += check("WT loaded: a bad header falls back to the harmonic presets", wt_frames == 0);
+    memset(slot, 0, 8 + 2 * 2048);
+    smp_user_gen++;
+    wt_scan();
+    ui_power_on();
+    return bad;
+}
+
 /* P6c: the 18 printed buttons, each with what it does now. The companion's scribble strips read
  * the same ui_hints(); this is the table's own contract: the printed name, the tap and the hold. */
 /* P6g: controller mode is a dumb fixed controller. BT held toggles SYNTH / MIDI CTRL, every control
@@ -6091,6 +6134,7 @@ int main(void)
     bad += test_usb_serial();
     bad += test_synth_home_row();
     bad += test_wheel_edit_knobs();
+    bad += test_wt_loaded();
     bad += test_bpm_lock();
     bad += test_large();
     bad += test_browse_no_pattern();

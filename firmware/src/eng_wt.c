@@ -42,6 +42,72 @@ static inline int32_t wt_sample(uint32_t ph, const int16_t *lv)
     return s / 127;
 }
 
+/* ---- a loaded table (Gate W: the samples area, docs/SHRUB_SPEC.md)
+ * Stored 8-bit at full rate in user sample slot 0, read through XIP (no RAM copy):
+ *   header: "FSWT", version 1, nf frames (1..16), rsr, then 2048 - nf*2048 bytes of frame data,
+ *           frame f sample i at data[f * 2048 + i] (-128..127)
+ * 16 frames of 2048 is 32 KiB, inside the 36 KiB slot. Slot 0's samples and a table share it:
+ * the header decides which. A scan per generation (smp_user_gen in eng_sample.c moves on an
+ * upload); the check runs from the part's block hook. */
+#define WT_MAGIC 0x54575346u                         /* "FSWT" */
+#define WT_MAXF 16u
+static const uint8_t *wt_frames;                     /* 0: no loaded table (the harmonic presets play) */
+static uint32_t wt_nf, wt_gen;
+
+static void wt_scan(void)
+{
+    const uint8_t *h = SMP_USER_XIP(0);
+    uint32_t nf;
+    if (wt_gen == smp_user_gen)
+        return;
+    wt_gen = smp_user_gen;
+    wt_frames = 0;
+    wt_nf = 0;
+    if (h[0] != 'F' || h[1] != 'S' || h[2] != 'W' || h[3] != 'T' || h[4] != 1u)
+        return;
+    nf = h[5];
+    if (!nf || nf > WT_MAXF)
+        return;
+    wt_frames = h + 8;
+    wt_nf = nf;
+}
+
+/* one sample of the loaded table: pos 0..1 in the cycle, frame 0..nf-1 (fractional: a crossfade),
+ * linear between samples */
+static inline int32_t wt_loaded(float pos, float frame)
+{
+    uint32_t f0, f1, i, j;
+    float a, x;
+    int32_t s0, s1;
+    if (frame < 0) frame = 0;
+    if (frame > (float)(wt_nf - 1u)) frame = (float)(wt_nf - 1u);
+    f0 = (uint32_t)frame;
+    f1 = f0 + 1u < wt_nf ? f0 + 1u : f0;
+    x = frame - (float)f0;
+    pos -= (float)(uint32_t)pos;
+    {
+        float p = pos * 2048.f;
+        i = (uint32_t)p;
+        j = i + 1u < 2048u ? i + 1u : 0u;
+        a = p - (float)i;
+    }
+    s0 = (int32_t)(int8_t)wt_frames[f0 * 2048u + i];
+    s1 = (int32_t)(int8_t)wt_frames[f1 * 2048u + i];
+    {
+        int32_t s0n = (int32_t)(int8_t)wt_frames[f0 * 2048u + j];
+        int32_t s1n = (int32_t)(int8_t)wt_frames[f1 * 2048u + j];
+        s0 = s0 + (int32_t)((float)(s0n - s0) * a);
+        s1 = s1 + (int32_t)((float)(s1n - s1) * a);
+    }
+    return (s0 + (int32_t)((float)(s1 - s0) * x)) << 8;   /* 8-bit to the harmonic oscs' scale */
+}
+
+static void wt_block(track_t *t)
+{
+    (void)t;
+    wt_scan();
+}
+
 /* the engine's own LFO: 64 steps of S&H a cycle, the phase's top 6 bits picking the step.
  * Per voice (v->s[2] the phase, s[3] the step, s[4] its held value): voices free-run apart */
 static inline int32_t wt_lfo(voice_t *v, uint32_t rate_q16)   /* one sample: -4096..4096, flat within a step */
@@ -79,14 +145,22 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
     for (i = 0; i < n; i++) {
         int32_t a = 0, b;
-        {   /* OSC A unison (E1: 1..8 voices, spread by WT_DET): their sum, scaled back to one voice's level */
-            uint32_t u, nu = (uint32_t)(p[P_E1] & 7) + 1u, sp = v->ph[0];
+        const float fpos_a = (float)v->ph[0] / 4294967296.f;
+        const float frame_a = (float)(p[P_E3] & 127) * (wt_nf ? (float)(wt_nf - 1u) : 0.f) / 127.f;
+        if (wt_frames) {    /* the loaded table (Gate W): E3 sweeps its frames */
+            uint32_t u, nu = (uint32_t)(p[P_E1] & 7) + 1u;
+            for (u = 0; u < nu; u++)
+                a += wt_loaded(fpos_a + (float)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (WT_DET / 4096.f), frame_a);
+            a /= (int32_t)nu;
+            b = wt_loaded((float)v->ph[1] / 4294967296.f, frame_a) * p[P_E8] / 127;
+        } else {    /* no loaded table: the 8-harmonic oscs from E0 */
+            uint32_t u, nu = (uint32_t)(p[P_E1] & 7) + 1u, sp = v->ph[0];   /* A unison, spread by WT_DET */
             int32_t det = WT_DET << 12;
             for (u = 0; u < nu; u++)
                 a += wt_sample(sp + (uint32_t)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (uint32_t)det, &p[P_E0]);
             a /= (int32_t)nu;
+            b = wt_sample(v->ph[1], &p[P_E0]) * p[P_E8] / 127;   /* B: A's table at its own level */
         }
-        b = wt_sample(v->ph[1], &p[P_E0]) * p[P_E8] / 127;   /* OSC B: A's harmonic table at its own level */
         int32_t cutl = clamp(cut + ((wt_lfo(v, lfo_rate) * p[P_E10]) >> 7), 0, 127 << 8);   /* E10 depth */
         tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
@@ -146,5 +220,6 @@ static const engine_t ENG_WT = {
     .poly = 8,
     .note_on = wt_note_on,
     .render = wt_render,
+    .block = wt_block,
     .knob = {P_E0, P_E2, P_E4, P_E6},
 };
