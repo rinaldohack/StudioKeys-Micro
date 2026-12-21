@@ -85,11 +85,16 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
 /* the factory sounds: the harmonic levels of OSC A / B (8 each) and the mix, sub, offset, resonance */
 /* the E block as wt_render reads it: E0 A harmonics, E1 B base, E2 mix, E3 B offset, E4 sub,
  * E5 -, E6 resonance, E7 ENV 2 to cutoff */
-#define WT_P(n, h, mix, sub, off, res) {n, {h, 0, mix, off, sub, 0, res, 60}, {0, 127, 127, 60}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+#define WT_P2(n, h, mix, sub, off, res, spd, dep, mode) {n, {h, 0, mix, off, sub, 0, res, 60, spd, dep, mode}, \
+    {0, 127, 127, 60}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+#define WT_P(n, h, mix, sub, off, res) WT_P2(n, h, mix, sub, off, res, 20, 0, 0)
 static const preset_t WT_PRESETS[] = {
     WT_P("WT SAW", 127, 127, 0, 64, 40),
     WT_P("WT SQR", 100, 127, 0, 60, 40),
     WT_P("WT BELL", 90, 127, 0, 40, 60),
+    WT_P2("WT WOBBLE", 127, 127, 0, 64, 50, 12, 90, 0),   /* the LFO on the cutoff, deep */
+    WT_P2("WT BAND", 127, 127, 0, 40, 70, 20, 0, 1),      /* the band-pass */
+    WT_P2("WT NOTCH", 127, 127, 0, 52, 60, 20, 0, 3),     /* the notch */
 };
 
 static const engine_t ENG_WT = {
