@@ -19,21 +19,20 @@ static inline int32_t wt_sample(uint32_t ph, const int16_t *lv)
     return s / 127;
 }
 
-/* the engine's own LFO: 64 steps of S&H a cycle, the phase's top 6 bits picking the step */
-static uint32_t wt_lfo_ph, wt_lfo_step = 64u;
-static int32_t wt_lfo_val;
-static inline int32_t wt_lfo(uint32_t rate_q16)   /* one sample: -4096..4096, flat within a step */
+/* the engine's own LFO: 64 steps of S&H a cycle, the phase's top 6 bits picking the step.
+ * Per voice (v->s[2] the phase, s[3] the step, s[4] its held value): voices free-run apart */
+static inline int32_t wt_lfo(voice_t *v, uint32_t rate_q16)   /* one sample: -4096..4096, flat within a step */
 {
     uint32_t st;
-    wt_lfo_ph += rate_q16;
-    st = wt_lfo_ph >> 26;
-    if (st != wt_lfo_step) {
-        wt_lfo_step = st;
+    v->s[2] += (int32_t)rate_q16;
+    st = (uint32_t)v->s[2] >> 26;
+    if ((int32_t)st != v->s[3]) {
+        v->s[3] = (int32_t)st;
         uint32_t h = st * 2654435761u + 1u;                /* a hash of the step: the S&H value */
         h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 13;
-        wt_lfo_val = (int32_t)(h & 0x1FFFu) - 4096;
+        v->s[4] = (int32_t)(h & 0x1FFFu) - 4096;
     }
-    return wt_lfo_val;
+    return v->s[4];
 }
 
 static void wt_note_on(track_t *t, voice_t *v)
@@ -42,6 +41,8 @@ static void wt_note_on(track_t *t, voice_t *v)
     v->ph[0] = 0;
     v->ph[1] = 0x20000000u;              /* a little apart: the two oscs do not start in phase */
     v->s[0] = v->s[1] = 0;               /* the filter */
+    v->s[2] = v->s[4] = 0;               /* the LFO: its phase, and its held value */
+    v->s[3] = -1;                       /* a step number no phase has: the first sample takes one */
 }
 
 static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -63,7 +64,7 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             a /= (int32_t)nu;
         }
         b = wt_sample(v->ph[1], &p[P_E0]) * p[P_E8] / 127;   /* OSC B: A's harmonic table at its own level */
-        int32_t cutl = clamp(cut + ((wt_lfo(lfo_rate) * p[P_E10]) >> 7), 0, 127 << 8);   /* E10 depth */
+        int32_t cutl = clamp(cut + ((wt_lfo(v, lfo_rate) * p[P_E10]) >> 7), 0, 127 << 8);   /* E10 depth */
         tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
         {   /* the filter's mode (E11): one SVF, its taps */
