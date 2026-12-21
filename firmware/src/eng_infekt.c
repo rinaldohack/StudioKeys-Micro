@@ -20,7 +20,7 @@
 #include "../../vendor/infekt/init_patch.h"   /* INIT_PATCH: a patch with sound in it, not 256 zeros
                                              * (volume A91 and the osc levels are 0 in zeros: silence) */
 
-#define VA_NPARAM 12u
+#define VA_NPARAM 16u
 #define VA_HELD 16u
 
 static sy_synth va_s[NPART];
@@ -37,7 +37,8 @@ static sy_synth *va_of(track_t *t) { return &va_s[(uint32_t)(t - trk)]; }
 /* the 12 firmware values -> patch bytes (ImportBay.h's map) */
 static const uint8_t va_map[VA_NPARAM] = {
     17, 26, 33, 37, 40, 42, 49, 46,   /* P_E0..E7: shape, detune, balance, noise, cutoff, reso, sat, keyfollow */
-    59, 60, 61, 63                    /* ATK DEC SUS REL */
+    59, 60, 61, 63,                    /* ATK DEC SUS REL */
+    54, 55, 56, 58                     /* E8..E11: FILTER ENV attack, decay, sustain, release (EDIT 2, TI A54..A58) */
 };
 
 static int16_t va_value(const track_t *t, uint32_t k)
@@ -182,6 +183,10 @@ static const engine_t ENG_INFECT = {
         {"RES", F_INT, 0, 127, 0, 0, 0},
         {"DRV", F_INT, 0, 127, 0, 0, 0},
         {"KTR", F_INT, 0, 127, 64, 0, 0},
+        {"FATK", F_PCT, 0, 127, 0, 0, 0},
+        {"FDEC", F_PCT, 0, 127, 46, 0, 0},
+        {"FSUS", F_PCT, 0, 127, 0, 0, 0},
+        {"FREL", F_PCT, 0, 127, 127, 0, 0},
     },
     .presets = ANALOG_PRESETS,
     .npresets = (uint8_t) NELEM(ANALOG_PRESETS),
