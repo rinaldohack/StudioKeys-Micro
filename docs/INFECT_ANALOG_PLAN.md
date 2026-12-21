@@ -358,3 +358,12 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   `SKM_INFECT=0` stays the documented fallback and the VST keeps the full engine either way.
   Numbers are re-measured with `tests/va_size_probe.c` at the end of the port and the outcome
   recorded here.
+- **Gate D outcome (2026-12-21, measured on the OPI)**: `sizeof(sy_synth)` is **232,648 B** at the
+  default 40 voice slots, and still **210,760 B at 2** (the rest is per-part state and the block
+  buffers; only ~22 KB is the voice slots). The wrapper (eng_infekt.c) holds four of them. The device
+  has ~10 KB free RAM, and the whole pool is 344,064 B - one instance at 2 voices exceeds the free
+  RAM alone. The documented fallback (`SKM_INFECT=0` on device, the engine in the VST only) is
+  therefore what this build keeps: `SKM_INFECT` stays 0 in `firmware/src/studiokeys.c`. The FX
+  port's `dly_buf` shrink does not change this (both Felucca trees still use DLY_LEN 65536, 128 KB,
+  and shrinking it would cut the maximum delay time); a future attempt needs the engine's per-part
+  state cut, not polyphony.
