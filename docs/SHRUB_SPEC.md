@@ -112,4 +112,11 @@ INIT, INFO.
 - Which subset we build first on the SMK-37: the 2 oscillators + warps + shared filter + ENV/LFO +
   matrix are the core; the drum machine, bass voice, arp and motion sequencer are SHRUB extras we
   do not have to mirror (Stage 6c leaves them out).
-- Wavetable storage on device: Flash samples area vs the store (Gate W, after the budget).
+- Wavetable storage on device (Gate W, decided 2026-12-21): the **samples area**, not the store.
+  The store is exactly full (50 sectors; OTA staging is fixed by the SPL), while the samples area
+  (0xE5000, 36 KiB per slot, read through the XIP window) has room and already carries an upload
+  path from the editor. Tables are stored as **16-bit frames at full rate** (a 2048-sample frame is
+  4 KiB; 64 frames 256 KiB), so a table is split across slots and shared with user samples by a
+  small allocation record; mip levels are **built in RAM at load** (level 0 only on flash),
+  because the DSP sees 8 KiB of pooled headroom, not the whole table. Fewer frames are kept
+  as they are; the 64-frame cap and even thinning stay as documented above.

@@ -103,7 +103,7 @@ int main()
   render_ms(50);
 
   /* Belt and braces: the desk's engine table is the firmware's. */
-  chk("eleven engine desks (DRUM and SLICE retired)", skdesk::kNumEngines == 11);
+  chk("twelve engine desks (DRUM and SLICE retired, WTABLE added)", skdesk::kNumEngines == 12);
   for (int e = 0; e < skdesk::kNumEngines; ++e)
     chk("desk engine names match the firmware",
         std::strcmp(sk_host_engine_name((uint32_t) e), skdesk::kEngines[e].name) == 0);
