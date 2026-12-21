@@ -108,6 +108,27 @@ int main()
           lo.size() == 1024u && e1 > 0 && e1 < e0 * 0.75);
   }
 
+  {   // the playing side on a two-frame table whose frames are constants 0.25 and 0.75
+    skwt::Table c;
+    c.frames.assign(2, std::vector<float>(2048, 0.f));
+    for (float& v : c.frames[0]) v = 0.25f;
+    for (float& v : c.frames[1]) v = 0.75f;
+    skwt::BuildMips(c);
+    skwt::Play pl(c);
+    check("play: level 0 at 2048+ samples a cycle, +1 per halving",
+          pl.Level(2048) == 0u && pl.Level(1200) == 1u && pl.Level(600) == 2u && pl.Level(17) == 7u);
+    check("play: frame 0 is the first frame's constant, frame 1 the second, 0.5 the crossfade",
+          pl.Sample(0.3, 0) == 0.25f && pl.Sample(0.3, 1) == 0.75f && pl.Sample(0.3, 0.5) > 0.49f &&
+          pl.Sample(0.3, 0.5) < 0.51f);
+    check("play: beyond the last frame it clamps", pl.Sample(0.3, 9) == 0.75f);
+    check("play: at a mip level the same constant", pl.Sample(0.3, 0.5, 3) > 0.49f && pl.Sample(0.3, 0.5, 3) < 0.51f);
+    std::vector<float> ramp(2048);
+    for (uint32_t i = 0; i < 2048u; i++) ramp[i] = (float) i;
+    skwt::Table rt; rt.frames = {ramp}; skwt::Play rp(rt);
+    check("play: the phase interpolates between samples", rp.Sample(0.5 / 2048.0, 0) > 0.49f && rp.Sample(0.5 / 2048.0, 0) < 0.51f);
+    check("play: the phase wraps", rp.Sample(1.0 + 10.0 / 2048.0, 0) > 9.99f && rp.Sample(1.0 + 10.0 / 2048.0, 0) < 10.01f);
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }

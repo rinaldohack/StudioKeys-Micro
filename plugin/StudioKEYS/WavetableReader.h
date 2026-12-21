@@ -159,4 +159,62 @@ inline int Load(const char* path, Table& out, std::string& err)
   return 1;
 }
 
+/** The playing side: a table's mip level for a pitch (samples a cycle at the output rate), the
+ *  frame crossfade and the phase interpolation, all linear. */
+struct Play
+{
+  const Table& t;
+  Play(const Table& table) : t(table) {}
+
+  /** The level for a note: level 0 while a cycle is at least kFrame output samples long, one more
+   *  for each halving after (the frame at that level is 2048 >> level samples). */
+  uint32_t Level(double cycleSamples) const
+  {
+    uint32_t lv = 0, lvmax = t.mips.empty() ? 0u : (uint32_t) t.mips[0].size();
+    double n = kFrame;
+    while (cycleSamples < n && lv < lvmax)
+    {
+      n /= 2;
+      lv++;
+    }
+    return lv;
+  }
+
+  /** One sample: pos 0..1 in the cycle, frame 0..frames-1 (fractional: the crossfade). */
+  float Sample(double pos, double frame) const
+  {
+    if (t.frames.empty())
+      return 0.f;
+    uint32_t nf = (uint32_t) t.frames.size();
+    double fp = frame < 0 ? 0 : frame > nf - 1 ? nf - 1 : frame;
+    uint32_t f0 = (uint32_t) fp, f1 = f0 + 1u < nf ? f0 + 1u : f0;
+    float x = (float)(fp - f0);
+    double ph = pos - (double)(uint32_t) pos;
+    return Read(t.frames[f0], ph) * (1.f - x) + Read(t.frames[f1], ph) * x;
+  }
+  /** The same at a mip level (the band-limited copy), clamped to the levels built. */
+  float Sample(double pos, double frame, uint32_t level) const
+  {
+    if (!level || t.mips.empty())
+      return Sample(pos, frame);
+    uint32_t nf = (uint32_t) t.mips.size(), lv = level - 1u < t.mips[0].size() ? level - 1u : (uint32_t) t.mips[0].size() - 1u;
+    double fp = frame < 0 ? 0 : frame > nf - 1 ? nf - 1 : frame;
+    uint32_t f0 = (uint32_t) fp, f1 = f0 + 1u < nf ? f0 + 1u : f0;
+    float x = (float)(fp - f0);
+    double ph = pos - (double)(uint32_t) pos;
+    const std::vector<float>& a = t.mips[f0][lv];
+    const std::vector<float>& b = t.mips[f1][lv];
+    return Read(a, ph) * (1.f - x) + Read(b, ph) * x;
+  }
+  static float Read(const std::vector<float>& f, double pos)
+  {
+    if (f.empty())
+      return 0.f;
+    double x = pos * (double) f.size();
+    uint32_t i = (uint32_t) x, j = i + 1u < f.size() ? i + 1u : 0u;
+    float a = (float)(x - i);
+    return f[i] * (1.f - a) + f[j] * a;
+  }
+};
+
 }  // namespace skwt
