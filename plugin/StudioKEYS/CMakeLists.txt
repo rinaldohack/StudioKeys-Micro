@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.14)
 # Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs)
 # The StudioKEYS companion, its SMK-37 surface and UI (Hügelton Instruments: the GPL engine).
-project(StudioKEYS VERSION 1.0.33)
+project(StudioKEYS VERSION 1.0.34)
 
 if(NOT DEFINED IPLUG2_DIR)
   set(IPLUG2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/iPlug2" CACHE PATH "iPlug2 root directory")

@@ -54,7 +54,7 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     cut = clamp(cut, 0, 127 << 8);
     tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
     for (i = 0; i < n; i++) {
-        int32_t a = 0, b = wt_sample(v->ph[1], &p[P_E8]);
+        int32_t a = 0, b;
         {   /* OSC A unison (E1: 1..8 voices, detuned by E5): their sum, scaled back to one voice's level */
             uint32_t u, nu = (uint32_t)(p[P_E1] & 7) + 1u, sp = v->ph[0];
             int32_t det = (int32_t)p[P_E5] << 12;
@@ -62,13 +62,12 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 a += wt_sample(sp + (uint32_t)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (uint32_t)det, &p[P_E0]);
             a /= (int32_t)nu;
         }
+        b = wt_sample(v->ph[1], &p[P_E0]) * p[P_E8] / 127;   /* OSC B: A's harmonic table at its own level */
         int32_t cutl = clamp(cut + ((wt_lfo(lfo_rate) * p[P_E10]) >> 7), 0, 127 << 8);   /* E10 depth */
         tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
         {   /* the filter's mode (E11): one SVF, its taps */
-            int32_t lp;
-            tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
-            lp = tsvf_lp(&fc, x, &v->s[0], &v->s[1]);
+            int32_t lp = tsvf_lp(&fc, x, &v->s[0], &v->s[1]);
             switch (p[P_E11] & 3) {
             case 1: out[i] = x - lp - ((x - lp) * (int32_t)p[P_E6]) / 128; break;   /* BP (the band's residue) */
             case 2: out[i] = x - lp; break;                                            /* HP */
@@ -82,11 +81,11 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     }
 }
 
-/* the factory sounds: the harmonic levels of OSC A / B (8 each) and the mix, sub, offset, resonance */
-/* the E block as wt_render reads it: E0 A harmonics, E1 B base, E2 mix, E3 B offset, E4 sub,
- * E5 -, E6 resonance, E7 ENV 2 to cutoff */
-#define WT_P2(n, h, mix, sub, off, res, spd, dep, mode) {n, {h, 0, mix, off, sub, 0, res, 60, spd, dep, mode}, \
-    {0, 127, 127, 60}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+/* the factory sounds: OSC A's harmonic levels, the mix, sub, offset, resonance, LFO speed/depth, mode */
+/* the E block as wt_render reads it: E0 A harmonics, E1 A unison, E2 mix, E3 B offset, E4 sub, E5 A detune,
+ * E6 resonance, E7 ENV 2 to cutoff, E8 B level, E9 LFO speed, E10 LFO depth, E11 filter mode */
+#define WT_P2(n, h, mix, sub, off, res, spd, dep, mode) {n, {h, 0, mix, off, sub, 0, res, 0, 0, spd, dep, mode}, \
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define WT_P(n, h, mix, sub, off, res) WT_P2(n, h, mix, sub, off, res, 20, 0, 0)
 static const preset_t WT_PRESETS[] = {
     WT_P("WT SAW", 127, 127, 0, 64, 40),
@@ -98,24 +97,22 @@ static const preset_t WT_PRESETS[] = {
 };
 
 static const engine_t ENG_WT = {
-    .name = "WAVETABLE",
+    .name = "WTABLE",
     .cost = 150,
     .page_title = {"WT", "TONE"},
     .edit = {
-        {"A H1", F_PCT, 0, 127, 127, 0, 0},   /* the 8 harmonic levels of OSC A, then B's, then the mix */
-        {"A UNI", F_INT, 1, 8, 1, 0, 0},
-        {"A DTN", F_PCT, 0, 127, 10, 0, 0},
-        {"A H3", F_PCT, 0, 127, 0, 0, 0},
-        {"A H4", F_PCT, 0, 127, 0, 0, 0},
-        {"A H5", F_PCT, 0, 127, 0, 0, 0},
-        {"A H6", F_PCT, 0, 127, 0, 0, 0},
-        {"A H7", F_PCT, 0, 127, 0, 0, 0},
-        {"A H8", F_PCT, 0, 127, 0, 0, 0},
-        {"A ENV", F_PCT, 0, 127, 0, 0, 0},
-        {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},
-        {"LFO DEP", F_PCT, 0, 127, 0, 0, 0},
-        {"FMODE", F_ENUM, 0, 3, 0, N_WT_FMODE, 0},
-        {"B H2", F_PCT, 0, 127, 0, 0, 0},
+        {"A H1", F_PCT, 0, 127, 127, 0, 0},   /* E0: the 8 harmonic levels of OSC A (E0-E7 are the table) */
+        {"A UNI", F_INT, 1, 8, 1, 0, 0},      /* E1 */
+        {"MIX", F_PCT, 0, 127, 127, 0, 0},     /* E2 */
+        {"B OFF", F_PCT, 0, 127, 60, 0, 0},    /* E3 */
+        {"SUB", F_PCT, 0, 127, 0, 0, 0},       /* E4 */
+        {"A DTN", F_PCT, 0, 127, 10, 0, 0},    /* E5 */
+        {"RES", F_PCT, 0, 127, 40, 0, 0},      /* E6 */
+        {"ENV>F", F_PCT, 0, 127, 0, 0, 0},     /* E7: ENV 2 to cutoff */
+        {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */
+        {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},  /* E9 */
+        {"LFO DEP", F_PCT, 0, 127, 0, 0, 0},   /* E10 */
+        {"FMODE", F_ENUM, 0, 3, 0, N_WT_FMODE, 0},   /* E11 */
     },
     .presets = WT_PRESETS,
     .npresets = NELEM(WT_PRESETS),
