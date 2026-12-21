@@ -613,10 +613,14 @@ inline float SubAt(SubShape sh, float ph)
   ph = ph - std::floor(ph);
   switch (sh)
   {
-    case SubShape::Tri: return 4.f * std::abs(ph - 0.5f) - 1.f;
+    case SubShape::Tri: return ph < 0.25f ? 4.f * ph : ph < 0.75f ? 2.f - 4.f * ph : 4.f * ph - 4.f;   // 0 rising, as the firmware
     case SubShape::Square: return ph < 0.5f ? 1.f : -1.f;
     case SubShape::Saw: return 2.f * ph - 1.f;
-    case SubShape::RoundRect: return std::tanh(3.f * (ph < 0.5f ? 1.f : -1.f));   // soft-clipped square
+    case SubShape::RoundRect: {                  // the square's edges as ramps (the firmware's trapezoid)
+      const float half = ph < 0.5f ? ph * 2.f : (ph - 0.5f) * 2.f;
+      const float to = half < 1.f - half ? half : 1.f - half, edge = 0.125f;
+      return (ph < 0.5f ? 1.f : -1.f) * (to < edge ? to / edge : 1.f);
+    }
     case SubShape::Pulse: return ph < 0.25f ? 1.f : -1.f;
     default: return std::sin(6.2831853f * ph);
   }

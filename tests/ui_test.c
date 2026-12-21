@@ -5968,6 +5968,14 @@ static int test_wt_loaded(void)
     smp_user_gen++;
     wt_scan();
     bad += check("WT loaded: a bad header falls back to the harmonic presets", wt_frames == 0);
+    {   /* the sub's shapes: the phases the guide's pictures pin (TRI 0 rising, peak at 1/4) */
+        bad += check("WT sub: TRI is 0 rising, peaking at a quarter, troughing at three quarters",
+                     wt_sub(1u, 0) == 0 && wt_sub(1u, 0x40000000u) > 32000 && wt_sub(1u, 0xC0000000u) < -32000);
+        bad += check("WT sub: SQR holds + then -, PULSE is a quarter high, SAW crosses 0 at half",
+                     wt_sub(2u, 0) == 4096 && wt_sub(2u, 0x80000000u) == -4096 &&
+                         wt_sub(5u, 0) == 4096 && wt_sub(5u, 0x40000000u) == -4096 &&
+                         wt_sub(3u, 0x80000000u) == 0);
+    }
     {   /* the phase warps (E10): amt 0 is the plain phase; at full amount each warp reshapes
          * some of the cycle (MIRROR and FOLD map the first half to itself: that is what they are) */
         uint32_t w;
