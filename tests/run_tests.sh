@@ -346,6 +346,7 @@ run "companion page inspector matches params.c (P8b)" python3 tools/gen_page_ins
 # firmware grew METRO / COUNT-IN / FLAPPY / TETRIS the enum fell behind and those cards became
 # dead buttons (no crash, so nothing else noticed).
 run "companion SETTINGS rows match the firmware MENU (P14/P19)" python3 tests/menu_sync_test.py
+run "Ableton Live script: MIDI constants vs the firmware map, mapping table vs its elements" python3 tests/ableton_script_test.py
 
 # P11: the companion's .skp program file (export -> import) round-trips every engine.
 if command -v c++ >/dev/null 2>&1; then
