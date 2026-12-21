@@ -160,6 +160,13 @@ static int preferences(void)
     request(ED_FAV_SET, a, 3);
     bad += check("short favorite writes return an error without reading absent bytes", host_wire[5] == 1);
     bad += check("UI_STATE rejects unexpected request bytes", request(ED_UI_STATE, a, 1) == 0);
+    /* the VA patch (cmds 74..75): no InfeKt engine in this build -> rc 3; a 512-byte PUT is well formed */
+    n = request(74, a, 0);
+    bad += check("VA_GET with no InfeKt engine: rc 3", n == 5u + 1u + 1u && host_wire[5] == 3);
+    { uint8_t va[512]; uint32_t j;
+      for (j = 0; j < 512u; j++) va[j] = (uint8_t)((j & 1u) ? 0u : (j / 2u) & 0x7Fu);
+      n = request(75, va, 512); }
+    bad += check("VA_PUT of 512 bytes: rc 3", n == 5u + 1u + 1u && host_wire[5] == 3);
     a[0] = 0; request(ED_SONG, a, 1);
     bad += check("SONG still responds through its original command", host_wire_n > 6 && host_wire[4] == 33 && host_wire[5] == 0);
     return bad;
