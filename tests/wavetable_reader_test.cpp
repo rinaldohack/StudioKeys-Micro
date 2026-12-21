@@ -236,6 +236,22 @@ int main()
     check("  after the release the envelope is idle", v.amp.stage == skwt::Adsr::Idle && v.amp.level == 0.f);
   }
 
+  {   // the LFO modes: FREE keeps running, RETRIG restarts with a note, ENVELOPE runs once
+    skwt::Lfo f, r, e;
+    f.mode = skwt::Lfo::Free; r.mode = skwt::Lfo::Retrig; e.mode = skwt::Lfo::Envelope;
+    f.rate = r.rate = e.rate = 1000.f;
+    for (int i = 0; i < 30; i++) { f.Tick(44100.f); r.Tick(44100.f); e.Tick(44100.f); }
+    const double fp = f.phase, rp = r.phase;
+    f.NoteOn(); r.NoteOn(); e.NoteOn();
+    check("lfo: FREE keeps its phase on a note, RETRIG restarts, ENVELOPE restarts",
+          f.phase == fp && r.phase == 0.0 && e.phase == 0.0 && !e.done);
+    for (int i = 0; i < 200; i++) e.Tick(44100.f);
+    check("  ENVELOPE stops at the end of its cycle, the others keep cycling",
+          e.done && e.phase == 1.0 && !r.done);
+    for (int i = 0; i < 40; i++) r.Tick(44100.f);
+    check("  RETRIG wraps back around", r.phase < 1.0);
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }

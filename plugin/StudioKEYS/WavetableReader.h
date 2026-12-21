@@ -390,20 +390,52 @@ struct Adsr
   }
 };
 
+/** An LFO with the guide's three modes: FREE keeps running, RETRIG restarts with each note,
+ *  ENVELOPE runs once per note like an envelope. */
+struct Lfo
+{
+  enum Mode : uint8_t { Free, Retrig, Envelope } mode = Free;
+  double phase = 0;
+  float rate = 1.f;              // Hz
+  bool done = false;
+  void NoteOn() { if (mode != Free) { phase = 0; done = false; } }
+  /** one sample at rate; -1..1 (a sine) */
+  float Tick(float sr)
+  {
+    const float v = std::sin(6.2831853f * (float) phase);
+    if (!(mode == Envelope && done))
+      phase += (double) rate / sr;
+    if (phase >= 1)
+    {
+      if (mode == Envelope) { phase = 1; done = true; }
+      else phase -= 1;
+    }
+    return v;
+  }
+};
+
 /** The voice (docs/SHRUB_SPEC.md "Voice architecture"): two wavetable oscs, a sine sub and one shared
- *  filter, with the amp envelope, one LFO and the matrix. Render fills a block. */
+ *  filter, with the amp envelope (ENV 1), ENV 2 into the filter, ENV 3 and four LFOs, and the matrix.
+ *  Render fills a block. */
 struct Voice
 {
   Osc a, b;
   float subPhase = 0, subLevel = 0.25f;
   Svf shared;                                  // the one filter for all notes (a voice here)
-  Adsr amp;
-  double lfoPhase = 0;
-  float lfoRate = 1.f;
+  Adsr amp, env2, env3;
+  float env2ToCutoff = 0.f;
+  Lfo lfo[4];
   ModSlot slots[kMatrixSlots];
 
-  void NoteOn() { amp.NoteOn(); }
-  void NoteOff() { amp.NoteOff(); }
+  void NoteOn()
+  {
+    amp.NoteOn();
+    env2.NoteOn();
+    env3.NoteOn();
+    for (Lfo& l : lfo)
+      l.NoteOn();
+  }
+  void NoteOff() { amp.NoteOff(); env2.NoteOff(); env3.NoteOff(); }
 
   /** n samples at rate into out; aInc/bInc are the oscs' phase steps, cutoff/res the filter's. */
   void Render(const Play& ta, const Play& tb, float* out, uint32_t n, float rate, double aInc, double bInc,
@@ -412,20 +444,23 @@ struct Voice
     ModValues mv;
     for (uint32_t i = 0; i < n; i++)
     {
-      mv.v[(size_t) Source::Lfo1] = std::sin(6.2831853f * (float) lfoPhase);
+      mv.v[(size_t) Source::Lfo1] = lfo[0].Tick(rate);
+      mv.v[(size_t) Source::Lfo2] = lfo[1].Tick(rate);
+      mv.v[(size_t) Source::Lfo3] = lfo[2].Tick(rate);
+      mv.v[(size_t) Source::Lfo4] = lfo[3].Tick(rate);
       mv.v[(size_t) Source::Env1] = amp.level;
+      mv.v[(size_t) Source::Env2] = env2.Tick(1.f / rate);
+      mv.v[(size_t) Source::Env3] = env3.Tick(1.f / rate);
       float mod = 0;
       for (const ModSlot& s : slots)
         mod += ModRun(s, mv);
-      const float cut = cutoff + mod;
+      const float cut = cutoff + mod + env2ToCutoff * env2.level;
       float x = a.Tick(ta, aInc, Remap::Flat, 0.f, 1.f, 0.f) + b.Tick(tb, bInc, Remap::Flat, 0.f, 1.f, 0.f);
       subPhase = subPhase + 0.5f * (float) aInc >= 1 ? subPhase + 0.5f * (float) aInc - 1 : subPhase + 0.5f * (float) aInc;
       x += subLevel * std::sin(6.2831853f * subPhase);
       float lp, bp, hp;
       shared.Run(x, cut, res, lp, bp, hp);
       out[i] = lp * amp.Tick(1.f / rate);
-      lfoPhase += (double) lfoRate / rate;
-      if (lfoPhase >= 1) lfoPhase -= 1;
     }
   }
 };
