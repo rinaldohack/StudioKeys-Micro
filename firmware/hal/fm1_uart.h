@@ -34,6 +34,14 @@
  * RXCNT is the event threshold, not the wrap address (wl82 SDK uart_dev.h). */
 #define FM1_UART1_RX_FRAME 32u
 
+/* The SMK-37's pin rule: PH8 is a matrix row and is never UART RX (docs/01-hardware.md: on the
+ * SMK-37 the UART is transmit only). A device build with the DIN MIDI IN path on would drive it,
+ * so refuse at build time: SKM_UART stays 0 on the device. (The host tests keep the function for
+ * the FM-1 code they exercise.) */
+#if SKM_UART && defined(SKM_ON_DEVICE)
+#error "PH8 must never be UART RX on the SMK-37: SKM_UART stays 0 (MIDI OUT only)"
+#endif
+
 FM1_INLINE void fm1_uart1_midi_init(volatile uint8_t *ring, uint32_t len)
 {
     FM1_UT1_CON0 = 0x3400u;                            /* off, pendings cleared */
