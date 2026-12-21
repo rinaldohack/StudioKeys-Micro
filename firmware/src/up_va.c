@@ -117,19 +117,27 @@ static void va_boot(void)                        /* up_boot, after the user pres
 /* up_store: slot k (its record just written from track tr) gets that track's patch; 1 = stored */
 static int va_store(uint32_t k, uint32_t tr)
 {
+#if SKM_INFECT
     uint8_t p[256];
-    (void)tr;
     if (!infekt_patch_get(&trk[tr % NTRK], p))
         return 0;
     va_set(k, p);
     va_save();
     return 1;
+#else
+    (void)k; (void)tr;
+    return 0;                                      /* no InfeKt engine in this build: nothing to store */
+#endif
 }
 /* up_load: the preset's own patch into t, if the record is an ANALOG one (after the record's values) */
 static void va_track_load(track_t *t, uint32_t k)
 {
+#if SKM_INFECT
     uint8_t p[256];
     if (t->eng_req % NENGINES != 0u || va_get(k, p))
         return;
     infekt_patch_load(t, p);
+#else
+    (void)t; (void)k;
+#endif
 }
