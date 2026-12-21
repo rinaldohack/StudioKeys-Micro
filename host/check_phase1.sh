@@ -47,6 +47,9 @@ python3 tools/check_surface_map.py
 echo "== product rename hard-gate =="
 bash tools/rename_product_scan.sh
 
+echo "== vendor bytes scan (no SHRUB / Xfer material, Stage 6a) =="
+bash tools/vendor_bytes_scan.sh
+
 echo "== sk_host smoke (middle-C) =="
 cc "${CCFLAGS[@]}" "${GEN[@]}" host/sk_host.c host/sk_host_check.c -o build/host/sk_host_check -lm
 ./build/host/sk_host_check build/host/sk_host_check.f32
