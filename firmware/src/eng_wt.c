@@ -7,7 +7,30 @@
  * envelope. The full engine (loaded tables, the 26 warps, the Serum filter set, 16 matrix slots) grows
  * on this, docs/SHRUB_SPEC.md. */
 #define WT_HARM 8u
+#define WT_DET 10          /* OSC A unison spread: the u-th voice at (2u - (nu-1)) * WT_DET Q12 */
 static const char *const N_WT_FMODE[] = {"LP", "BP", "HP", "NOTCH"};
+static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE"};
+
+/* the sub oscillator's shape (E5, as the SHRUB guide lists them): ph Q32, one cycle */
+static inline int32_t wt_sub(uint32_t shape, uint32_t ph)
+{
+    switch (shape % 6u) {
+    case 1: {                                     /* TRIANGLE: like the sine, 0 rising at 0 */
+        const int32_t a = ((int32_t)(ph >> 16) + 16384) & 0xFFFF;   /* peak at 1/4, trough at 3/4 */
+        return ((a < 32768 ? a : 65535 - a) - 16384) * 2;
+    }
+    case 2: return (ph & 0x80000000u) ? -4096 : 4096;                          /* SQUARE */
+    case 3: return (int32_t)(ph >> 16) - 0x8000;                               /* SAW: -32768..32767 */
+    case 4: {                                     /* ROUND RECT: the square's edges as ramps */
+        const int32_t edge = 0x08000000;           /* a 1/16 cycle ramp each side */
+        const int32_t q = (ph & 0x80000000u) ? -4096 : 4096;
+        const int32_t d = (int32_t)(ph & 0x7FFFFFFFu), to = d < edge ? d : 0x7FFFFFFF - d;
+        return to < edge ? q * to / edge : q;
+    }
+    case 5: return (ph < 0x40000000u) ? 4096 : -4096;                          /* PULSE (1/4) */
+    default: return osc_sine(ph);                                               /* SINE */
+    }
+}
 
 /* one sample of the 8-harmonic table at phase ph (Q32), levels p[0..7] 0..127 */
 static inline int32_t wt_sample(uint32_t ph, const int16_t *lv)
@@ -56,9 +79,9 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
     for (i = 0; i < n; i++) {
         int32_t a = 0, b;
-        {   /* OSC A unison (E1: 1..8 voices, detuned by E5): their sum, scaled back to one voice's level */
+        {   /* OSC A unison (E1: 1..8 voices, spread by WT_DET): their sum, scaled back to one voice's level */
             uint32_t u, nu = (uint32_t)(p[P_E1] & 7) + 1u, sp = v->ph[0];
-            int32_t det = (int32_t)p[P_E5] << 12;
+            int32_t det = WT_DET << 12;
             for (u = 0; u < nu; u++)
                 a += wt_sample(sp + (uint32_t)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (uint32_t)det, &p[P_E0]);
             a /= (int32_t)nu;
@@ -78,13 +101,13 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         }
         v->ph[0] += m->inc;
         v->ph[1] += tuned_inc((uint32_t)clamp(m->pitch16 + ((int32_t)p[P_E3] << 16), 0, 2047 << 4));   /* the table's 0..2047 */
-        sub = osc_sine(v->ph[0] / 2u) * p[P_E4] / 256;
+        sub = wt_sub((uint32_t)p[P_E5], v->ph[0] / 2u) * p[P_E4] / 256;
     }
 }
 
 /* the factory sounds: OSC A's harmonic levels, the mix, sub, offset, resonance, LFO speed/depth, mode */
-/* the E block as wt_render reads it: E0 A harmonics, E1 A unison, E2 mix, E3 B offset, E4 sub, E5 A detune,
- * E6 resonance, E7 ENV 2 to cutoff, E8 B level, E9 LFO speed, E10 LFO depth, E11 filter mode */
+/* the E block as wt_render reads it: E0 A harmonics, E1 A unison, E2 mix, E3 B offset, E4 sub level,
+ * E5 sub shape, E6 resonance, E7 ENV 2 to cutoff, E8 B level, E9 LFO speed, E10 LFO depth, E11 filter mode */
 #define WT_P2(n, h, mix, sub, off, res, spd, dep, mode) {n, {h, 0, mix, off, sub, 0, res, 0, 0, spd, dep, mode}, \
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define WT_P(n, h, mix, sub, off, res) WT_P2(n, h, mix, sub, off, res, 20, 0, 0)
@@ -95,6 +118,8 @@ static const preset_t WT_PRESETS[] = {
     WT_P2("WT WOBBLE", 127, 127, 0, 64, 50, 12, 90, 0),   /* the LFO on the cutoff, deep */
     WT_P2("WT BAND", 127, 127, 0, 40, 70, 20, 0, 1),      /* the band-pass */
     WT_P2("WT NOTCH", 127, 127, 0, 52, 60, 20, 0, 3),     /* the notch */
+    {"WT SUB", {127, 0, 127, 64, 70, 2, 40, 0, 0, 20, 0, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                                                         /* the square sub at 70 (E5 = SQR) */
 };
 
 static const engine_t ENG_WT = {
@@ -107,7 +132,7 @@ static const engine_t ENG_WT = {
         {"MIX", F_PCT, 0, 127, 127, 0, 0},     /* E2 */
         {"B OFF", F_PCT, 0, 127, 60, 0, 0},    /* E3 */
         {"SUB", F_PCT, 0, 127, 0, 0, 0},       /* E4 */
-        {"A DTN", F_PCT, 0, 127, 10, 0, 0},    /* E5 */
+        {"SUB SH", F_ENUM, 0, 5, 0, N_WT_SUB, 0},   /* E5 */
         {"RES", F_PCT, 0, 127, 40, 0, 0},      /* E6 */
         {"ENV>F", F_PCT, 0, 127, 0, 0, 0},     /* E7: ENV 2 to cutoff */
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */

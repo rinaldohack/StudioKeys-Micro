@@ -124,6 +124,7 @@ preset/WTABLE/02_WT_BELL 2db96c61ffc476ae
 preset/WTABLE/03_WT_WOBBLE 5145e012b0122457
 preset/WTABLE/04_WT_BAND 895e87af20e39240
 preset/WTABLE/05_WT_NOTCH 42baa6bb596d1e08
+preset/WTABLE/06_WT_SUB bf0d8704ab2e02e9
 drums/drum_gm_kit 083cefd1a79c37de
 drums/kit_80 e69546287859eea4
 drums/kit_10 083cefd1a79c37de
