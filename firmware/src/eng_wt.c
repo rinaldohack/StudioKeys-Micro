@@ -101,11 +101,14 @@ static void wt_scan(void)
 
 /* one sample of the loaded table: pos 0..1 in the cycle, frame 0..nf-1 (fractional: a crossfade),
  * linear between samples */
-static inline int32_t wt_loaded(float pos, float frame)
+/* `span`: the samples a cycle lasts (from the pitch). A high note averages that many
+ * neighbouring samples (a box low-pass over one cycle: the frame is periodic, so it is exact
+ * at the seam) instead of reading one - the cheap anti-alias of a full-rate table. 1 = one read */
+static inline int32_t wt_loaded(float pos, float frame, uint32_t span)
 {
-    uint32_t f0, f1, i, j;
+    uint32_t f0, f1, i, j, k, n = span < 1u ? 1u : span > 32u ? 32u : span;
     float a, x;
-    int32_t s0, s1;
+    int32_t acc0 = 0, acc1 = 0;
     if (frame < 0) frame = 0;
     if (frame > (float)(wt_nf - 1u)) frame = (float)(wt_nf - 1u);
     f0 = (uint32_t)frame;
@@ -118,15 +121,16 @@ static inline int32_t wt_loaded(float pos, float frame)
         j = i + 1u < 2048u ? i + 1u : 0u;
         a = p - (float)i;
     }
-    s0 = (int32_t)(int8_t)wt_frames[f0 * 2048u + i];
-    s1 = (int32_t)(int8_t)wt_frames[f1 * 2048u + i];
-    {
-        int32_t s0n = (int32_t)(int8_t)wt_frames[f0 * 2048u + j];
-        int32_t s1n = (int32_t)(int8_t)wt_frames[f1 * 2048u + j];
-        s0 = s0 + (int32_t)((float)(s0n - s0) * a);
-        s1 = s1 + (int32_t)((float)(s1n - s1) * a);
+    for (k = 0; k < n; k++) {                     /* the average over the span */
+        const uint32_t ii = (i + k) & 2047u, jj = (j + k) & 2047u;
+        const int32_t s0 = (int32_t)(int8_t)wt_frames[f0 * 2048u + ii];
+        const int32_t s1 = (int32_t)(int8_t)wt_frames[f1 * 2048u + ii];
+        acc0 += s0 + (int32_t)((float)((int32_t)(int8_t)wt_frames[f0 * 2048u + jj] - s0) * a);
+        acc1 += s1 + (int32_t)((float)((int32_t)(int8_t)wt_frames[f1 * 2048u + jj] - s1) * a);
     }
-    return (s0 + (int32_t)((float)(s1 - s0) * x)) << 8;   /* 8-bit to the harmonic oscs' scale */
+    acc0 /= (int32_t)n;
+    acc1 /= (int32_t)n;
+    return (acc0 + (int32_t)((float)(acc1 - acc0) * x)) << 8;   /* 8-bit to the harmonic oscs' scale */
 }
 
 static void wt_block(track_t *t)
@@ -186,10 +190,11 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         if (wt_frames) {    /* the loaded table (Gate W): E3 sweeps its frames */
             uint32_t u;
             const float fpos_a = (float)pha / 4294967296.f;
+            const uint32_t span = (m->inc >> 16) ? 32768u / (m->inc >> 16) : 1u;   /* half a cycle in samples (the table spans 2048) */
             for (u = 0; u < nu; u++)
-                a += wt_loaded(fpos_a + (float)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (WT_DET / 4096.f), frame_a);
+                a += wt_loaded(fpos_a + (float)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (WT_DET / 4096.f), frame_a, span);
             a /= (int32_t)nu;
-            b = wt_loaded((float)phb / 4294967296.f, frame_a) * p[P_E8] / 127;
+            b = wt_loaded((float)phb / 4294967296.f, frame_a, span) * p[P_E8] / 127;
         } else {    /* no loaded table: the harmonic oscs from E0 */
             uint32_t u;
             for (u = 0; u < nu; u++)
