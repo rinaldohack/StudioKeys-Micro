@@ -448,6 +448,40 @@ struct Lfo
   }
 };
 
+/** The two continuous chaos sources (the guide: CHAOS 1 Lorenz, CHAOS 2 Rossler, X and Y each).
+ *  Each is an attractor integrated a step per Tick, its X and Y scaled into -1..1. */
+struct Chaos
+{
+  enum Kind : uint8_t { Lorenz, Rossler } kind = Lorenz;
+  float x = 0.1f, y = 0.f, z = 0.f;   // the state (Lorenz: x,y,z; Rossler: x,y,z)
+  float rate = 0.02f;                // the step (per Tick): bigger wanders faster
+  float ox = 0, oy = 0;              // the attractor's centre, taken from the first state
+  bool started = false;
+  /** one step: a Lorenz (sigma 10, rho 28, beta 8/3) or Rossler (a 0.2, b 0.2, c 5.7) step */
+  void Tick()
+  {
+    const float dt = rate;
+    if (kind == Lorenz)
+    {
+      const float dx = 10.f * (y - x), dy = x * (28.f - z) - y, dz = x * y - (8.f / 3.f) * z;
+      x += dx * dt; y += dy * dt; z += dz * dt;
+      z = z < 1.f ? 1.f : z > 60.f ? 60.f : z;   // the attractor's range: no runaway from a coarse step
+    }
+    else
+    {
+      const float dx = -(y + z), dy = x + 0.2f * y, dz = 0.2f + z * (x - 5.7f);
+      x += dx * dt; y += dy * dt; z += dz * dt;
+      x = x < -20.f ? -20.f : x > 20.f ? 20.f : x;
+      y = y < -20.f ? -20.f : y > 20.f ? 20.f : y;
+      z = z < -5.f ? -5.f : z > 30.f ? 30.f : z;
+    }
+    if (!started) { ox = x; oy = y; started = true; }
+  }
+  /** X and Y in -1..1: the deviation from the first state, the attractor's own spread scaled in */
+  float X() const { return std::tanh((x - ox) * (kind == Lorenz ? 0.15f : 0.25f)); }
+  float Y() const { return std::tanh((y - oy) * (kind == Lorenz ? 0.15f : 0.25f)); }
+};
+
 /** The voice (docs/SHRUB_SPEC.md "Voice architecture"): two wavetable oscs, a sine sub and one shared
  *  filter, with the amp envelope (ENV 1), ENV 2 into the filter, ENV 3 and four LFOs, and the matrix.
  *  Render fills a block. */

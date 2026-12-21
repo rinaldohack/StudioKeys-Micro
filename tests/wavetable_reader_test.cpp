@@ -322,6 +322,40 @@ int main()
     check("random: deterministic from its seed, in -1..1", same && rng);
   }
 
+  {   // the chaos sources: bounded, moving, X and Y apart, deterministic
+    for (uint8_t k = 0; k < 2; k++)
+    {
+      skwt::Chaos a, b;
+      a.kind = b.kind = k ? skwt::Chaos::Rossler : skwt::Chaos::Lorenz;
+      float ax[400], ay[400];
+      bool bounded = true, xy = false;
+      for (int i = 0; i < 400; i++)
+      {
+        a.Tick(); b.Tick();
+        ax[i] = a.X(); ay[i] = a.Y();
+        bounded &= std::abs(ax[i]) < 1.01f && std::abs(ay[i]) < 1.01f;
+        xy |= std::abs(ax[i] - ay[i]) > 0.01f;
+      }
+      bool moves = false;
+      for (int i = 0; i < 400; i++)
+        moves |= std::abs(ax[i] - ax[0]) > 0.05f;
+      skwt::Chaos c;                               // the same start and step: the same path
+      c.kind = a.kind;
+      float cmin = 1, cmax = -1;
+      for (int i = 0; i < 400; i++)
+      {
+        c.Tick();
+        cmin = c.X() < cmin ? c.X() : cmin;
+        cmax = c.X() > cmax ? c.X() : cmax;
+      }
+      float amin = 1, amax = -1;
+      for (int i = 0; i < 400; i++) { amin = ax[i] < amin ? ax[i] : amin; amax = ax[i] > amax ? ax[i] : amax; }
+      const bool same = std::abs(cmin - amin) < 1e-5f && std::abs(cmax - amax) < 1e-5f;
+      check(k ? "chaos: Rossler bounded, X and Y apart, deterministic"
+              : "chaos: Lorenz bounded, X and Y apart, deterministic", bounded && xy && same && moves);
+    }
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }
