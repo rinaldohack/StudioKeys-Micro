@@ -5968,6 +5968,25 @@ static int test_wt_loaded(void)
     smp_user_gen++;
     wt_scan();
     bad += check("WT loaded: a bad header falls back to the harmonic presets", wt_frames == 0);
+    {   /* the phase warps (E10): amt 0 is the plain phase; at full amount each warp reshapes
+         * some of the cycle (MIRROR and FOLD map the first half to itself: that is what they are) */
+        uint32_t w;
+        int ident = 1, shaped = 1, mir = 1;
+        for (w = 0; w < 6u; w++) {
+            int k;
+            int moved = w == 0;
+            for (k = 0; k < 16; k++) {                  /* the whole cycle: MIRROR acts in its second half */
+                const uint32_t ph = (uint32_t)k << 28;
+                ident &= wt_warp(w, ph, 0) == ph;
+                moved |= wt_warp(w, ph, 127) != ph;
+            }
+            shaped &= moved;
+            /* MIRROR: the second half runs backwards */
+            mir &= wt_warp(4u, 0xC0000000u, 127u) < wt_warp(4u, 0xA0000000u, 127u);
+        }
+        bad += check("WT warp: amt 0 is the plain phase, each warp reshapes, MIRROR runs back",
+                     ident && shaped && mir);
+    }
     {   /* band-limiting: wt_sample plays harmonics 1..nh only, and nh follows the pitch */
         static const int16_t lv[8] = {127, 100, 90, 80, 70, 60, 50, 40};
         const uint32_t ph = 0x12345678u;

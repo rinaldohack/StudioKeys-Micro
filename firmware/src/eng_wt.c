@@ -10,6 +10,32 @@
 #define WT_DET 10          /* OSC A unison spread: the u-th voice at (2u - (nu-1)) * WT_DET Q12 */
 static const char *const N_WT_FMODE[] = {"LP", "BP", "HP", "NOTCH"};
 static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE"};
+static const char *const N_WT_WARP[] = {"OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD"};
+
+/* a phase warp (E10): the wave read at a reshaped position. ph Q32, amt 0..127 (0: ph itself).
+ * The warps are the first few the SHRUB guide names; each is monotone or a fold, and wraps */
+static inline uint32_t wt_warp(uint32_t warp, uint32_t ph, uint32_t amt)
+{
+    const int64_t a = amt;
+    switch (warp % 6u) {
+    case 1:                                      /* SYNC: the wave squeezed into the start, repeated */
+        return (uint32_t)(((uint64_t)ph * (127u + amt) / 127u) & 0xFFFFFFFFu);
+    case 2:                                      /* BEND+: the first half stretched (reads past the cycle) */
+        return (uint32_t)((uint64_t)ph + (uint64_t)(ph >> 1) * amt / 127u);
+    case 3:                                      /* BEND-: the second half squeezed */
+        return (uint32_t)((uint64_t)ph - (uint64_t)(ph >> 1) * amt / 127u);
+    case 4: {                                    /* MIRROR: the second half runs backwards */
+        const int64_t tgt = ph < 0x80000000u ? ph : (int64_t)0x100000000ll - ph;
+        return (uint32_t)(ph + (tgt - ph) * a / 127);
+    }
+    case 5: {                                    /* FOLD: past the top, back down */
+        const uint32_t f = (ph & 0x7FFFFFFFu) < 0x40000000u ? ph & 0x7FFFFFFFu : 0x7FFFFFFFu - (ph & 0x7FFFFFFFu);
+        return (uint32_t)(ph + ((int64_t)f - ph) * a / 127);
+    }
+    default:
+        return ph;
+    }
+}
 
 /* the sub oscillator's shape (E5, as the SHRUB guide lists them): ph Q32, one cycle */
 static inline int32_t wt_sub(uint32_t shape, uint32_t ph)
@@ -155,21 +181,25 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
     for (i = 0; i < n; i++) {
         int32_t a = 0, b;
+        const uint32_t pha = wt_warp((uint32_t)p[P_E10], v->ph[0], 127u),   /* the warp at its full amount */
+                         phb = wt_warp((uint32_t)p[P_E10], v->ph[1], 127u);
         if (wt_frames) {    /* the loaded table (Gate W): E3 sweeps its frames */
             uint32_t u;
-            const float fpos_a = (float)v->ph[0] / 4294967296.f;
+            const float fpos_a = (float)pha / 4294967296.f;
             for (u = 0; u < nu; u++)
                 a += wt_loaded(fpos_a + (float)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (WT_DET / 4096.f), frame_a);
             a /= (int32_t)nu;
-            b = wt_loaded((float)v->ph[1] / 4294967296.f, frame_a) * p[P_E8] / 127;
+            b = wt_loaded((float)phb / 4294967296.f, frame_a) * p[P_E8] / 127;
         } else {    /* no loaded table: the harmonic oscs from E0 */
-            uint32_t u, sp = v->ph[0];   /* A unison, spread by WT_DET */
+            uint32_t u;
             for (u = 0; u < nu; u++)
-                a += wt_sample(sp + (uint32_t)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (uint32_t)det, &p[P_E0], nh);
+                a += wt_sample(wt_warp((uint32_t)p[P_E10], v->ph[0] + (uint32_t)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (uint32_t)det, (uint32_t)(m->shape >> 8)), &p[P_E0], nh);
             a /= (int32_t)nu;
-            b = wt_sample(v->ph[1], &p[P_E0], nh) * p[P_E8] / 127;   /* B: A's table at its own level */
+            b = wt_sample(phb, &p[P_E0], nh) * p[P_E8] / 127;   /* B: A's table at its own level */
         }
-        int32_t cutl = clamp(cut + ((wt_lfo(v, lfo_rate) * p[P_E10]) >> 7), 0, 127 << 8);   /* E10 depth */
+        /* the LFO's depth has no slot of its own (E10 is the warp): the top of E9's speed range
+         * turns the modulation on, deep - so a preset at a low speed does not wobble */
+        int32_t cutl = clamp(cut + ((wt_lfo(v, lfo_rate) * (p[P_E9] > 96 ? 90 : 0)) >> 7), 0, 127 << 8);
         tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
         {   /* the filter's mode (E11): one SVF, its taps */
@@ -189,7 +219,8 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
 
 /* the factory sounds: OSC A's harmonic levels, the mix, sub, offset, resonance, LFO speed/depth, mode */
 /* the E block as wt_render reads it: E0 A harmonics, E1 A unison, E2 mix, E3 B offset, E4 sub level,
- * E5 sub shape, E6 resonance, E7 ENV 2 to cutoff, E8 B level, E9 LFO speed, E10 LFO depth, E11 filter mode */
+ * E5 sub shape, E6 resonance, E7 ENV 2 to cutoff, E8 B level, E9 LFO speed (over 96: the LFO is deep),
+ * E10 warp, E11 filter mode */
 #define WT_P2(n, h, mix, sub, off, res, spd, dep, mode) {n, {h, 0, mix, off, sub, 0, res, 0, 0, spd, dep, mode}, \
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define WT_P(n, h, mix, sub, off, res) WT_P2(n, h, mix, sub, off, res, 20, 0, 0)
@@ -197,7 +228,7 @@ static const preset_t WT_PRESETS[] = {
     WT_P("WT SAW", 127, 127, 0, 64, 40),
     WT_P("WT SQR", 100, 127, 0, 60, 40),
     WT_P("WT BELL", 90, 127, 0, 40, 60),
-    WT_P2("WT WOBBLE", 127, 127, 0, 64, 50, 12, 90, 0),   /* the LFO on the cutoff, deep */
+    WT_P2("WT WOBBLE", 127, 127, 0, 64, 50, 100, 0, 0),   /* the LFO on the cutoff, fast */
     WT_P2("WT BAND", 127, 127, 0, 40, 70, 20, 0, 1),      /* the band-pass */
     WT_P2("WT NOTCH", 127, 127, 0, 52, 60, 20, 0, 3),     /* the notch */
     {"WT SUB", {127, 0, 127, 64, 70, 2, 40, 0, 0, 20, 0, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -219,7 +250,7 @@ static const engine_t ENG_WT = {
         {"ENV>F", F_PCT, 0, 127, 0, 0, 0},     /* E7: ENV 2 to cutoff */
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */
         {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},  /* E9 */
-        {"LFO DEP", F_PCT, 0, 127, 0, 0, 0},   /* E10 */
+        {"WARP", F_ENUM, 0, 5, 0, N_WT_WARP, 0},   /* E10 (the LFO's depth is fixed now) */
         {"FMODE", F_ENUM, 0, 3, 0, N_WT_FMODE, 0},   /* E11 */
     },
     .presets = WT_PRESETS,
