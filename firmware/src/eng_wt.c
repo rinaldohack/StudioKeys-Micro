@@ -174,7 +174,10 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     uint32_t lfo_rate = (uint32_t)((int64_t)(p[P_E9] + 1) << 18);       /* E9 speed */
     const uint32_t nu = (uint32_t)(p[P_E1] & 7) + 1u;
     const int32_t det = WT_DET << 12;
-    const float frame_a = (float)(p[P_E3] & 127) * (wt_nf ? (float)(wt_nf - 1u) : 0.f) / 127.f;
+    /* the frame position: E3 sweeps the table, the matrix's SHAPE moves it too (as it moves B's
+     * position on the harmonic path) - clamped by wt_loaded */
+    const float frame_a = (float)clamp((int32_t)(p[P_E3] & 127) + ((m->shape - (64 << 8)) >> 9), 0, 127) *
+                         (wt_nf ? (float)(wt_nf - 1u) : 0.f) / 127.f;
     const uint32_t binc = tuned_inc((uint32_t)clamp(m->pitch16 + ((int32_t)p[P_E3] << 8) +
                                                    ((m->shape - (64 << 8)) >> 4), 0, 2047 << 4));   /* B's 0..2047 + the shape */
     /* the harmonic cap: a cycle is 65536 / (inc >> 16) samples, so harmonic k (k cycles a cycle)
