@@ -33,7 +33,11 @@ a motion sequencer. The editor is a web app that also runs the synth in the brow
   8 tables read off the mascot picture, an ADDITIVE table (24 harmonics set by hand), and RULE tables
   (cellular automata, e.g. RULE 30 / 90) whose frames are generated.
 - The engine reads the tables with a mip strategy (band-limited per pitch region) so high notes do
-  not alias; this is implied by the 2048-sample frame size and standard Serum practise.
+  not alias. (Our inference from standard Serum practise: the guide documents the 2048-sample
+  frame and the 64-frame cap, not the mip layout.)
+- Device storage: **three banks of 16 tables** on the hardware; a preset that uses a user
+  table needs that table on the device, so they travel together. The editor dialog shows the room
+  left, and a "tidy" action clears tables nothing uses.
 
 ## Oscillator warps (Serum's set)
 
