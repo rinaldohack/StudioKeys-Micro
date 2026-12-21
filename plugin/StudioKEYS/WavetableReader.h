@@ -507,15 +507,15 @@ struct FxRack
   FxSlot slot[kSlots];
   float rate = 44100.f;
 
-  /** one sample through every on slot, in order */
-  float Run(float x)
+  /** one sample through every on slot, in order; aux is the side bus (0 when there is none) */
+  float Run(float x, float aux = 0.f)
   {
     for (FxSlot& s : slot)
       if (s.on && s.module != FxModule::None)
-        x = One(s, x);
+        x = One(s, x, aux);
     return x;
   }
-  static float One(FxSlot& s, float x)
+  static float One(FxSlot& s, float x, float aux)
   {
     const float m = s.move < 0 ? 0 : s.move > 1 ? 1 : s.move;
     switch (s.module)
@@ -597,6 +597,10 @@ struct FxRack
         s.z2 = s.z2 + (std::abs(x) - s.z2) * 0.001f;
         return x * (1.f - m * (s.z2 > 0.5f ? 0.5f : 0.f));
       }
+      case FxModule::AuxIn:          // the side bus joins this one, by the move
+        return x + aux * m;
+      case FxModule::BusMerge:       // the two buses blended: 0 all this one, 1 all the aux
+        return x * (1.f - m) + aux * m;
       default:
         return x;
     }

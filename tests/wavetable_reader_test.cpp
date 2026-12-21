@@ -390,6 +390,18 @@ int main()
     for (int i = 0; i < 100; i++)
       pass &= n.Run(0.3f) == 0.3f;
     check("  an empty rack passes the signal", pass);
+    skwt::FxRack ax;
+    ax.slot[0].module = skwt::FxModule::BusMerge;
+    ax.slot[0].on = true;
+    ax.slot[0].move = 0.f;
+    const float all_dry = ax.Run(0.2f, -0.6f);
+    ax.slot[0].move = 1.f;
+    const float all_aux = ax.Run(0.2f, -0.6f);
+    ax.slot[0].module = skwt::FxModule::AuxIn;
+    ax.slot[0].move = 0.5f;
+    const float joined = ax.Run(0.2f, -0.6f);
+    check("fx: BUS MERGE blends (0 all dry, 1 all aux), AUX IN joins by the move",
+          std::abs(all_dry - 0.2f) < 1e-6f && std::abs(all_aux + 0.6f) < 1e-6f && std::abs(joined + 0.1f) < 1e-6f);
   }
 
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
