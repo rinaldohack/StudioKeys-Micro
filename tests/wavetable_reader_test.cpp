@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs)
+// The Serum-style wavetable WAV reader (plugin/StudioKEYS/WavetableReader.h) on synthetic tables:
+// 2048-sample frames, the 64-frame cap (thinned evenly), the "clm " frame size honoured and refused,
+// and the error cases. The WAVs are written here with a minimal RIFF writer.
+#include "WavetableReader.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+static int fails;
+
+static void check(const char* what, bool ok)
+{
+  std::printf("%-70s %s\n", what, ok ? "ok" : "FAIL");
+  fails += !ok;
+}
+
+static void put32(std::vector<uint8_t>& d, uint32_t v) { for (int i = 0; i < 4; i++) d.push_back((uint8_t)(v >> (8 * i))); }
+static void put16(std::vector<uint8_t>& d, uint16_t v) { d.push_back((uint8_t)v); d.push_back((uint8_t)(v >> 8)); }
+
+// a mono 16-bit WAV of `frames` frames, each 2048 samples of a value that says its frame, plus an
+// optional "clm " chunk with `clm` text
+static std::string writeWav(const char* path, uint32_t frames, const char* clm)
+{
+  std::vector<uint8_t> data;
+  for (uint32_t f = 0; f < frames; f++)
+    for (uint32_t i = 0; i < 2048; i++)
+      put16(data, (uint16_t)((f * 4u + (i % 4u)) * 100u));   // within int16 up to 70 frames
+  std::vector<uint8_t> body;
+  body.insert(body.end(), {'W', 'A', 'V', 'E'});
+  body.insert(body.end(), {'f', 'm', 't', ' '});
+  put32(body, 16);
+  put16(body, 1);
+  put16(body, 1);
+  put32(body, 44100);
+  put32(body, 44100 * 2);
+  put16(body, 2);
+  put16(body, 16);
+  if (clm)
+  {
+    const uint32_t n = (uint32_t) std::strlen(clm);
+    body.insert(body.end(), {'c', 'l', 'm', ' '});
+    put32(body, n);
+    body.insert(body.end(), clm, clm + n);
+    if (n & 1u)
+      body.push_back(0);
+  }
+  body.insert(body.end(), {'d', 'a', 't', 'a'});
+  put32(body, (uint32_t) data.size());
+  body.insert(body.end(), data.begin(), data.end());
+  std::vector<uint8_t> out;
+  out.insert(out.end(), {'R', 'I', 'F', 'F'});
+  put32(out, (uint32_t) body.size());
+  out.insert(out.end(), body.begin(), body.end());
+  FILE* f = std::fopen(path, "wb");
+  if (f)
+  {
+    std::fwrite(out.data(), 1, out.size(), f);
+    std::fclose(f);
+  }
+  return path;
+}
+
+int main()
+{
+  skwt::Table t;
+  std::string err;
+  const char* p = "/tmp/wt_test.wav";
+
+  writeWav(p, 4, "<!>2048 10000000 wavetable (from Serum)");
+  check("4 frames of 2048 load, the clm frame size accepted", skwt::Load(p, t, err) == 1 && t.frames.size() == 4u);
+  check("  each frame is 2048 samples", !t.frames.empty() && t.frames[0].size() == 2048u);
+  check("  the frame's samples are its own", !t.frames.empty() && t.frames[1][0] > t.frames[0][0]);
+
+  writeWav(p, 2, nullptr);
+  check("no clm chunk: 2048 assumed", skwt::Load(p, t, err) == 1 && t.frames.size() == 2u);
+
+  writeWav(p, 70, nullptr);
+  check("70 frames thinned to the 64 cap", skwt::Load(p, t, err) == 1 && t.frames.size() == 64u);
+  check("  thinned evenly: frame i is source frame i * 70 / 64",
+        t.frames.size() == 64u && t.frames[0][0] == 0.f && t.frames[32][0] == 14000.f / 32768.f &&
+        t.frames[63][0] == 27200.f / 32768.f);   // (SkWav normalises to -1..1)
+
+  writeWav(p, 4, "<!>1024 10000000 wavetable");
+  check("a stated frame size that is not 2048 is refused", skwt::Load(p, t, err) == 0 && err.find("2048") != std::string::npos);
+
+  check("a missing file is an error", skwt::Load("/tmp/no_such_wt.wav", t, err) == 0 && !err.empty());
+
+  std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
+  return fails ? 1 : 0;
+}
