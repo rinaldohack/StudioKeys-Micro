@@ -21,7 +21,6 @@
 #include "GameWindow.h"
 #include "UndoBar.h"
 #include "Fm6Desk.h"
-#include "AnalogDesk.h"
 #include "VirusDesk.h"
 #include "WheelDesk.h"
 #include "LofiDesk.h"

@@ -46,7 +46,6 @@ set(STUDIOKEYS_SOURCES
   Fm6Desk.h
   EngineDeskUI.h
   SettingsDesk.h
-  AnalogDesk.h
   WheelDesk.h
   LofiDesk.h
   SampleDesk.h
