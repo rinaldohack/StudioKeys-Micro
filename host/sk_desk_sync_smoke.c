@@ -13,7 +13,7 @@ int main(void)
   sk_host_init();
   sk_host_boot();
 
-  for (d = 0; d < 11u; d++) {   /* the engine desks (DRUM and SLICE retired, Stage 3) */
+  for (d = 0; d < 12u; d++) {   /* the engine desks (DRUM and SLICE retired, Stage 3; WAVETABLE added, Stage 6c) */
     sk_host_set_desk(d);
     sk_host_ui_get(&ui);
     if (ui.desk != (uint8_t)d) {
@@ -26,7 +26,7 @@ int main(void)
     }
   }
 
-  sk_host_set_desk(11); /* SETTINGS */
+  sk_host_set_desk(12); /* SETTINGS */
   sk_host_ui_get(&ui);
   if (ui.desk != 0xFFu || !ui.menu) {
     fprintf(stderr, "settings desk want desk=0xFF menu=1 got desk=%u menu=%u home=%u\n",
@@ -56,7 +56,7 @@ int main(void)
     }
   }
 
-  printf("desk sync ok engines=11 pages=%u settings_desk=%u\n", pages, settings_desk);
+  printf("desk sync ok engines=12 pages=%u settings_desk=%u\n", pages, settings_desk);
   }
   return 0;
 }
