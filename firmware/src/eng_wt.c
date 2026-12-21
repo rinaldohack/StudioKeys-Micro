@@ -54,7 +54,14 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     cut = clamp(cut, 0, 127 << 8);
     tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
     for (i = 0; i < n; i++) {
-        int32_t a = wt_sample(v->ph[0], &p[P_E0]), b = wt_sample(v->ph[1], &p[P_E8]);
+        int32_t a = 0, b = wt_sample(v->ph[1], &p[P_E8]);
+        {   /* OSC A unison (E1: 1..8 voices, detuned by E5): their sum, scaled back to one voice's level */
+            uint32_t u, nu = (uint32_t)(p[P_E1] & 7) + 1u, sp = v->ph[0];
+            int32_t det = (int32_t)p[P_E5] << 12;
+            for (u = 0; u < nu; u++)
+                a += wt_sample(sp + (uint32_t)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (uint32_t)det, &p[P_E0]);
+            a /= (int32_t)nu;
+        }
         int32_t cutl = clamp(cut + ((wt_lfo(lfo_rate) * p[P_E10]) >> 7), 0, 127 << 8);   /* E10 depth */
         tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
@@ -91,7 +98,8 @@ static const engine_t ENG_WT = {
     .page_title = {"WT", "TONE"},
     .edit = {
         {"A H1", F_PCT, 0, 127, 127, 0, 0},   /* the 8 harmonic levels of OSC A, then B's, then the mix */
-        {"A H2", F_PCT, 0, 127, 0, 0, 0},
+        {"A UNI", F_INT, 1, 8, 1, 0, 0},
+        {"A DTN", F_PCT, 0, 127, 10, 0, 0},
         {"A H3", F_PCT, 0, 127, 0, 0, 0},
         {"A H4", F_PCT, 0, 127, 0, 0, 0},
         {"A H5", F_PCT, 0, 127, 0, 0, 0},
