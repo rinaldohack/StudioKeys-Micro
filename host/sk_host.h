@@ -235,6 +235,8 @@ typedef struct {
 uint32_t sk_host_button_hints(sk_host_btn_hint_t *out, uint32_t max);
 /* The firmware's current page index (ui.page) — for the companion page inspector. */
 uint32_t sk_host_ui_page(void);
+/* The panel's remote mode (ui.c smk_remote): 0 synth, 1 Ableton Live, 2 HUI. Persisted with the settings. */
+uint32_t sk_host_remote_mode(void);
 /* 1 while the CFW shows the PERFORM page (GR_PERF): a recall pad loads a sound but the companion
  * must keep the desk the player is working on instead of jumping to the loaded engine's editor. */
 int sk_host_ui_is_perf(void);

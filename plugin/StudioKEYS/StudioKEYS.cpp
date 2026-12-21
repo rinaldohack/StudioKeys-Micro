@@ -1065,23 +1065,26 @@ void StudioKEYS::UpdateStatusText()
   const int lock = mLock.State();
   const char* lockStr = lock == SK_LOCK_ON ? "Locked" : (lock == SK_LOCK_ASK ? "Sync?" : "Unlocked");
   WDL_String s;
+  static const char* const kSurf[3] = {"synth", "Live", "HUI"};
+  const uint32_t rmd = sk_host_remote_mode();
+  const char* surf = rmd < 3u ? kSurf[rmd] : "?";
   if (sk_host_unleashed())
   {
     const uint32_t bud = sk_host_voice_budget();
     const uint32_t ceil = sk_host_voice_ceiling();
     if (bud >= ceil)
-      s.SetFormatted(256, "%s · Unleashed · %s · link %s · save %s · %s",
-        sk_host_version(), lockStr, mUsb.IsOpen() ? (mUsb.PortName().empty() ? "linked" : mUsb.PortName().c_str()) : "—",
+      s.SetFormatted(256, "%s · Unleashed · %s · surf %s · link %s · save %s · %s",
+        sk_host_version(), lockStr, surf, mUsb.IsOpen() ? (mUsb.PortName().empty() ? "linked" : mUsb.PortName().c_str()) : "—",
         mContinuousSave ? "●" : "○", mLock.Message().c_str());
     else
-      s.SetFormatted(256, "%s · Unleashed (CPU→%u) · %s · link %s · save %s · %s",
-        sk_host_version(), bud, lockStr, mUsb.IsOpen() ? (mUsb.PortName().empty() ? "linked" : mUsb.PortName().c_str()) : "—",
+      s.SetFormatted(256, "%s · Unleashed (CPU→%u) · %s · surf %s · link %s · save %s · %s",
+        sk_host_version(), bud, lockStr, surf, mUsb.IsOpen() ? (mUsb.PortName().empty() ? "linked" : mUsb.PortName().c_str()) : "—",
         mContinuousSave ? "●" : "○", mLock.Message().c_str());
   }
   else
   {
-    s.SetFormatted(256, "%s · Limited · %u voices · %s · link %s · save %s · %s",
-      sk_host_version(), sk_host_voice_budget(), lockStr, mUsb.IsOpen() ? (mUsb.PortName().empty() ? "linked" : mUsb.PortName().c_str()) : "—",
+    s.SetFormatted(256, "%s · Limited · %u voices · %s · surf %s · link %s · save %s · %s",
+      sk_host_version(), sk_host_voice_budget(), lockStr, surf, mUsb.IsOpen() ? (mUsb.PortName().empty() ? "linked" : mUsb.PortName().c_str()) : "—",
       mContinuousSave ? "●" : "○", mLock.Message().c_str());
   }
   if (auto* c = g->GetControlWithTag(kCtrlTagStatus))

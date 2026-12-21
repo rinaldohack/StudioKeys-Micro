@@ -1351,6 +1351,7 @@ void sk_host_ui_get(sk_host_ui_t *out)
 }
 
 uint32_t sk_host_ui_page(void) { return (uint32_t)ui.page; }
+uint32_t sk_host_remote_mode(void) { return smk_remote; }
 int sk_host_ui_is_perf(void) { return !ui.home && ui.page < NPAGES && PAGES[ui.page].graph == GR_PERF; }
 
 /* P8b: the companion's repaint signature (see sk_host.h). FNV-1a over what the desk draws.
