@@ -18,6 +18,23 @@ static inline int32_t wt_sample(uint32_t ph, const int16_t *lv)
     return s / 127;
 }
 
+/* the engine's own LFO: 64 steps of S&H a cycle, the phase's top 6 bits picking the step */
+static uint32_t wt_lfo_ph, wt_lfo_step = 64u;
+static int32_t wt_lfo_val;
+static inline int32_t wt_lfo(uint32_t rate_q16)   /* one sample: -4096..4096, flat within a step */
+{
+    uint32_t st;
+    wt_lfo_ph += rate_q16;
+    st = wt_lfo_ph >> 26;
+    if (st != wt_lfo_step) {
+        wt_lfo_step = st;
+        uint32_t h = st * 2654435761u + 1u;                /* a hash of the step: the S&H value */
+        h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 13;
+        wt_lfo_val = (int32_t)(h & 0x1FFFu) - 4096;
+    }
+    return wt_lfo_val;
+}
+
 static void wt_note_on(track_t *t, voice_t *v)
 {
     (void)t;
@@ -32,10 +49,13 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     tsvf_t fc;
     uint32_t i;
     int32_t sub = 0, cut = m->cutoff + ((m->envq15 * p[P_E7]) >> 9);   /* ENV 2 (the amp env here) to cutoff */
+    uint32_t lfo_rate = (uint32_t)((int64_t)(p[P_E9] + 1) << 18);       /* E9 speed */
     cut = clamp(cut, 0, 127 << 8);
     tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
     for (i = 0; i < n; i++) {
         int32_t a = wt_sample(v->ph[0], &p[P_E0]), b = wt_sample(v->ph[1], &p[P_E8]);
+        int32_t cutl = clamp(cut + ((wt_lfo(lfo_rate) * p[P_E10]) >> 7), 0, 127 << 8);   /* E10 depth */
+        tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
         out[i] = tsvf_lp(&fc, x, &v->s[0], &v->s[1]);
         v->ph[0] += m->inc;
@@ -68,9 +88,9 @@ static const engine_t ENG_WT = {
         {"A H7", F_PCT, 0, 127, 0, 0, 0},
         {"A H8", F_PCT, 0, 127, 0, 0, 0},
         {"A ENV", F_PCT, 0, 127, 0, 0, 0},
-        {"B H1", F_PCT, 0, 127, 0, 0, 0},
+        {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},
+        {"LFO DEP", F_PCT, 0, 127, 0, 0, 0},
         {"B H2", F_PCT, 0, 127, 0, 0, 0},
-        {"B H3", F_PCT, 0, 127, 0, 0, 0},
     },
     .presets = WT_PRESETS,
     .npresets = NELEM(WT_PRESETS),
