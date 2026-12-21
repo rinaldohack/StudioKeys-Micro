@@ -356,6 +356,42 @@ int main()
     }
   }
 
+  {   // the FX rack: off slots pass, on ones shape, the chain is bounded and order matters
+    skwt::FxRack r;
+    bool off = true, bounded = true, shaped = false;
+    r.slot[0].module = skwt::FxModule::Distortion;
+    r.slot[0].on = true;
+    r.slot[1].module = skwt::FxModule::FxFilter;
+    r.slot[1].on = true;
+    r.slot[2].module = skwt::FxModule::Reverb;      // off: no effect
+    for (int i = 0; i < 2000; i++)
+    {
+      const float x = std::sin(0.05f * i);
+      const float y = r.Run(x);
+      off &= r.slot[2].pos == 0u;                   // the off slot never ran
+      bounded &= std::abs(y) < 4.f && y == y;
+      shaped |= std::abs(y - x) > 0.05f;
+    }
+    check("fx: the rack runs the on slots, bounded", off && bounded && shaped);
+    skwt::FxRack a, b;
+    a.slot[0].module = skwt::FxModule::Distortion; a.slot[0].on = true;
+    a.slot[1].module = skwt::FxModule::FxFilter;   a.slot[1].on = true;
+    b.slot[0].module = skwt::FxModule::FxFilter;   b.slot[0].on = true;
+    b.slot[1].module = skwt::FxModule::Distortion; b.slot[1].on = true;
+    float diff = 0;
+    for (int i = 0; i < 500; i++)
+    {
+      const float x = std::sin(0.05f * i);
+      diff += std::abs(a.Run(x) - b.Run(x));
+    }
+    check("  the slots run in order (distort-then-filter differs from filter-then-distort)", diff > 1.f);
+    skwt::FxRack n;
+    bool pass = true;
+    for (int i = 0; i < 100; i++)
+      pass &= n.Run(0.3f) == 0.3f;
+    check("  an empty rack passes the signal", pass);
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }

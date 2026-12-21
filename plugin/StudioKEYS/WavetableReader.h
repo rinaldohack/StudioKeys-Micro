@@ -482,6 +482,127 @@ struct Chaos
   float Y() const { return std::tanh((y - oy) * (kind == Lorenz ? 0.15f : 0.25f)); }
 };
 
+/** The FX rack (docs/SHRUB_SPEC.md "FX rack"): seven slots in order, each a module, an amount
+ *  (MOVE) and an on switch. The modules are the guide's list; a slot runs its module on one
+ *  sample at a time, so the rack is a chain the caller feeds. */
+enum class FxModule : uint8_t
+{
+  None, HyperDim, Distortion, Flanger, Phaser, Chorus, Delay, Compressor, Reverb, Eq, FxFilter, Pump,
+  AuxIn, BusMerge, Count
+};
+struct FxSlot
+{
+  FxModule module = FxModule::None;
+  float move = 0.5f;      // the amount, 0..1 (each module reads it its own way)
+  bool on = false;
+  // per-slot state
+  float z1 = 0, z2 = 0;   // one-pole / all-pass state
+  float line[2][128] = {};   // the short delay line (delay, chorus, flanger, phaser)
+  uint32_t pos = 0;
+  float ph = 0;
+};
+struct FxRack
+{
+  static constexpr uint32_t kSlots = 7u;
+  FxSlot slot[kSlots];
+  float rate = 44100.f;
+
+  /** one sample through every on slot, in order */
+  float Run(float x)
+  {
+    for (FxSlot& s : slot)
+      if (s.on && s.module != FxModule::None)
+        x = One(s, x);
+    return x;
+  }
+  static float One(FxSlot& s, float x)
+  {
+    const float m = s.move < 0 ? 0 : s.move > 1 ? 1 : s.move;
+    switch (s.module)
+    {
+      case FxModule::HyperDim: {   // a wide, detuned pair summed: a chorused double
+        const float d = 0.5f + m;                       // the delay in samples
+        const uint32_t n = (uint32_t) d, i = s.pos % 128u, j = (i + 128u - n) % 128u;
+        s.line[0][i] = x;
+        const float y = 0.5f * (x + s.line[0][j]);
+        s.pos++;
+        return y;
+      }
+      case FxModule::Distortion: { // drive then a tanh
+        const float g = 1.f + 9.f * m;
+        return std::tanh(g * x) / std::tanh(g);
+      }
+      case FxModule::Flanger: {    // a swept short delay, mixed half
+        const uint32_t n = 1u + (uint32_t)(18.f * m * (0.5f + 0.5f * std::sin(s.ph)));
+        const uint32_t i = s.pos % 128u, j = (i + 128u - n) % 128u;
+        s.line[0][i] = x;
+        s.pos++;
+        s.ph = s.ph + 0.0005f + 0.002f * m;
+        if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
+        return 0.5f * (x + s.line[0][j]);
+      }
+      case FxModule::Phaser: {     // a chain of all-pass, summed with the dry
+        const float a = 0.2f + 0.7f * m * (0.5f + 0.5f * std::sin(s.ph));
+        float y = x;
+        for (int k = 0; k < 4; k++)
+        {
+          const float o = -a * y + s.z1;
+          s.z1 = y + a * o;
+          y = o;
+        }
+        s.ph = s.ph + 0.001f;
+        if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
+        return 0.5f * (x + y);
+      }
+      case FxModule::Chorus: {     // a slow, deeper sweep
+        const uint32_t n = 1u + (uint32_t)(8.f * m * (0.5f + 0.5f * std::sin(s.ph)));
+        const uint32_t i = s.pos % 128u, j = (i + 128u - n) % 128u;
+        s.line[0][i] = x;
+        s.pos++;
+        s.ph = s.ph + 0.0002f;
+        if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
+        return 0.7f * x + 0.3f * s.line[0][j];
+      }
+      case FxModule::Delay: {      // a quarter-line echo at the move's time
+        const uint32_t n = 32u + (uint32_t)(95.f * m);
+        const uint32_t i = s.pos % 128u, j = (i + 128u - n) % 128u;
+        const float y = s.line[0][j];
+        s.line[0][i] = x + y * 0.5f;                    // the feedback
+        s.pos++;
+        return x + 0.5f * y;
+      }
+      case FxModule::Compressor: { // a peak follower squashing the loud part
+        const float env = std::abs(x) > s.z2 ? std::abs(x) : s.z2 * 0.999f;
+        s.z2 = env;
+        const float g = 1.f / (1.f + env * (0.5f + 3.f * m));
+        return x * g;
+      }
+      case FxModule::Reverb: {      // a short diffuse tail: three combs over one line
+        const uint32_t n1 = 37u, n2 = 53u, n3 = 71u;
+        const uint32_t i = s.pos % 128u;
+        const float d1 = s.line[0][(i + 128u - n1) % 128u], d2 = s.line[0][(i + 128u - n2) % 128u],
+                    d3 = s.line[0][(i + 128u - n3) % 128u];
+        s.line[0][i] = x + (d1 + d2 + d3) * (0.25f + 0.5f * m);
+        s.pos++;
+        return x + 0.6f * (d1 + d2 + d3) / 3.f;
+      }
+      case FxModule::Eq:           // a tilt: the move lifts the top and lowers the bottom
+        s.z1 = s.z1 + (x - s.z1) * 0.2f;
+        return s.z1 + (x - s.z1) * (2.f * m);
+      case FxModule::FxFilter: {   // a one-pole low-pass, the move opening it
+        s.z1 = s.z1 + (x - s.z1) * (0.01f + 0.25f * m);
+        return s.z1;
+      }
+      case FxModule::Pump: {       // a ducking envelope, the move its depth
+        s.z2 = s.z2 + (std::abs(x) - s.z2) * 0.001f;
+        return x * (1.f - m * (s.z2 > 0.5f ? 0.5f : 0.f));
+      }
+      default:
+        return x;
+    }
+  }
+};
+
 /** The voice (docs/SHRUB_SPEC.md "Voice architecture"): two wavetable oscs, a sine sub and one shared
  *  filter, with the amp envelope (ENV 1), ENV 2 into the filter, ENV 3 and four LFOs, and the matrix.
  *  Render fills a block. */
