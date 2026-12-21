@@ -381,6 +381,29 @@ int main()
           bounded && nonzero && w.chaos[0].started && first != last);
   }
 
+  {   // the voice-control steps: each note takes the next, its MOD reaches the matrix as VOICE MOD
+    skwt::Table sn;
+    sn.frames.assign(1, std::vector<float>(2048));
+    for (uint32_t i = 0; i < 2048u; i++) sn.frames[0][i] = (float) std::sin(2 * 3.14159265358979 * i / 2048.0);
+    skwt::BuildMips(sn);
+    skwt::Play pl(sn);
+    static float buf[64];
+    skwt::Voice w;
+    w.nSteps = 2;
+    w.steps[0].mod = 0;
+    w.steps[1].mod = 64;
+    w.slots[0].src = skwt::Source::VoiceMod;
+    w.slots[0].amount = 1.f;
+    w.NoteOn();
+    const int first = w.step().mod;
+    w.Render(pl, pl, buf, 64, 44100.f, 0.01, 0.01, 0.5f, 0.f);
+    w.NoteOff();
+    w.NoteOn();
+    const int second = w.step().mod;
+    check("voice steps: a note takes the next step, its MOD is the VOICE MOD source",
+          first == 0 && second == 64);
+  }
+
   {   // VOICING: glide slides the oscs' step to the new note, off jumps to it
     skwt::Table sn;
     sn.frames.assign(1, std::vector<float>(2048));

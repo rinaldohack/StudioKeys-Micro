@@ -674,6 +674,12 @@ struct Voice
   float wheel = 0.f, aftertouch = 0.f, bend = 0.f;
   float macros[4] = {};
   int note = 60;
+  // the voice-control steps (the guide: up to 8 steps of PAN, TUNE and MOD, the last the matrix's
+  // VOICE MOD source, -64..+64): the note takes the next step
+  struct VStep { float pan = 0, tune = 0; int mod = 0; };
+  VStep steps[8];
+  uint32_t nSteps = 0, stepIdx = 0;
+  VStep step() const { return nSteps ? steps[stepIdx % nSteps] : VStep{}; }
   ModSlot slots[kMatrixSlots];
   // VOICING: glide and the monophonic modes (the guide's page)
   enum GlideMode : uint8_t { GlideOff, GlideLegato, GlideAlways } glideMode = GlideOff;
@@ -709,7 +715,8 @@ struct Voice
     }
     held = true;
   }
-  void NoteOff() { held = false; amp.NoteOff(); env2.NoteOff(); env3.NoteOff(); }
+  /** a key up: the next note takes the next step (the first note took step 0) */
+  void NoteOff() { held = false; if (nSteps) stepIdx++; amp.NoteOff(); env2.NoteOff(); env3.NoteOff(); }
 
   /** n samples at rate into out; aInc/bInc are the oscs' phase steps, cutoff/res the filter's. */
   void Render(const Play& ta, const Play& tb, float* out, uint32_t n, float rate, double aInc, double bInc,
@@ -741,6 +748,7 @@ struct Voice
       mv.v[(size_t) Source::Note] = (float)(note - 60) / 60.f;
       mv.v[(size_t) Source::Rand] = rnd.Next();
       mv.v[(size_t) Source::Velocity] = vel;
+      mv.v[(size_t) Source::VoiceMod] = (float)step().mod / 64.f;
       mv.v[(size_t) Source::ModWheel] = wheel;
       mv.v[(size_t) Source::Aftertouch] = aftertouch;
       mv.v[(size_t) Source::Bend] = bend;
