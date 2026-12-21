@@ -9,7 +9,7 @@
 #define WT_HARM 8u
 #define WT_DET 10          /* OSC A unison spread: the u-th voice at (2u - (nu-1)) * WT_DET Q12 */
 static const char *const N_WT_FMODE[] = {"LP", "BP", "HP", "NOTCH", "PEAK"};
-static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE"};
+static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE", "WHITE", "PINK"};
 static const char *const N_WT_WARP[] = {"OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD"};
 
 /* a phase warp (E10): the wave read at a reshaped position. ph Q32, amt 0..127 (0: ph itself).
@@ -38,9 +38,9 @@ static inline uint32_t wt_warp(uint32_t warp, uint32_t ph, uint32_t amt)
 }
 
 /* the sub oscillator's shape (E5, as the SHRUB guide lists them): ph Q32, one cycle */
-static inline int32_t wt_sub(uint32_t shape, uint32_t ph)
+static inline int32_t wt_sub(uint32_t shape, uint32_t ph, int32_t *pink_state)
 {
-    switch (shape % 6u) {
+    switch (shape % 8u) {
     case 1: {                                     /* TRIANGLE: like the sine, 0 rising at 0 */
         const int32_t a = ((int32_t)(ph >> 16) + 16384) & 0xFFFF;   /* peak at 1/4, trough at 3/4 */
         return ((a < 32768 ? a : 65535 - a) - 16384) * 2;
@@ -54,6 +54,14 @@ static inline int32_t wt_sub(uint32_t shape, uint32_t ph)
         return to < edge ? q * to / edge : q;
     }
     case 5: return (ph < 0x40000000u) ? 4096 : -4096;                          /* PULSE (1/4) */
+    case 6:                                       /* WHITE: an LCG advanced per sample (full period) */
+        *pink_state = *pink_state * 1664525 + 1013904223;
+        return (int32_t)((uint32_t)*pink_state >> 19) - 4096;
+    case 7: {                                     /* PINK: white averaged down (a one-pole, per voice) */
+        *pink_state = *pink_state * 1664525 + 1013904223;
+        pink_state[1] += (((int32_t)((uint32_t)*pink_state >> 19) - 4096) - pink_state[1]) >> 2;
+        return pink_state[1] * 2;
+    }
     default: return osc_sine(ph);                                               /* SINE */
     }
 }
@@ -164,7 +172,7 @@ static void wt_note_on(track_t *t, voice_t *v)
     v->ph[0] = 0;
     v->ph[1] = 0x20000000u;              /* a little apart: the two oscs do not start in phase */
     v->s[0] = v->s[1] = 0;               /* the filter */
-    v->s[2] = v->s[4] = 0;               /* the LFO: its phase, and its held value */
+    v->s[2] = v->s[4] = v->s[5] = 0;     /* the LFO's phase and held value; the pink noise's state */
     v->s[3] = -1;                       /* a step number no phase has: the first sample takes one */
 }
 
@@ -225,7 +233,7 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         }
         v->ph[0] += m->inc;
         v->ph[1] += binc;
-        sub = wt_sub((uint32_t)p[P_E5], v->ph[0] / 2u) * p[P_E4] / 256;
+        sub = wt_sub((uint32_t)p[P_E5], v->ph[0] / 2u, &v->s[5]) * p[P_E4] / 256;
     }
 }
 
@@ -261,7 +269,7 @@ static const engine_t ENG_WT = {
         {"MIX", F_PCT, 0, 127, 127, 0, 0},     /* E2 */
         {"B OFF", F_PCT, 0, 127, 60, 0, 0},    /* E3 */
         {"SUB", F_PCT, 0, 127, 0, 0, 0},       /* E4 */
-        {"SUB SH", F_ENUM, 0, 5, 0, N_WT_SUB, 0},   /* E5 */
+        {"SUB SH", F_ENUM, 0, 7, 0, N_WT_SUB, 0},   /* E5 (6/7: white / pink noise) */
         {"RES", F_PCT, 0, 127, 40, 0, 0},      /* E6 */
         {"ENV>F", F_PCT, 0, 127, 0, 0, 0},     /* E7: ENV 2 to cutoff */
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */

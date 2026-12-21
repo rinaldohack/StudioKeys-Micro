@@ -5969,12 +5969,22 @@ static int test_wt_loaded(void)
     wt_scan();
     bad += check("WT loaded: a bad header falls back to the harmonic presets", wt_frames == 0);
     {   /* the sub's shapes: the phases the guide's pictures pin (TRI 0 rising, peak at 1/4) */
+        int32_t pk = 0, wn = 0, wb = 0;
         bad += check("WT sub: TRI is 0 rising, peaking at a quarter, troughing at three quarters",
-                     wt_sub(1u, 0) == 0 && wt_sub(1u, 0x40000000u) > 32000 && wt_sub(1u, 0xC0000000u) < -32000);
+                     wt_sub(1u, 0, &pk) == 0 && wt_sub(1u, 0x40000000u, &pk) > 32000 && wt_sub(1u, 0xC0000000u, &pk) < -32000);
         bad += check("WT sub: SQR holds + then -, PULSE is a quarter high, SAW crosses 0 at half",
-                     wt_sub(2u, 0) == 4096 && wt_sub(2u, 0x80000000u) == -4096 &&
-                         wt_sub(5u, 0) == 4096 && wt_sub(5u, 0x40000000u) == -4096 &&
-                         wt_sub(3u, 0x80000000u) == 0);
+                     wt_sub(2u, 0, &pk) == 4096 && wt_sub(2u, 0x80000000u, &pk) == -4096 &&
+                         wt_sub(5u, 0, &pk) == 4096 && wt_sub(5u, 0x40000000u, &pk) == -4096 &&
+                         wt_sub(3u, 0x80000000u, &pk) == 0);
+        {   /* the noise: bounded, and it moves (a sequence first, then the checks) */
+            int32_t wv[64];
+            uint32_t k, diff = 0;
+            for (k = 0; k < 64u; k++) wv[k] = wt_sub(6u, k * 0x029BE9B1u, &wn);
+            for (k = 0; k < 64u; k++) wb |= wv[k] > 4096 || wv[k] < -4096;
+            for (k = 1; k < 64u; k++) diff += wv[k] != wv[k - 1u];
+            wb |= diff < 32u;
+        }
+        bad += check("WT sub: WHITE noise is bounded and moves", !wb);
     }
     {   /* the phase warps (E10): amt 0 is the plain phase; at full amount each warp reshapes
          * some of the cycle (MIRROR and FOLD map the first half to itself: that is what they are) */
