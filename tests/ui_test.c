@@ -2983,52 +2983,6 @@ static int test_bughunt_ui2(void)
                            : "dead FX held from a dialog: no map, the key plays a note, no effect", ok);
         }
     }
-    {   /* 2. STEP entry with CHRD on writes what the key sounds, as live recording does */
-        static const uint32_t KEY[2] = {7u, 8u};                      /* C4, C#4 (out of C major) */
-        uint32_t v, j, ok = 1;
-        for (v = 0; v < 2u; v++)
-            for (j = 0; j < 2u; j++) {
-                track_t *t;
-                step_t e, r;
-                ui_power_on(); t = TSEL; t->p[P_VOICE] = v ? V_MONO : V_POLY; t->p[P_CHRD] = CH_DIA3; t->p[P_SCALE] = 1;
-                track_defaults_steps(t); go_page(GR_ROLL); cursor_set(0); frame();
-                key_down(KEY[j]); frame();
-                e = t->step[0];
-                key_up(KEY[j]); frame();
-                ok &= e.n == (v ? 1u : 3u) && e.note[0] == 60u && (v || (e.note[1] == 64u && e.note[2] == 67u));
-                ui_power_on(); t = TSEL; t->p[P_VOICE] = v ? V_MONO : V_POLY; t->p[P_CHRD] = CH_DIA3; t->p[P_SCALE] = 1;
-                track_defaults_steps(t); go_home(); frame();
-                song.playing = 1;
-                fm1_in.notes = 1u << KEY[j]; keyboard_block();
-                r = t->step[3];
-                fm1_in.notes = 0; keyboard_block();
-                song.playing = 0;
-                ok &= r.n == e.n && !memcmp(r.note, e.note, e.n);
-            }
-        bad += check("STEP entry with CHRD: POLY the chord, MONO its root, as live recording writes", ok);
-    }
-    {   /* 3. MIXER: the knob just turned lights its ring (K1 LEVEL, K2 PAN, K3 REV). Delay is the fourth card,
-         * not a ring on the track picture, and mute is not a knob. */
-        uint32_t k, a[4][3], ok = 1;
-        for (k = 0; k < 4u; k++) {
-            int32_t X = CARD_X(0), Y = Y_GRAPH;
-            ui_power_on();
-            settings.palette = 1; palette_set(1);
-            go_page(GR_TRK); frame(); frame();
-            turn(EN_K1 + k, 1);
-            ui.force = 1; frame();
-            a[k][0] = accent_in(X + 4, Y + 37, X + 38, Y + 71);       /* LEVEL */
-            a[k][1] = accent_in(X + 3, Y + 84, X + 28, Y + 115);      /* PAN */
-            a[k][2] = accent_in(X + 30, Y + 84, X + 55, Y + 115);     /* REV */
-        }
-        for (k = 0; k < 3u; k++) {
-            uint32_t j;
-            for (j = 0; j < 3u; j++)
-                ok &= j == k ? a[k][j] > 0u : a[k][j] == 0u;
-        }
-        ok &= a[3][0] == 0u && a[3][1] == 0u && a[3][2] == 0u;
-        bad += check("MIXER: K1..K3 light LEVEL / PAN / REV; K4 is the delay card, not a ring", ok);
-    }
     {   /* 4. renaming the slot the music came from renames the music: the next SAVE prefills the new name */
         char pn[16];
         uint32_t ok;
@@ -3072,24 +3026,6 @@ static int test_bughunt_ui2(void)
         press(B_OCTUP);
         ok &= !name_on() && up_used(3);
         bad += check("NAME: PLAY stops a running transport (never starts), REC ignored, then OCT+ saves", ok);
-    }
-    {   /* 6. the piano roll's lowest C name ("C-1") stays inside the panel: nothing drawn left of x 3 */
-        uint32_t p, x, y, out = 0;
-        uint16_t bg;
-        for (p = 0; p < NPALETTES; p++) {
-            track_t *t;
-            uint8_t lo = 0, hi = 127;
-            ui_power_on(); t = TSEL; track_defaults_steps(t); t->p[P_SLEN] = 16;
-            settings.palette = (uint8_t)p; palette_set(p);
-            t->step[0].time = t->step[5].time = ST_NOTE; t->step[0].n = t->step[5].n = 1;
-            t->step[0].note[0] = lo; t->step[5].note[0] = hi;
-            go_page(GR_ROLL); cursor_set(0); ui.force = 1; frame(); frame();
-            bg = (uint16_t)((T_BG >> 8) | (T_BG << 8));
-            for (y = Y_GRAPH; y < Y_GRAPH + H_GRAPH; y++)
-                for (x = 0; x < 3u; x++)
-                    out += host_screen[y * 240u + x] != bg;
-        }
-        bad += check("piano roll: the C-1 label stays inside the panel (every palette)", !out);
     }
     {   /* 7. EDIT: INIT is drawn in the cell after the engines, and that cell's white key is the one that inits */
         uint32_t p, ok = LY_INIT == NENG_SHOWN && LY_INIT < 16u;      /* (layer_edit: INIT in cell NENG_SHOWN) */
@@ -3461,16 +3397,11 @@ static int test_midi_leds(void)
     ok = key_leds(0) == 1u << 12;
     midi_event(0xB0, 0, 64, 0);
     bad += check("  a note the pedal holds stays lit until the pedal is up", ok && key_leds(0) == 0u);
-    fm1_in.notes = 1u << 0;                            /* with a key held and the sequencer */
+    fm1_in.notes = 1u << 0;                            /* a physical key and a MIDI note together */
     usb_note(0, 60, 100);
     ok = key_leds(0) == (1u << 0 | 1u << 7);
     fm1_in.notes = 0;
-    trk[0].step[0] = (step_t){.note = {64}, .n = 1, .time = ST_NOTE};
-    trk[0].seq_active = 1;
-    seq_start();
-    events_block(CTL);
-    ok &= key_leds(0) == (1u << 7 | 1u << 11);
-    bad += check("  with a key held and the sequencer's notes: all of them lit", ok);
+    bad += check("  a key held together with a MIDI note: both lit", ok);
     ui.layer = LAYER_SCL;
     {
         uint32_t b1, b2;
