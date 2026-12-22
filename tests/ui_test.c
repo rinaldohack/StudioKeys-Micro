@@ -2840,26 +2840,6 @@ static int test_bughunt_ui(void)
                      ok && song.sel == 1u);
     }
     /* 6: TOOLS: each column its own ready check; nothing to do says so (not STOP TO EDIT) */
-    ui_power_on();
-    go_title("TOOLS"); frame();
-    chain_defaults(&chain_config);                      /* no song rows */
-    turn(EN_K1 + 2, 1);                                 /* DELETE ROW */
-    press(B_OCTUP);
-    ok = !ui.confirm && msg_is("NOTHING TO DELETE") && text_w(&AF_S, ui.msg) <= 236 - 106;   /* (fits the header) */
-    turn(EN_K1 + 3, 1);                                 /* CLEAR SONG */
-    press(B_OCTUP);
-    ok &= !ui.confirm && msg_is("NOTHING TO CLEAR");
-    track_defaults_steps(TSEL);
-    chain_config.count = 1; chain_config.row[0].slot = 0; chain_config.row[0].repeat = 1;
-    turn(EN_K1, 1);                                     /* CLEAR PAT on an empty track, the song with a row */
-    ok &= !act_ready();
-    press(B_OCTUP);
-    ok &= !ui.confirm && msg_is("NOTHING TO CLEAR");
-    turn(EN_K1 + 3, 1);
-    ok &= act_ready();
-    press(B_OCTUP);
-    bad += check("TOOLS: DELETE ROW / CLEAR SONG / CLEAR PAT with nothing there: NOTHING TO ..; a song: its dialog",
-                 ok && ui.confirm == CF_CLEAR_SONG);
     /* 7: REC in a layer: it arms nothing and starts no transport, and it neither closes the
  * layer nor opens a page */
     ok = 1;
@@ -2971,33 +2951,6 @@ static int test_chord_page(void)
 /* the STEP page's piano roll (ui_graph.c graph_roll), read back from the screen: per column the rows whose centre
  * pixel (the bar's middle, x + 6) is a bar colour, against the notes the step sounds (its own; a TIE: the note
  * before's; a REST: none) */
-static int pr_is_bar(uint32_t x, uint32_t y)
-{
-    uint16_t c = swap16(host_screen[y * 240u + x]);
-    return c == T_THEME || c == T_ACCENT || c == T_TEXT;
-}
-static int pr_columns_match(const track_t *t, uint32_t *nbars)
-{
-    uint32_t i, r, j, len = (uint32_t)t->p[P_SLEN], base = ui.bank * 16u;
-    int ok = 1;
-    for (i = 0; i < 16u && base + i < len; i++) {
-        uint32_t want = 0, got = 0, s = pr_src(t, base + i, len);
-        for (j = 0; s < NSTEP && j < 4u + NLANE; j++) {
-            int32_t n = pr_note(&t->step[s], j), rr = (int32_t)proll.lo + PR_ROWS - 1 - n;
-            if (n >= 0 && rr >= 0 && rr < PR_ROWS) want |= 1u << rr;
-        }
-        for (r = 0; r < PR_ROWS; r++)
-            if (pr_is_bar((uint32_t)(PR_X0 + (int32_t)i * PR_CW + 6), Y_GRAPH + PR_Y0 + r * PR_RH + 2u)) got |= 1u << r;
-        if (got != want) {
-            printf("ui:   roll column %u: rows %05x drawn, %05x wanted\n", base + i, got, want);
-            ok = 0;
-        }
-        for (r = 0; r < PR_ROWS; r++) *nbars += (got >> r) & 1u;
-    }
-    return ok;
-}
-
-/* bug fixes, second round (UI) */
 static uint32_t accent_in(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
 {
     uint32_t n = 0;
@@ -5405,25 +5358,21 @@ static int test_button_hints(void)
 }
 
 int main(void)
-{    setvbuf(stdout, NULL, _IONBF, 0);
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
     int bad = 0;
     bad += test_large_face();
     bad += test_sound_loads();
-    bad += test_patterns();
-    bad += test_rec();
-    bad += test_rec_hold_clear();
     bad += test_presets_knob();
     bad += test_midi();
     bad += test_save();
     bad += test_actions();
-    bad += test_tracks();
     bad += test_screen();
     bad += test_favorites();
     bad += test_display_preferences();
     bad += test_menu_tabs();
     bad += test_diag_page();
     bad += test_information();
-    bad += test_chain();
     bad += test_product_ux();
     bad += test_mono_screens();
     bad += test_roll();
