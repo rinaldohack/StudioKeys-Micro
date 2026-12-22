@@ -359,6 +359,7 @@ struct ModSlot
   Dst dst = Dst::Cutoff;
   bool bipolar = false, auxInvert = false;
   uint32_t curve = 0;                               // 0 linear, 1 exp, 2 S
+  uint32_t auxCurve = 0;                             // the AUX source's own curve (page 3)
   float amount = 0.f;
   float auxAmount = 1.f;
 };
@@ -384,7 +385,8 @@ inline float ModRun(const ModSlot& s, const ModValues& in)
   if (s.aux != Source::Count)
   {
     float a = in.Get(s.aux);
-    if (s.auxInvert) a = -a;
+    if (s.auxInvert) a = -a;                        // MODE: the aux inverted (ModCurve below clamps to 0..1)
+    a = ModCurve(s.auxCurve, a < -1 ? -1 : a > 1 ? 1 : a);   // AUX CURVE
     x *= a;
   }
   return x * s.amount;
