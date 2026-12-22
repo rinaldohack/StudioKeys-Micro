@@ -81,24 +81,27 @@ inline constexpr size_t kLfoRate0 = 44, kLfoShape0 = 46, kLfoMode0 = 48, kLfoDep
 inline constexpr size_t kModSd0 = 56, kModAmt0 = 60;
 } // namespace off
 
-inline const char* const kTableNames[9] = {
-  "FSWT/BSC", "BASIC", "ANALOG", "FORMANT", "FM BELL", "ACID", "PWM DIGI", "ORGAN", "FOLD"
+inline const char* const kTableNames[17] = {
+  "FSWT/BSC", "BASIC", "ANALOG", "FORMANT", "FM BELL", "ACID", "PWM DIGI", "ORGAN", "FOLD",
+  "HARMONIC", "VOCAL AI", "METALLIC", "SUPERSAW", "SUB HARM", "BIT STEP", "WAVEFOLD", "RESO SWP"
 };
-inline const char* const kWarpNames[26] = {
+inline const char* const kWarpNames[32] = {
   "OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD", "REV",
   "PWM", "ASYM+", "ASYM-", "QNTZ", "PD (B)", "FM (B)", "AM (B)", "RM (B)",
   "SYNC WIN", "SYNC 1/2", "BEND+/-", "ASYM+/-", "FLIP",
-  "FM (SUB)", "AM (SUB)", "RM (SUB)", "FM (NOIS)", "AM (NOIS)", "RM (NOIS)"
+  "FM (SUB)", "AM (SUB)", "RM (SUB)", "FM (NOIS)", "AM (NOIS)", "RM (NOIS)",
+  "RMAP 4SW", "RMAP 4TR", "RMAP KNE", "RMAP PK", "RMAP HLD", "RMAP SQR"
 };
-inline const char* const kFiltNames[9] = {
-  "MG LP 12", "MG LP 24", "BP 12", "HP 12", "NOTCH", "PEAK", "ACID", "COMB+", "COMB-"
+inline const char* const kFiltNames[12] = {
+  "MG LP 12", "MG LP 24", "BP 12", "HP 12", "NOTCH", "PEAK", "ACID", "COMB+", "COMB-",
+  "LP 6", "ALLPASS", "FLANGE"
 };
 inline const char* const kSubNames[6] = {"SIN", "TRI", "SQR", "SAW", "RRC", "PLS"};
 inline const char* const kNoiseNames[7] = {"WHITE", "PINK", "BROWN", "BLUE", "CRUSH", "RADIO", "SID"};
 inline const char* const kLfoShapes[7] = {"SIN", "TRI", "SAW DN", "SAW UP", "SQR", "S&H", "EXP"};
 inline const char* const kLfoModes[3] = {"FREE", "RETRIG", "ENV"};
-inline const char* const kModSrc[8] = {"NONE", "ENV2", "LFO1", "LFO2", "VEL", "NOTE", "RAND", "MODW"};
-inline const char* const kModDst[8] = {"NONE", "CUTOFF", "WT A", "WT B", "WARP", "PITCH", "RES", "LEVEL"};
+inline const char* const kModSrc[10] = {"NONE", "ENV2", "LFO1", "LFO2", "VEL", "NOTE", "RAND", "MODW", "CHAOS", "BEND"};
+inline const char* const kModDst[10] = {"NONE", "CUTOFF", "WT A", "WT B", "WARP", "PITCH", "RES", "LEVEL", "WARP B", "PAN"};
 
 /** Pack a skwt::Table into the device FSWT image (v2 = 16-bit LE <=8 frames, v1 = 8-bit <=16 frames). */
 inline bool PackFswt(const skwt::Table& tbl, std::vector<uint8_t>& out, bool bit16 = true)
@@ -156,6 +159,10 @@ struct DeskState
   bool fswtBit16 = true;
   bool patchLoaded = false;
   std::array<uint8_t, kPatchBytes> patch {};
+  std::array<float, 16> additiveHarmonics {
+    1.0f, 0.5f, 0.333f, 0.25f, 0.2f, 0.167f, 0.143f, 0.125f,
+    0.111f, 0.1f, 0.091f, 0.083f, 0.077f, 0.071f, 0.067f, 0.063f
+  };
   skwt::Table table;
   std::string tableName = "FSWT / BASIC";
   std::string status = "Ready — load a Serum .wav or generate ADDITIVE / RULE tables.";
@@ -164,6 +171,9 @@ struct DeskState
   std::function<void()> onRebuild;        /* sets mRebuildPending for sub-tab / toggle changes */
   std::function<void()> onImportWav;
   std::function<void(int)> onSynthTable;  /* 0 additive, 1 rule30, 2 rule90, 3 clear */
+  std::function<void()> onAdditiveChange; /* sets mWtAdditivePending — flushed in OnIdle */
+  std::function<void()> onSavePatch;      /* clean-room .skwt ("SKWT" + 64B wt_patch_t) */
+  std::function<void()> onLoadPatch;
 };
 
 inline void EnsurePatchLoaded(DeskState& st)
@@ -363,7 +373,7 @@ public:
       g.DrawLine(pal::kGrid, mRECT.L + 2.f, y, mRECT.R - 2.f, y, 0, 0.8f);
     }
 
-    const int ft = mState.patch[off::kFltType] % 9;
+    const int ft = mState.patch[off::kFltType] % 12;
     const float cut = std::clamp((float) sk_host_get_param(mCutParam) / 127.f, 0.04f, 0.96f);
     const float res = std::clamp((float) mState.patch[off::kFltRes] / 127.f, 0.f, 1.f);
     const float qBoost = 0.0f + res * 0.44f;
@@ -410,6 +420,18 @@ public:
         {
           const float freq = (ft == 7 ? 0.0f : 3.14159f) + u * (10.f + cut * 28.f);
           mag = 0.42f + (0.22f + res * 0.34f) * (0.5f + 0.5f * std::cos(freq));
+          break;
+        }
+        case 9: /* LP 6 */
+          mag = 1.f / std::sqrt(1.f + std::pow(std::max(0.f, u / cut), 2.f));
+          break;
+        case 10: /* ALLPASS (flat mag, dispersive phase notch hint) */
+          mag = 0.58f - 0.14f * std::sin((u - cut) * 18.f) * std::exp(-d * d * 40.f);
+          break;
+        case 11: /* FLANGE */
+        {
+          const float freq = u * (16.f + cut * 34.f);
+          mag = 0.50f + (0.26f + res * 0.24f) * std::cos(freq);
           break;
         }
       }
@@ -874,7 +896,7 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
       const size_t lvlOff = isB ? off::kBLvl : off::kALvl;
 
       /* Header table selector */
-      attach(new WtCycleBtn(IRECT(p.L + 48.f, p.T + 2.f, p.R - 6.f, p.T + 18.f), kTableNames, 9,
+      attach(new WtCycleBtn(IRECT(p.L + 48.f, p.T + 2.f, p.R - 6.f, p.T + 18.f), kTableNames, 17,
         pal::kCyan, [getU, tOff]() { return getU(tOff); }, [setU, tOff](int v) { setU(tOff, v); }));
 
       /* Compact pitch strip (OCT / SEMI / FINE) */
@@ -897,7 +919,7 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
       attach(new WtDial(deck.GetGridCell(0, 1, 5).GetPadded(-1.f), "WT POS", pal::kCyan,
         [getU, pOff]() { return getU(pOff); }, [setU, pOff](int v) { setU(pOff, v); }, 0, 127));
       const IRECT wCell = deck.GetGridCell(1, 1, 5).GetPadded(-1.f);
-      attach(new WtCycleBtn(wCell.GetCentredInside(wCell.W(), 22.f), kWarpNames, 26, pal::kGold,
+      attach(new WtCycleBtn(wCell.GetCentredInside(wCell.W(), 22.f), kWarpNames, 32, pal::kGold,
         [getU, wOff]() { return getU(wOff); }, [setU, wOff](int v) { setU(wOff, v); }));
       attach(new WtDial(deck.GetGridCell(2, 1, 5).GetPadded(-1.f), "AMT", pal::kCyan,
         [getU, waOff]() { return getU(waOff); }, [setU, waOff](int v) { setU(waOff, v); }, 0, 127));
@@ -928,7 +950,7 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
     /* FILTER column */
     const IRECT pF = colF.GetPadded(-2.f);
     attach(new WtModulePanel(pF, "FILTER", pal::kCyanAlt, 20.f));
-    attach(new WtCycleBtn(IRECT(pF.L + 50.f, pF.T + 2.f, pF.R - 44.f, pF.T + 18.f), kFiltNames, 9,
+    attach(new WtCycleBtn(IRECT(pF.L + 50.f, pF.T + 2.f, pF.R - 44.f, pF.T + 18.f), kFiltNames, 12,
       pal::kCyanAlt, [getU]() { return getU(off::kFltType); },
       [setU](int v) { setU(off::kFltType, v); }));
     attach(new WtTogglePill(IRECT(pF.R - 41.f, pF.T + 2.f, pF.R - 4.f, pF.T + 18.f), "KTRK",
@@ -1026,7 +1048,7 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
     attach(new WtDial(lDeck.GetGridCell(3, 1, 5).GetPadded(-1.f), "SMTH", pal::kCyan,
       [getU, k]() { return getU(off::kLfoSmooth0 + k); }, [setU, k](int v) { setU(off::kLfoSmooth0 + k, v); }));
     attach(new WtCycleBtn(lDeck.GetGridCell(4, 1, 5).GetCentredInside(lDeck.W() / 5.f - 4.f, 22.f),
-      kModDst, 8, pal::kGold, [getU, k]() { return getU(off::kLfoDest0 + k); },
+      kModDst, 10, pal::kGold, [getU, k]() { return getU(off::kLfoDest0 + k); },
       [setU, k](int v) { setU(off::kLfoDest0 + k, v); }));
 
     /* MOD MATRIX (4 slots) */
@@ -1037,14 +1059,14 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
       const IRECT row = mArea.GetGridCell(i, 4, 1).GetPadded(-3.f);
       const size_t sdOff = off::kModSd0 + (size_t) i;
       const size_t aOff = off::kModAmt0 + (size_t) i;
-      attach(new WtCycleBtn(row.GetFromLeft(row.W() * 0.28f).GetPadded(-2.f), kModSrc, 8, pal::kCyan,
+      attach(new WtCycleBtn(row.GetFromLeft(row.W() * 0.28f).GetPadded(-2.f), kModSrc, 10, pal::kCyan,
         [&st, sdOff]() { return (int) (st.patch[sdOff] & 0x0Fu); },
         [&st, sdOff](int v) {
           st.patch[sdOff] = (uint8_t) ((st.patch[sdOff] & 0xF0u) | (uint8_t) (v & 0x0F));
           if (st.onPatchEdit) st.onPatchEdit();
         }));
       const IRECT mid = row.GetReducedFromLeft(row.W() * 0.28f).GetFromLeft(row.W() * 0.28f).GetPadded(-2.f);
-      attach(new WtCycleBtn(mid, kModDst, 8, pal::kGold,
+      attach(new WtCycleBtn(mid, kModDst, 10, pal::kGold,
         [&st, sdOff]() { return (int) ((st.patch[sdOff] >> 4) & 0x0Fu); },
         [&st, sdOff](int v) {
           st.patch[sdOff] = (uint8_t) ((st.patch[sdOff] & 0x0Fu) | (uint8_t) ((v & 0x0F) << 4));
@@ -1078,16 +1100,70 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
     attach(new WtTogglePill(btns.GetGridCell(4, 1, 5).GetPadded(-2.f), "CLEAR", pal::kOrange,
       []() { return false; }, [&st](bool) { if (st.onSynthTable) st.onSynthTable(3); }));
 
-    const IRECT fmtRow = g.GetReducedFromTop(44.f).GetFromTop(26.f);
-    attach(new WtTogglePill(fmtRow.GetGridCell(0, 1, 2).GetPadded(-2.f), "FSWT v2 · 16-BIT (8F)",
+    const IRECT fmtRow = g.GetReducedFromTop(42.f).GetFromTop(24.f);
+    attach(new WtTogglePill(fmtRow.GetGridCell(0, 1, 4).GetPadded(-1.5f), "FSWT v2 16B",
       pal::kGold, [&st]() { return st.fswtBit16; },
       [&st](bool) { st.fswtBit16 = true; if (st.onRebuild) st.onRebuild(); }));
-    attach(new WtTogglePill(fmtRow.GetGridCell(1, 1, 2).GetPadded(-2.f), "FSWT v1 · 8-BIT (16F)",
+    attach(new WtTogglePill(fmtRow.GetGridCell(1, 1, 4).GetPadded(-1.5f), "FSWT v1 8B",
       pal::kGold, [&st]() { return !st.fswtBit16; },
       [&st](bool) { st.fswtBit16 = false; if (st.onRebuild) st.onRebuild(); }));
+    attach(new WtTogglePill(fmtRow.GetGridCell(2, 1, 4).GetPadded(-1.5f), "SAVE .SKWT",
+      pal::kLime, []() { return false; },
+      [&st](bool) { if (st.onSavePatch) st.onSavePatch(); }));
+    attach(new WtTogglePill(fmtRow.GetGridCell(3, 1, 4).GetPadded(-1.5f), "LOAD .SKWT",
+      pal::kCyan, []() { return false; },
+      [&st](bool) { if (st.onLoadPatch) st.onLoadPatch(); }));
 
-    attach(new ITextControl(g.GetReducedFromTop(80.f), st.status.c_str(),
-      IText(11.f, pal::kLabel, skmint::kFont, EAlign::Near, EVAlign::Top)));
+    class WtAdditiveBars final : public IControl
+    {
+    public:
+      WtAdditiveBars(const IRECT& bounds, DeskState& ds) : IControl(bounds), mDs(ds) {}
+
+      void Draw(IGraphics& gr) override
+      {
+        gr.FillRoundRect(pal::kScreen, mRECT, 2.f);
+        gr.DrawRoundRect(pal::kCtrlRim, mRECT, 2.f, 0, 1.f);
+        gr.DrawText(IText(9.f, pal::kLabel, skmint::kFont, EAlign::Near, EVAlign::Top),
+                    "ADDITIVE HARMONICS (1..16) — DRAG TO MORPH FSWT SLOT 0",
+                    IRECT(mRECT.L + 6.f, mRECT.T + 2.f, mRECT.R - 6.f, mRECT.T + 14.f));
+        const IRECT area = mRECT.GetReducedFromTop(16.f).GetPadded(-4.f);
+        const float bw = area.W() / 16.f;
+        for (int i = 0; i < 16; ++i)
+        {
+          const float v = std::clamp(mDs.additiveHarmonics[(size_t) i], 0.f, 1.f);
+          const float x0 = area.L + (float) i * bw + 1.5f;
+          const float x1 = x0 + std::max(2.f, bw - 3.f);
+          const float barTop = area.B - 11.f - v * std::max(8.f, area.H() - 14.f);
+          gr.FillRect(pal::kGrid, IRECT(x0, area.T, x1, area.B - 11.f));
+          gr.FillRect(v > 0.01f ? pal::kLime : pal::kCtrlRim, IRECT(x0, barTop, x1, area.B - 11.f));
+          char num[4];
+          std::snprintf(num, sizeof num, "%d", i + 1);
+          gr.DrawText(IText(8.f, pal::kLabel, skmint::kFont, EAlign::Center, EVAlign::Middle),
+                      num, IRECT(x0 - 1.f, area.B - 10.f, x1 + 1.f, area.B));
+        }
+      }
+
+      void OnMouseDown(float x, float y, const IMouseMod&) override { applyAt(x, y); }
+      void OnMouseDrag(float x, float y, float, float, const IMouseMod&) override { applyAt(x, y); }
+
+    private:
+      void applyAt(float x, float y)
+      {
+        const IRECT area = mRECT.GetReducedFromTop(16.f).GetPadded(-4.f);
+        const int idx = std::clamp((int) (((x - area.L) / std::max(1.f, area.W())) * 16.f), 0, 15);
+        const float v = std::clamp((area.B - 11.f - y) / std::max(8.f, area.H() - 14.f), 0.f, 1.f);
+        mDs.additiveHarmonics[(size_t) idx] = v;
+        if (mDs.onAdditiveChange) mDs.onAdditiveChange();
+        SetDirty(false);
+      }
+      DeskState& mDs;
+    };
+
+    const IRECT addArea = g.GetReducedFromTop(74.f).GetFromTop(std::max(56.f, g.H() - 96.f));
+    attach(new WtAdditiveBars(addArea, st));
+
+    attach(new ITextControl(g.GetFromBottom(18.f), st.status.c_str(),
+      IText(10.5f, pal::kLabel, skmint::kFont, EAlign::Near, EVAlign::Middle)));
   }
 }
 

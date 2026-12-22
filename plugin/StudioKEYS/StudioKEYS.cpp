@@ -859,7 +859,7 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     }
     else if (eng && std::strcmp(eng->name, "WTABLE") == 0)
     {
-      attach(new ITextControl(heroBody.GetFromTop(16.f), "WTABLE — SHRUB-STYLE WAVETABLE · 26 WARPS · 9 FILTERS · FSWT",
+      attach(new ITextControl(heroBody.GetFromTop(16.f), "WTABLE — 16 TABLES · 32 WARPS · 12 FILTERS · 10x10 MOD · FSWT",
         IText(12.f, skwtable::pal::kLime, skmint::kFont, EAlign::Near)));
       mWtDesk.patchLoaded = false;
       skwtable::EnsurePatchLoaded(mWtDesk);
@@ -887,9 +887,8 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         skwt::Table tbl;
         if (kind == 0)
         {
-          static const float kH[8] = {1.f, 0.5f, 0.33f, 0.25f, 0.2f, 0.16f, 0.14f, 0.12f};
-          tbl = skwt::AdditiveTable(kH, 8);
-          mWtDesk.tableName = "ADDITIVE SAW";
+          tbl = skwt::AdditiveTable(mWtDesk.additiveHarmonics.data(), 16);
+          mWtDesk.tableName = "ADDITIVE 16H";
         }
         else
         {
@@ -938,6 +937,61 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         else
         {
           mWtDesk.status = "Failed to pack/load FSWT image.";
+        }
+        mRebuildPending.store(true);
+      };
+      mWtDesk.onAdditiveChange = [this]() {
+        mWtAdditivePending.store(true);
+        mDeskDirty.store(true);
+      };
+      mWtDesk.onSavePatch = [this]() {
+        IGraphics* gr = GetUI();
+        if (!gr) return;
+        WDL_String path, dir;
+        gr->PromptForFile(path, dir, EFileAction::Save, "skwt");
+        if (!path.GetLength()) return;
+        uint8_t buf[68];
+        std::memcpy(buf, "SKWT", 4u);
+        if (sk_host_wt_patch_get(buf + 4, 64u) != 64)
+          std::memcpy(buf + 4, mWtDesk.patch.data(), 64u);
+        if (FILE* f = std::fopen(path.Get(), "wb"))
+        {
+          const bool ok = std::fwrite(buf, 1u, sizeof buf, f) == sizeof buf;
+          std::fclose(f);
+          mWtDesk.status = ok ? "Saved 68-byte .skwt patch." : "Failed writing .skwt file.";
+        }
+        else
+        {
+          mWtDesk.status = "Could not open .skwt file for writing.";
+        }
+        mRebuildPending.store(true);
+      };
+      mWtDesk.onLoadPatch = [this]() {
+        IGraphics* gr = GetUI();
+        if (!gr) return;
+        WDL_String path, dir;
+        gr->PromptForFile(path, dir, EFileAction::Open, "skwt");
+        if (!path.GetLength()) return;
+        uint8_t buf[68] = {};
+        if (FILE* f = std::fopen(path.Get(), "rb"))
+        {
+          const size_t nr = std::fread(buf, 1u, sizeof buf, f);
+          std::fclose(f);
+          if (nr == sizeof buf && std::memcmp(buf, "SKWT", 4u) == 0 && buf[4] == 1u &&
+              sk_host_wt_patch_set(buf + 4, 64u) == 0)
+          {
+            std::memcpy(mWtDesk.patch.data(), buf + 4, 64u);
+            mWtDesk.patchLoaded = true;
+            mWtDesk.status = "Loaded .skwt patch.";
+          }
+          else
+          {
+            mWtDesk.status = "Invalid .skwt patch file.";
+          }
+        }
+        else
+        {
+          mWtDesk.status = "Could not open .skwt file for reading.";
         }
         mRebuildPending.store(true);
       };
@@ -1452,8 +1506,30 @@ void StudioKEYS::OnIdle()
         sk_host_infekt_load_patch(mVirusDesk.patch.data(), 256u);
       if (mWtPatchPending.exchange(false))
         sk_host_wt_patch_set(mWtDesk.patch.data(), skwtable::kPatchBytes);
+      if (mWtAdditivePending.exchange(false))
+      {
+        skwt::Table tbl = skwt::AdditiveTable(mWtDesk.additiveHarmonics.data(), 16);
+        std::vector<uint8_t> fswt;
+        if (skwtable::PackFswt(tbl, fswt, mWtDesk.fswtBit16) &&
+            sk_host_load_wt_fswt(fswt.data(), (uint32_t) fswt.size()) == 0)
+        {
+          mWtDesk.table = std::move(tbl);
+          mWtDesk.tableName = "ADDITIVE 16H";
+          mWtDesk.status = "Updated ADDITIVE 16H (" + std::to_string(fswt[6]) +
+                           (mWtDesk.fswtBit16 ? "F FSWT v2 16-bit)." : "F FSWT v1 8-bit).");
+        }
+      }
       ApplyMintFromHost();
       gui->SetAllControlsDirty();
+    }
+    if (mPendingWtPatchArmed && !mRestoreArmed)
+    {
+      if (sk_host_wt_patch_set(mPendingWtPatch.data(), 64u) == 0)
+      {
+        mPendingWtPatchArmed = false;
+        mWtDesk.patchLoaded = false;
+        if (gui) gui->SetAllControlsDirty();
+      }
     }
 
     /* Locked-session autosave requested from the audio thread: run it here (UI
@@ -1779,6 +1855,16 @@ bool StudioKEYS::SerializeState(IByteChunk& chunk) const
   chunk.Put(&portLen);
   if (portLen)
     chunk.PutBytes(mUsbPort.data(), (int) portLen);
+  /* Tagged 64-byte WTABLE patch ("SKW1") so DAW projects restore full WT state. */
+  uint8_t wtBuf[64] = {};
+  if (sk_host_wt_patch_get(wtBuf, 64u) == 64)
+  {
+    const uint32_t wtMagic = 0x31574B53u; /* "SKW1" */
+    const uint32_t wtLen = 64u;
+    chunk.Put(&wtMagic);
+    chunk.Put(&wtLen);
+    chunk.PutBytes(wtBuf, 64);
+  }
   return true;
 }
 
@@ -1810,12 +1896,39 @@ int StudioKEYS::UnserializeState(const IByteChunk& chunk, int startPos)
       if (afterLen > 0 && len <= 255u)
       {
         if (len == 0)
+        {
           mUsbPort.clear();
+          startPos = afterLen;
+        }
         else
         {
           std::string port(len, '\0');
-          if (chunk.GetBytes(port.data(), (int) len, afterLen) > 0)
+          const int afterPort = chunk.GetBytes(port.data(), (int) len, afterLen);
+          if (afterPort > 0)
+          {
             mUsbPort = port;
+            startPos = afterPort;
+          }
+        }
+      }
+    }
+  }
+  /* Optional tagged 64-byte WTABLE patch ("SKW1"). */
+  if (startPos > 0)
+  {
+    uint32_t magic = 0;
+    const int afterMagic = chunk.GetBytes(&magic, 4, startPos);
+    if (afterMagic > 0 && magic == 0x31574B53u)
+    {
+      uint32_t len = 0;
+      const int afterLen = chunk.GetBytes(&len, 4, afterMagic);
+      if (afterLen > 0 && len == 64u)
+      {
+        const int afterWt = chunk.GetBytes(mPendingWtPatch.data(), 64, afterLen);
+        if (afterWt > 0)
+        {
+          mPendingWtPatchArmed = true;
+          startPos = afterWt;
         }
       }
     }
@@ -1834,6 +1947,11 @@ void StudioKEYS::ApplyPendingRestore()
   if (rc == 0)
   {
     mRestoreArmed = false;
+    if (mPendingWtPatchArmed && sk_host_wt_patch_set(mPendingWtPatch.data(), 64u) == 0)
+    {
+      mPendingWtPatchArmed = false;
+      mWtDesk.patchLoaded = false;
+    }
     mLastStateSig = sk_host_state_sig();   /* the desk repaints from the restored project */
     mDeskSynced = false;
     mLastDeskBuilt = -1;
