@@ -661,6 +661,10 @@ struct FxSlot
   float mix = 1.f;       // MIX: dry vs the effect's output
   float level = 1.f;     // LEVEL: the slot's output trim
   float release = 0.5f;  // RELEASE (PUMP): how much of the duck's length the swell takes
+  float gain = 0.f;     // GAIN (COMPRESSOR): makeup, 0..1
+  bool ott = false;     // OTT (COMPRESSOR): three bands instead of one
+  float z3 = 0.f;       // the OTT mid band's state
+  float otto[3] = {};   // the OTT bands' envelope followers
   Mode mode = Thru;
   bool on = false;
   void MoveUp(FxSlot& above) { const FxSlot t = above; above = *this; *this = t; }   // MOVE: swap with the slot above
@@ -762,10 +766,29 @@ struct FxRack
         return x + 0.5f * y;
       }
       case FxModule::Compressor: { // a peak follower squashing the loud part
+        /* OTT: three bands (the one-pole's low, its mid residue, the high), each compressed
+         * harder than the single band; GAIN is the makeup on either */
+        if (s.ott) {
+          const float lo = s.z1 + (x - s.z1) * 0.05f;
+          s.z1 = lo;
+          const float midRaw = x - lo;
+          const float mid = s.z3 + (midRaw - s.z3) * 0.2f;
+          s.z3 = mid;
+          const float hi = midRaw - mid;
+          float y = 0;
+          const float bands[3] = {lo, mid, hi};
+          for (int k = 0; k < 3; k++) {
+            const float ab = std::abs(bands[k]);
+            float& st = s.otto[k];
+            st = ab > st ? ab : st * 0.999f;              // each band its own follower
+            y += bands[k] / (1.f + st * (1.f + 6.f * m));  // a stronger ratio, upward-ish
+          }
+          return y * (1.f + 3.f * s.gain);
+        }
         const float env = std::abs(x) > s.z2 ? std::abs(x) : s.z2 * 0.999f;
         s.z2 = env;
         const float g = 1.f / (1.f + env * (0.5f + 3.f * m));
-        return x * g;
+        return x * g * (1.f + 3.f * s.gain);
       }
       case FxModule::Reverb: {      // a short diffuse tail: three combs over one line
         const uint32_t n1 = 37u, n2 = 53u, n3 = 71u;

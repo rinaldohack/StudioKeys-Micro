@@ -1109,6 +1109,22 @@ int main()
       const int slow = pumpLow(60.f), fast = pumpLow(240.f);
       check("fx: the PUMP follows the tempo (more ducks at a faster one)", fast > slow && slow > 0);
     }
+    {   // the COMPRESSOR's OTT and GAIN: each changes the output
+      auto compRun = [](bool ott, float gain) {
+        skwt::FxRack cx;
+        cx.slot[0].module = skwt::FxModule::Compressor;
+        cx.slot[0].on = true;
+        cx.slot[0].move = 0.8f;
+        cx.slot[0].ott = ott;
+        cx.slot[0].gain = gain;
+        double acc = 0;
+        for (int i = 0; i < 256; i++)
+          acc += std::abs(cx.Run(0.6f * std::sin((float) i * 0.3f)));
+        return acc;
+      };
+      const double plain = compRun(false, 0.f), ott = compRun(true, 0.f), gained = compRun(false, 0.5f);
+      check("fx: the COMPRESSOR's OTT and GAIN change the output", ott != plain && gained > plain);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
