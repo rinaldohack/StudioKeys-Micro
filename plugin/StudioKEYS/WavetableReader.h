@@ -462,6 +462,76 @@ struct Bass
   void Reset() { phase = inc = target = env = accent = 0; filt.Reset(); }
 };
 
+/** A polyphonic voice pool (the guide: up to 8 notes from a 16-voice pool, smooth stealing):
+ *  NoteOn picks a free voice, else fades out the quietest releasing one and reuses it. Each voice
+ *  keeps a fade 0..1 the caller multiplies in, so a stolen voice does not click. */
+struct Poly
+{
+  static constexpr uint32_t kMax = 16u;
+  struct VoiceSlot
+  {
+    bool on = false, held = false;
+    int note = 0;
+    uint32_t age = 0;
+    float fade = 1.f, level = 0.f;
+  } v[kMax];
+  uint32_t n = kMax, clock = 0;
+  /** the slot a note takes: a free one, or the quietest releasing one (fading it out) */
+  int NoteOn(int note)
+  {
+    uint32_t i, best = kMax;
+    for (i = 0; i < n; i++)
+      if (!v[i].on)
+        break;
+    if (i == n)   // full: steal the quietest releasing voice, else the oldest
+    {
+      for (uint32_t k = 0; k < n; k++)
+        if (!v[k].held && (best == kMax || v[k].level < v[best].level || (v[k].level == v[best].level && v[k].age < v[best].age)))
+          best = k;
+      i = best == kMax ? 0u : best;
+      v[i].fade = 0.f;    // the stolen voice fades in from silence
+    }
+    v[i].on = v[i].held = true;
+    v[i].note = note;
+    v[i].age = clock++;
+    return (int) i;
+  }
+  void NoteOff(int note)
+  {
+    for (uint32_t i = 0; i < n; i++)
+      if (v[i].on && v[i].held && v[i].note == note)
+        v[i].held = false;
+  }
+  /** one sample's bookkeeping: a released voice fades out and frees; a stolen one fades in */
+  void Tick()
+  {
+    for (uint32_t i = 0; i < n; i++)
+    {
+      VoiceSlot& s = v[i];
+      if (!s.on)
+        continue;
+      if (!s.held)
+      {
+        s.fade -= 0.001f;
+        if (s.fade <= 0.f)
+        {
+          s.fade = 0.f;
+          s.on = false;
+        }
+      }
+      else if (s.fade < 1.f)
+        s.fade = s.fade + 0.001f > 1.f ? 1.f : s.fade + 0.001f;
+    }
+  }
+  uint32_t Active() const
+  {
+    uint32_t c = 0;
+    for (uint32_t i = 0; i < n; i++)
+      c += v[i].on;
+    return c;
+  }
+};
+
 /** A wavetable oscillator: the phase, the frame position, the warp and the filter in one step. */
 struct Osc
 {

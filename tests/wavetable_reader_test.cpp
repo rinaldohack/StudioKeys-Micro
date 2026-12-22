@@ -1453,6 +1453,21 @@ int main()
         check("bass: sounds, decays, and an accent is louder",
               pk > 0.f && e1 < e0 && pkAcc > pkNorm);
       }
+      {   // POLY: a free voice per note; when full, the quietest releasing one is stolen and fades
+        skwt::Poly po;
+        po.n = 2;
+        const int a = po.NoteOn(60), b = po.NoteOn(64);
+        po.v[a].level = 0.5f;
+        po.v[b].level = 0.1f;
+        po.NoteOff(60);
+        po.NoteOff(64);
+        const int c = po.NoteOn(67);            // full of released voices: steals the quieter (b)
+        check("poly: a note takes a free voice, then steals the quietest released one",
+              a == 0 && b == 1 && c == 1 && po.v[c].fade == 0.f && po.Active() == 2u);
+        for (int i = 0; i < 1001; i++) po.Tick();
+        check("poly: a stolen voice fades back in, a released one frees",
+              po.v[c].fade == 1.f && !po.v[a].on);
+      }
       }
     }
     {   // MOVE: a slot swaps with the one above
