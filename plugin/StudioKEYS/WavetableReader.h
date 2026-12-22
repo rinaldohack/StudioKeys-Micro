@@ -576,9 +576,12 @@ enum class FxModule : uint8_t
 };
 struct FxSlot
 {
+  enum Mode : uint8_t { Off, Thru, Split };   // AUX INPUT / BUS MERGE: how the two chains combine
   FxModule module = FxModule::None;
   float move = 0.5f;      // the amount, 0..1 (each module reads it its own way)
+  Mode mode = Thru;
   bool on = false;
+  void MoveUp(FxSlot& above) { const FxSlot t = above; above = *this; *this = t; }   // MOVE: swap with the slot above
   // per-slot state
   float z1 = 0, z2 = 0;   // one-pole / follower state
   float ap[4] = {};       // the phaser's four all-pass states (one each, or they collapse)
@@ -682,10 +685,14 @@ struct FxRack
         s.z2 = s.z2 + (std::abs(x) - s.z2) * 0.001f;
         return x * (1.f - m * (s.z2 > 0.5f ? 0.5f : 0.f));
       }
-      case FxModule::AuxIn:          // the side bus joins this one, by the move
-        return x + aux * m;
+      case FxModule::AuxIn:          // MODE: OFF bypasses, THRU sums the aux bus in, SPLIT the
+        if (s.mode == FxSlot::Off)    // move blends the two (the guide's three settings)
+          return x;
+        if (s.mode == FxSlot::Split)
+          return x * (1.f - m) + aux * m;
+        return x + aux;
       case FxModule::BusMerge:       // the two buses blended: 0 all this one, 1 all the aux
-        return x * (1.f - m) + aux * m;
+        return s.mode == FxSlot::Off ? x : x * (1.f - m) + aux * m;
       default:
         return x;
     }

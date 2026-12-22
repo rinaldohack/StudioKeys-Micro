@@ -747,9 +747,22 @@ int main()
     const float all_aux = ax.Run(0.2f, -0.6f);
     ax.slot[0].module = skwt::FxModule::AuxIn;
     ax.slot[0].move = 0.5f;
-    const float joined = ax.Run(0.2f, -0.6f);
-    check("fx: BUS MERGE blends (0 all dry, 1 all aux), AUX IN joins by the move",
-          std::abs(all_dry - 0.2f) < 1e-6f && std::abs(all_aux + 0.6f) < 1e-6f && std::abs(joined + 0.1f) < 1e-6f);
+    const float joined = ax.Run(0.2f, -0.6f);        // THRU: the aux bus sums in
+    ax.slot[0].mode = skwt::FxSlot::Split;
+    const float split = ax.Run(0.2f, -0.6f);          // SPLIT: the move blends
+    ax.slot[0].mode = skwt::FxSlot::Off;
+    const float bypassed = ax.Run(0.2f, -0.6f);      // OFF: bypassed
+    check("fx: BUS MERGE blends (0 all dry, 1 all aux), AUX IN THRU sums, SPLIT blends, OFF bypasses",
+          std::abs(all_dry - 0.2f) < 1e-6f && std::abs(all_aux + 0.6f) < 1e-6f &&
+          std::abs(joined + 0.4f) < 1e-6f && std::abs(split + 0.2f) < 1e-6f && std::abs(bypassed - 0.2f) < 1e-6f);
+    {   // MOVE: a slot swaps with the one above
+      skwt::FxRack mv;
+      mv.slot[0].module = skwt::FxModule::Distortion;
+      mv.slot[1].module = skwt::FxModule::Reverb;
+      mv.slot[1].MoveUp(mv.slot[0]);
+      check("fx: MOVE swaps a slot with the one above",
+            mv.slot[0].module == skwt::FxModule::Reverb && mv.slot[1].module == skwt::FxModule::Distortion);
+    }
   }
 
   {   // the phaser's four all-pass stages keep four states (one shared state collapses them to one)
