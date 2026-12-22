@@ -1070,6 +1070,7 @@ static void wt_note_on(track_t *t, voice_t *v)
     const wt_patch_t *wp = &wt_patch[tr];
     if (wt_patch[tr].ver != 1u)
         wt_patch_init_default(&wt_patch[tr]);
+    wt_sync_from_e(t);
     uint32_t rseed = (uint32_t)v->mrnd * 2654435761u ^ ((uint32_t)v->note << 16) ^ 0x9E3779B9u;
     memset(vs, 0, sizeof *vs);
     for (i = 0; i < 8u; i++) {
@@ -1157,7 +1158,7 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
 
     /* Pitch increments for OSC A, OSC B, SUB. */
     int32_t p16_a = m->pitch16 + (int32_t)wp->a_oct * 192 + (int32_t)wp->a_semi * 16 + ((int32_t)wp->a_fine >> 2) + mod_pitch;
-    int32_t p16_b = m->pitch16 + (int32_t)wp->b_oct * 192 + (int32_t)wp->b_semi * 16 + ((int32_t)wp->b_fine >> 2) + mod_pitch;
+    int32_t p16_b = m->pitch16 + (int32_t)wp->b_oct * 192 + (int32_t)wp->b_semi * 16 + ((int32_t)wp->b_fine >> 2) + mod_pitch + ((m->shape - (64 << 8)) >> 4);
     int32_t p16_s = m->pitch16 + (int32_t)wp->sub_oct * 192 + mod_pitch;
     uint32_t inc_a = tuned_inc((uint32_t)wt_clamp_i(p16_a, 0, 2047));
     uint32_t inc_b = tuned_inc((uint32_t)wt_clamp_i(p16_b, 0, 2047));
