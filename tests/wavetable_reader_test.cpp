@@ -551,6 +551,8 @@ int main()
           const bool took = mc.Cc(17, 0.6f) && mc.Cc(19, 2.f);
           check("macros: CC 16-19 set MACRO 1-4 (clamped), others are ignored",
                 took && mc.macros[1] == 0.6f && mc.macros[3] == 1.f && mc.macros[0] == 0.f && !mc.Cc(1, 0.5f));
+          check("cc sources: CC2 sets BREATH and CC5 GLIDE (the matrix sources)",
+                mc.Cc(2, 0.3f) && mc.Cc(5, 0.7f) && mc.breath == 0.3f && mc.cc5Glide == 0.7f);
         }
         check("macro targets: the slots a macro feeds are listed per macro",
               mvv.nMacroTargets[1] == 2u && mvv.macroTargets[1][0] == skwt::Dst::Cutoff &&

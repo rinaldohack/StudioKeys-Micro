@@ -930,11 +930,13 @@ struct Voice
    *  anything else is ignored here. Returns true when it was one of them. */
   bool Cc(uint32_t cc, float val01)
   {
-    if (cc < 16u || cc > 19u)
-      return false;
-    macros[cc - 16u] = val01 < 0 ? 0 : val01 > 1 ? 1 : val01;
-    return true;
+    const float c01 = val01 < 0 ? 0 : val01 > 1 ? 1 : val01;
+    if (cc >= 16u && cc <= 19u) { macros[cc - 16u] = c01; return true; }
+    if (cc == 2u) { breath = c01; return true; }     // CC2 BREATH (a wind controller)
+    if (cc == 5u) { cc5Glide = c01; return true; }   // CC5 GLIDE
+    return false;
   }
+  float breath = 0.f, cc5Glide = 0.f;   // the matrix's CC2 BREATH / CC5 GLIDE sources
   /** a key up: the next note takes the next step (the first note took step 0) */
   void NoteOff()
   {
@@ -987,6 +989,8 @@ struct Voice
       mv.v[(size_t) Source::ModWheel] = wheel;
       mv.v[(size_t) Source::Aftertouch] = aftertouch;
       mv.v[(size_t) Source::Bend] = bend;
+      mv.v[(size_t) Source::Cc2Breath] = breath;
+      mv.v[(size_t) Source::Cc5Glide] = cc5Glide;
       for (int k = 0; k < 4; k++)
         mv.v[(size_t) Source::Macro1 + (size_t)k] = macros[k];
       float mod = 0, mpitch = 0, mlevel = 0, mframe = 0, mwarp = 0, mres = 0, msub = 0, mnoise = 0;
