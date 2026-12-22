@@ -392,6 +392,19 @@ int main()
         v2.NoteOn();
         v1.Render(pl, pl, sb, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
         const float lv = se.env2.level;
+        {   // LEGATO over another note (poly): no env restart, the amp starts at sustain
+          skwt::Voice v3;
+          v3.shEnv = &se;
+          v3.legato = true;
+          se.env2.level = 0.4f;                       // a level a restart would reset
+          se.env2.Tick(1.f);                          // mid-attack, so a restart would show as Attack
+          const skwt::Adsr::Stage before = se.env2.stage;
+          v3.NoteOn();
+          check("  LEGATO over another note: the shared envs go on, the amp starts at sustain",
+                se.env2.stage == before &&
+                v3.amp.stage == skwt::Adsr::Sustain);
+          v3.NoteOff();
+        }
         v1.NoteOff();
         v1.NoteOff();                                // a second release must not free v2's hold
         const bool stillHeld = se.env2.stage != skwt::Adsr::Release && se.held == 1u;

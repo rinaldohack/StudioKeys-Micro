@@ -926,16 +926,20 @@ struct Voice
       aTgt = aInc; bTgt = bInc;
       targetSet = true;
     }
-    if (!(mono && legato && held)) {
+    const bool over = legato && (held || (shEnv && shEnv->held > 0u));   // a note played over another
+    if (!(mono && over)) {
       rnd.seed = rnd.seed * 1664525u + 1u;
       rndCut = rnd.Next() * randAmount[0];
       rndTune = rnd.Next() * randAmount[1];
       rndPan = rnd.Next() * randAmount[2];
       rndVol = rnd.Next() * randAmount[3];
       amp.NoteOn();
-      Env2().NoteOn();                             /* shared: restarts from its level */
-      Env3().NoteOn();
+      if (!over || !shEnv) {                       /* LEGATO over another note: the shared envs go on */
+        Env2().NoteOn();
+        Env3().NoteOn();
+      }
       if (shEnv) shEnv->held++;
+      if (over) amp.stage = Adsr::Sustain;          // its amp jumps to sustain rather than attacking
       for (Lfo& l : lfo)
         l.NoteOn();
       if (phaseRand) {                     // a random start phase (the osc page's RAND)
