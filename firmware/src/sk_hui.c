@@ -215,13 +215,15 @@ static void sk_hui_usb_msg(uint32_t pkt)
         return;
     }
     if ((st & 0xF0u) == 0xB0u) {
-        /* the 7-segment assignment/timecode display: CC 64-75, from 0x40, bit 6 the dot */
-        if (d1 >= 0x40u && d1 <= 0x4Bu) {
+        /* the 7-segment assignment/timecode display: CC 0x40-0x47 are the HH:MM:SS:FF digits
+         * (0x40 the rightmost), bit 6 of the value the dot; 0x48-0x4B carry the rest of the
+         * 12-digit assignment area, which this surface does not show */
+        if (d1 >= 0x40u && d1 <= 0x47u) {
             static const char seg[16] = {'0', '1', '2', '3', '4', '5', '6', '7',
                                         '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
             uint32_t dig = 7u - (d1 - 0x40u);            /* CC 0x40 is the rightmost FF digit */
             uint32_t ch = d2 & 0x0Fu;
-            if (dig < 8u && ch < 16u)
+            if (ch < 16u)
                 tc_digit[dig] = (uint8_t)seg[ch];
             {
                 uint32_t k, o = 0;                       /* HH:MM:SS:FF */
