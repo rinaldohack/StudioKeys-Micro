@@ -52,7 +52,8 @@ class StudioKEYS(ControlSurface):
             self.show_message("StudioKEYS Micro")
             self.song().add_is_playing_listener(self._push_state)
             self.song().add_record_mode_listener(self._push_state)
-            self.song().add_metronome_listener(self._push_state)
+            if hasattr(self.song(), "add_metronome_listener"):   # only newer Live versions
+                self.song().add_metronome_listener(self._push_state)
             self._push_state()
             self._push_names()
 
