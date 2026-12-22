@@ -5920,10 +5920,13 @@ static int test_wt_loaded(void)
     wt_note_on(t, v);
     wt_scan();
     bad += check("WT loaded: the samples slot's FSWT header is read (2 frames)", wt_frames && wt_nf == 2u);
-    for (k = 0; k < 4; k++)
+    for (k = 0; k < 4; k++) {
+        memset(out, 0, sizeof out);
         wt_render(t, v, out, 64, &m);
+    }
     for (i = 0; i < 64; i++) { s0 += out[i]; bad += out[i] > 60000 || out[i] < -60000; }
     t->p[P_E3] = 127;                                   /* frame 1: the opposite ramp */
+    memset(out, 0, sizeof out);
     wt_render(t, v, out, 64, &m);
     for (i = 0; i < 64; i++) s1 += out[i];
     bad += check("WT loaded: E3 sweeps to the next frame (the render moves)", s0 != 0 && s1 != 0 && s0 != s1);
@@ -5937,6 +5940,7 @@ static int test_wt_loaded(void)
         for (mode = 0; mode < 5; mode++) {
             t->p[P_E11] = (int16_t)mode;
             v->s[0] = v->s[1] = 0;
+            memset(out, 0, sizeof out);
             wt_render(t, v, out, 64, &m);
             first[mode] = out[8];
         }
@@ -5957,7 +5961,8 @@ static int test_wt_loaded(void)
         smp_user_gen++;
         wt_scan();
         bad += check("WT loaded: a version-2 header is read (16-bit frames)", wt_frames && wt_nf == 1u && wt_w == 2u);
-        v->s[0] = v->s[1] = 0;
+        wt_note_on(t, v);
+        memset(out, 0, sizeof out);
         wt_render(t, v, out, 64, &m);
         bad += check("WT loaded: 16-bit values land on the 8-bit scale (+1000 >> 8 = 3)",
                      out[0] > 0 && out[0] < 2000);
@@ -5969,10 +5974,12 @@ static int test_wt_loaded(void)
             const uint32_t inc0 = m.inc;
             m.inc = 0x400000u;
             v->s[0] = v->s[1] = 0;
+            memset(out, 0, sizeof out);
             wt_render(t, v, out, 64, &m);
             for (i = 0; i < 64; i++) off += out[i];
             t->p[P_E10] = 1;                             /* SYNC */
             v->s[0] = v->s[1] = 0;
+            memset(out, 0, sizeof out);
             wt_render(t, v, out, 64, &m);
             for (i = 0; i < 64; i++) on += out[i];
             bad += check("WT loaded: a squeezing warp changes the read (its span follows wcap)",
