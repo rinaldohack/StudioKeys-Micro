@@ -2243,7 +2243,7 @@ static int test_name(void)
     fm1_in.notes &= ~(1u << nm_black_key(NB_DEL, 0)); frame();
     bad += check("  DELETE held 0.64 s: one, then it repeats after 0.45 s, every 0.09 s (3 in all)", nm.len == 9u);
     /* the keys never sound, record or send MIDI */
-    usb.config = 1; mo = mo_w; song.rec = 1;
+    usb.config = 1; mo = mo_w;
     {
         step_t before[NSTEP];
         memcpy(before, TSEL->step, sizeof before);
@@ -2253,7 +2253,7 @@ static int test_name(void)
         key_up(white(3)); key_up(nm_black_key(NB_SPACE, 0)); frame();
         bad += check("  keys in NAME: no voice, no MIDI, nothing recorded (seq.c: song.grid 2)", ok && mo_w == mo);
     }
-    song.rec = 0; usb.config = 0;
+    usb.config = 0;
     {   /* LEDs: all 27 keys do something; the cycling key blinks */
         uint32_t a, c, t0;
         nm_tap(nm_black_key(NB_DEL, 0)); nm_tap(nm_black_key(NB_DEL, 0));
@@ -2738,14 +2738,14 @@ static int test_bughunt_ui(void)
     press(B_OCTUP);                                     /* NAME opens */
     press(B_REC);
     bad += check("REC in NAME does nothing (no arm, no transport start); NAME stays",
-                 name_on() && !song.rec && !transport_req && !song.playing);
+                 name_on() && !transport_req && !song.playing);
     ui_power_on(); hold(B_HOME); press(B_REC); press(B_PLAY);
-    bad += check("REC in the menu does nothing (then PLAY: nothing either)", ui.menu && !song.rec && !transport_req);
+    bad += check("REC in the menu does nothing (then PLAY: nothing either)", ui.menu && !transport_req);
     ui_power_on();
     up_ui(2, 5);
     go_page(GR_USER); ui.uslot = 5; press(B_OCTUP);
     press(B_REC);
-    ok = ui.confirm == CF_OVR_USER && !song.rec && !transport_req;
+    ok = ui.confirm == CF_OVR_USER && !transport_req;
     press(B_OCTUP);
     bad += check("REC in the OVERWRITE? dialog does nothing; OCT+ then opens NAME", ok && name_on());
     {   /* 2: UNDO of a sound load on an FM6 track: the track's own (edited) patch, not PTCH's factory one */
@@ -2895,7 +2895,8 @@ static int test_bughunt_ui(void)
     press(B_OCTUP);
     bad += check("TOOLS: DELETE ROW / CLEAR SONG / CLEAR PAT with nothing there: NOTHING TO ..; a song: its dialog",
                  ok && ui.confirm == CF_CLEAR_SONG);
-    /* 7: REC works in the layers, as PLAY: it arms the track (PLAY starts); the layer stays, no page */
+    /* 7: REC in a layer: it arms nothing and starts no transport, and it neither closes the
+ * layer nor opens a page */
     ok = 1;
     {
         static const uint8_t LB[4] = {B_FX, B_GLO, B_SCL, B_EDIT};
@@ -2904,12 +2905,12 @@ static int test_bughunt_ui(void)
             ui_power_on();
             btn_down(LB[i]); frame();
             press(B_REC);
-            ok &= song.rec == 1u && transport_req == 1u && ui.layer != 0u;
+            ok &= ui.layer != 0u && !transport_req;
             btn_up(LB[i]); frame();
             ok &= ui.home;
         }
     }
-    bad += check("REC in every layer: arms the track and starts PLAY; the layer stays, no page", ok);
+    bad += check("REC in every layer: inert, no transport, the layer stays, no page", ok);
     /* 8: the OCT- LED lit in the SET layers (OCT- = UNDO), OCT+ dark; FX (HOLD): the octave as usual */
     ok = 1;
     {
@@ -3080,11 +3081,11 @@ static int test_bughunt_ui2(void)
                 ok &= e.n == (v ? 1u : 3u) && e.note[0] == 60u && (v || (e.note[1] == 64u && e.note[2] == 67u));
                 ui_power_on(); t = TSEL; t->p[P_VOICE] = v ? V_MONO : V_POLY; t->p[P_CHRD] = CH_DIA3; t->p[P_SCALE] = 1;
                 track_defaults_steps(t); go_home(); frame();
-                song.rec = 1; song.playing = 1; t->seq_idx = 3; t->seq_pos = 0;
+                song.playing = 1;
                 fm1_in.notes = 1u << KEY[j]; keyboard_block();
                 r = t->step[3];
                 fm1_in.notes = 0; keyboard_block();
-                song.rec = 0; song.playing = 0;
+                song.playing = 0;
                 ok &= r.n == e.n && !memcmp(r.note, e.note, e.n);
             }
         bad += check("STEP entry with CHRD: POLY the chord, MONO its root, as live recording writes", ok);
@@ -3142,12 +3143,12 @@ static int test_bughunt_ui2(void)
         press(B_PLAY); frame();
         ok &= !transport_req && !song.playing && name_on();          /* stopped: PLAY starts nothing */
         press(B_REC); frame();
-        ok &= !song.rec && !transport_req && name_on();
+        ok &= !transport_req && name_on();
         song.playing = 1;                                             /* an external MIDI Start / the editor */
         press(B_OCTUP);
         ok &= name_on() && msg_is("STOP TO SAVE");
         press(B_REC); frame();
-        ok &= !song.rec && !transport_req;
+        ok &= !transport_req;
         press(B_PLAY); frame();
         ok &= transport_req == 2u && name_on();                       /* PLAY stops it, NAME stays */
         stop_transport();
@@ -3975,7 +3976,7 @@ static int test_layer_knob_race(void)
             int16_t *vp, c;
             uint32_t i;
             ui_power_on();
-            song.rec = 1; seq_start(); go_home(); frames(64);
+            go_home(); frames(64);
             home_param(k, &vp);
             c = *vp;
             btn_down(LB[l]); frames(560);
@@ -3984,7 +3985,7 @@ static int test_layer_knob_race(void)
             btn_up(LB[l]); frames(400);
             ok &= !motion_count(TSEL) && *vp == c;
             stop_transport();
-            song.rec = 0;
+            song.playing = 0;
         }
     bad += check("  HOME with REC: FX's KNOB 1..4, GLO's KNOB 2..4 record no automation, HOME's sound stays", ok);
     /* FX LATCH: the macro stays when FX is let go, HOME's KNOB 1 never moved; FX + OCT- turns it off */
@@ -4941,7 +4942,7 @@ static int test_head_centres(void)
                 ui_power_on();
                 ui_style = (uint8_t)st; style_apply();
                 settings.palette = p; palette_set(p);
-                song.playing = s == 1u || s == 2u; song.rec = s == 1u ? 1u : 0u;
+                song.playing = s == 1u || s == 2u;
                 if (s == 2u) { chain.running = 1; chain.row = 2; }
                 if (s == 3u) { str_cpy(ui.msg, "SAVED 03 BASS", sizeof ui.msg); ui.msg_t = 100; }
                 if (s == 4u) song.octave = 2;
@@ -4950,7 +4951,7 @@ static int test_head_centres(void)
                 memset(host_screen, 0, sizeof host_screen);
                 ui.force = 1; draw_head(); ui.force = 0;
                 ok &= head_centres(N[s], !st && !p);
-                chain.running = 0; ui.msg_t = 0; song.octave = 0; usb.config = 0; song.playing = song.rec = 0;
+                chain.running = 0; ui.msg_t = 0; song.octave = 0; usb.config = 0; song.playing = 0;
             }
     ui_style = ST_FLAT; style_apply();
     bad += check("header: every element's ink centred on row 12 (+-1 px), seven states, FLAT and LINE, every palette", ok);
