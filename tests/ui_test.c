@@ -6293,6 +6293,96 @@ static int test_button_hints(void)
     return bad;
 }
 
+static int test_wt_persist(void)
+{
+    int bad = 0;
+    uint8_t src[WT_PATCH_SIZE], got[WT_PATCH_SIZE], fm_src[FP_SIZE + 1u], fm_got[FM6_PACKED], fm_exp[FM6_PACKED];
+    project_t pr, pr2;
+    project_store_t st;
+    uint8_t orig_sel = song.sel;
+    uint32_t i;
+
+    ui_power_on();
+    song.sel = 0;
+    song.playing = 0;
+    host_preset(&trk[0], ENGI_WTABLE, 0);
+    memset(src, 0, sizeof src);
+    src[0] = 1u;   /* ver */
+    src[1] = 3u;   /* keytrk | sub_direct */
+    src[2] = 12u;  /* a_table = SUPERSAW */
+    src[3] = 77u;  /* a_pos */
+    src[4] = 28u;  /* a_warp = RMAP KNEE */
+    src[5] = 91u;  /* a_warp_amt */
+    src[6] = 4u;   /* a_uni */
+    src[10] = (uint8_t)(int8_t)-2;  /* a_oct (high bit set) */
+    src[13] = (uint8_t)(int8_t)-37; /* a_pan (high bit set) */
+    src[14] = 112u;/* a_level */
+    src[16] = 10u; /* b_table = VOCAL AI */
+    src[18] = 26u; /* b_warp = RMAP 4SAW */
+    src[19] = 63u; /* b_warp_amt */
+    src[20] = 2u;  /* b_uni (1..4) */
+    src[26] = 95u; /* b_level */
+    src[28] = (uint8_t)(int8_t)-1;  /* sub_oct (high bit set) */
+    src[29] = 70u; /* sub_level */
+    src[33] = 11u; /* flt_type = FLANGE */
+    src[34] = 68u; /* flt_res */
+    src[38] = (uint8_t)(int8_t)-24; /* flt_env2 (high bit set) */
+    src[39] = 0x0Du;
+    src[40] = 19u; src[41] = 61u; src[42] = 88u; src[43] = 44u; /* ENV 2 */
+    src[56] = (uint8_t)(8u | (9u << 4)); /* CHAOS -> PAN */
+    src[60] = (uint8_t)(int8_t)-45;      /* mod_amt[0] (high bit set) */
+    bad += check("WT persist: wt_patch_load accepts custom 64-byte patch",
+                 wt_patch_load(&trk[0], src, sizeof src) == 0);
+
+    /* 1. FUN8 project round-trip */
+    project_capture(&pr);
+    bad += check("WT persist: FUN8 project packs WTABLE track cleanly", proj_pack(&st, &pr));
+    bad += check("WT persist: FUN8 project imports cleanly", proj_import(&pr2, &st, sizeof st));
+    memset(&wt_patch[0], 0, sizeof wt_patch[0]);
+    wt_e_valid[0] = 0u;
+    bad += check("WT persist: project_restore_runtime succeeds", project_restore_runtime(&pr2) == 0);
+    memset(got, 0, sizeof got);
+    wt_patch_get(&trk[0], got, sizeof got);
+    {
+        int same = 1;
+        for (i = 0; i < WT_PATCH_SIZE; i++) same &= (got[i] == src[i]);
+        bad += check("WT persist: project round-trip preserves all 64 bytes (incl. high-bit int8)", same);
+    }
+
+    /* 2. User preset round-trip coexisting with FM6 in adjacent slot */
+    song.sel = 0;
+    wt_patch_load(&trk[0], src, sizeof src);
+    bad += check("WT persist: up_store WTABLE slot 80 succeeds", up_store(80u, "WT TEST") == 0 || up_store(80u, "WT TEST") == 3);
+    /* Store an FM6 preset in slot 81 */
+    host_preset(&trk[0], ENGI_FM6, 2);
+    memcpy(fm_src, fm6_patch[0], sizeof fm_src);
+    fm6_pack(fm_src, fm_exp);
+    bad += check("WT persist: up_store FM6 slot 81 succeeds", up_store(81u, "FM TEST") == 0 || up_store(81u, "FM TEST") == 3);
+
+    /* Clobber RAM WT patch and reload both slots */
+    memset(&wt_patch[0], 0, sizeof wt_patch[0]);
+    wt_e_valid[0] = 0u;
+    bad += check("WT persist: up_load WTABLE slot 80 succeeds", up_load(80u) == 0);
+    memset(got, 0, sizeof got);
+    wt_patch_get(&trk[0], got, sizeof got);
+    {
+        int same = 1;
+        for (i = 0; i < WT_PATCH_SIZE; i++) same &= (got[i] == src[i]);
+        bad += check("WT persist: user preset round-trip preserves all 64 WTABLE bytes", same);
+    }
+    bad += check("WT persist: up_load FM6 slot 81 succeeds", up_load(81u) == 0);
+    fm6_pack(fm6_patch[0], fm_got);
+    bad += check("WT persist: adjacent FM6 user preset slot remains intact",
+                 memcmp(fm_got, fm_exp, FM6_PACKED) == 0);
+
+    /* Clean up slots and restore state */
+    up_put(80u, 0);
+    up_put(81u, 0);
+    song.sel = orig_sel;
+    ui_power_on();
+    return bad;
+}
+
 int main(void)
 {    setvbuf(stdout, NULL, _IONBF, 0);
     int bad = 0;
@@ -6333,6 +6423,7 @@ int main(void)
     bad += test_synth_home_row();
     bad += test_wheel_edit_knobs();
     bad += test_wt_loaded();
+    bad += test_wt_persist();
     bad += test_bpm_lock();
     bad += test_large();
     bad += test_browse_no_pattern();

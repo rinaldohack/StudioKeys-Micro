@@ -749,7 +749,13 @@ static void project_capture(project_t *p)
         p->t[i].engine = trk[i].eng_req;
         p->t[i].preset = trk[i].preset;
         memcpy(p->t[i].step, trk[i].step, sizeof trk[i].step);
-        fm6_pack(fm6_patch[i], p->fm6[i]);
+        if (trk[i].eng_req % NENGINES == ENGI_WTABLE) {
+            uint8_t wb[WT_PATCH_SIZE];
+            wt_patch_get(&trk[i], wb, sizeof wb);
+            wt_patch_pack7(wb, p->fm6[i]);
+        } else {
+            fm6_pack(fm6_patch[i], p->fm6[i]);
+        }
     }
     p->motion = motion;
     motion_unguard(f);
@@ -877,11 +883,23 @@ static int project_restore_runtime(const project_t *input)
         t->preset = (uint8_t)(ENGINES[e]->npresets ? (s->preset >= PROJ_DEF_KEEP ? 0u : s->preset) % ENGINES[e]->npresets : 0u);
         memcpy(t->step, s->step, sizeof t->step);
         proj_steps(t->step);
-        {   /* the project's own FM6 patch, never reloaded from SLOT: F n if it is that factory patch, else OWN */
-            uint8_t v[FP_SIZE + 1u];
-            fm6_unpack(p->fm6[k], v);
-            fm6_set_patch(k, v);
-            fm6_adopt(k);
+        {   /* the project's own FM6 / WTABLE patch (128 7-bit bytes per track in FUN8) */
+            if (e == ENGI_WTABLE) {
+                uint8_t wb[WT_PATCH_SIZE];
+                wt_patch_unpack7(p->fm6[k], wb);
+                if (wb[0] == 1u) {
+                    wt_patch_load(t, wb, sizeof wb);
+                } else {
+                    wt_patch_init_default(&wt_patch[k % NPART]);
+                    wt_e_valid[k % NPART] = 0u;
+                    wt_sync_from_e(t);
+                }
+            } else {
+                uint8_t v[FP_SIZE + 1u];
+                fm6_unpack(p->fm6[k], v);
+                fm6_set_patch(k, v);
+                fm6_adopt(k);
+            }
         }
     }
     song.sel = (uint8_t)(p->sel < NTRK ? p->sel : 0u);

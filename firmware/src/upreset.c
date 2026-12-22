@@ -407,6 +407,10 @@ static int up_store(uint32_t k, const char *name)
             int u = upf_store(k, (uint32_t)(TSEL - trk));   /* (up_fm6.c) */
             if (u == 2)
                 rc = 2;
+        } else if ((rc == 0 || rc == 3) && r.engine == ENGI_WTABLE) {
+            int u = upw_store(k, (uint32_t)(TSEL - trk));   /* (up_fm6.c: WTABLE 64-byte patch) */
+            if (u == 2)
+                rc = 2;
         } else if ((rc == 0 || rc == 3) && r.engine % NENGINES == 0u) {
             va_store(k, (uint32_t)(TSEL - trk));        /* (up_va.c: ANALOG's 256-byte patch) */
         }
@@ -459,6 +463,7 @@ static int up_load(uint32_t k)
         patch_kill_now(t);
         fm1_irq_on();
         upf_track_load(t, k);                           /* FM6: the preset's own patch (up_fm6.c) */
+        upw_track_load(t, k);                           /* WTABLE: the preset's own 64-byte patch (up_fm6.c) */
         va_track_load(t, k);                            /* ANALOG: the preset's own 256-byte patch (up_va.c) */
     }
     t->user = (uint8_t)(k + 1u);
