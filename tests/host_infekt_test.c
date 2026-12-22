@@ -61,6 +61,21 @@ int main(void)
     memset(back, 0, sizeof back);
     sk_host_infekt_read_patch(back, 256u);
     if (memcmp(back, patch, 256) != 0) { printf("FAIL: a rename lost the patch\n"); fail = 1; }
+
+    /* erase, then save another patch into the same slot: the entry is reused, never stale */
+    {
+      uint8_t third[256];
+      for (i = 0; i < 256; i++) third[i] = (uint8_t)((i * 3 + 7) & 0x7F);
+      if (!sk_host_user_erase(slot)) { printf("FAIL: the erase was refused\n"); fail = 1; }
+      if (sk_host_user_used(slot)) { printf("FAIL: the erased slot still reads used\n"); fail = 1; }
+      if (!sk_host_infekt_load_patch(third, 256u)) { printf("FAIL: the third load was refused\n"); fail = 1; }
+      if (!sk_host_user_save(slot)) { printf("FAIL: the save after erase was refused\n"); fail = 1; }
+      if (!sk_host_infekt_load_patch(other, 256u)) { printf("FAIL: the scrub load was refused\n"); fail = 1; }
+      if (!sk_host_user_apply(slot)) { printf("FAIL: applying the re-saved slot was refused\n"); fail = 1; }
+      memset(back, 0, sizeof back);
+      sk_host_infekt_read_patch(back, 256u);
+      if (memcmp(back, third, 256) != 0) { printf("FAIL: the re-saved patch is not the third one\n"); fail = 1; }
+    }
   }
   printf(fail ? "FAILED\n" : "PASS\n");
   return fail;
