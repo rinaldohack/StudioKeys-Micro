@@ -347,6 +347,23 @@ int main()
         }
         check("voice: the step's TUNE shifts the pitch, its PAN moves the pair", pt && pp);
       }
+      {   // ENV 2 / ENV 3 shared: two voices on one state advance it once between them, and it
+          // releases only when the last key lifts
+        static float sb[256];
+        skwt::Voice::SharedEnv se;
+        skwt::Voice v1, v2;
+        v1.shEnv = &se;
+        v2.shEnv = &se;
+        v1.NoteOn();
+        v2.NoteOn();
+        v1.Render(pl, pl, sb, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+        const float lv = se.env2.level;
+        v1.NoteOff();
+        const bool stillHeld = se.env2.stage != skwt::Adsr::Release;
+        v2.NoteOff();
+        check("env2/3 shared: one state for the voices, released by the last key",
+              se.held == 0u && lv > 0.f && stillHeld && se.env2.stage == skwt::Adsr::Release);
+      }
       {   // RANGE scales the detune: 0 collapses the copies onto the centre
         static float rg[256];
         skwt::Voice rw;

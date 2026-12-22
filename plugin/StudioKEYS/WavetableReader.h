@@ -817,6 +817,13 @@ struct Voice
   float randAmount[4] = {0, 0, 0, 0};           // CUT, TUN, PAN, VOL depth
   Svf shared;                                  // the one filter for all notes (a voice here)
   Adsr amp, env2, env3;
+  /* ENV 2 and ENV 3 are shared by every voice of a patch (the guide: each new note restarts
+   * them from their current level, and they release when the last key is up). A caller that
+   * keeps one SharedEnv per patch sets shEnv on every voice; left null, each voice has its own. */
+  struct SharedEnv { Adsr env2, env3; uint32_t held = 0; };
+  SharedEnv* shEnv = nullptr;
+  Adsr& Env2() { return shEnv ? shEnv->env2 : env2; }
+  Adsr& Env3() { return shEnv ? shEnv->env3 : env3; }
   float env2ToCutoff = 0.f;
   Lfo lfo[4];
   Chaos chaos[2];
@@ -905,8 +912,9 @@ struct Voice
       rndPan = rnd.Next() * randAmount[2];
       rndVol = rnd.Next() * randAmount[3];
       amp.NoteOn();
-      env2.NoteOn();
-      env3.NoteOn();
+      Env2().NoteOn();                             /* shared: restarts from its level */
+      Env3().NoteOn();
+      if (shEnv) shEnv->held++;
       for (Lfo& l : lfo)
         l.NoteOn();
       if (phaseRand) {                     // a random start phase (the osc page's RAND)
@@ -917,7 +925,16 @@ struct Voice
     held = true;
   }
   /** a key up: the next note takes the next step (the first note took step 0) */
-  void NoteOff() { held = false; if (nSteps) stepIdx++; amp.NoteOff(); env2.NoteOff(); env3.NoteOff(); }
+  void NoteOff()
+  {
+    held = false;
+    if (nSteps) stepIdx++;
+    amp.NoteOff();
+    if (!shEnv || shEnv->held == 0u || --shEnv->held == 0u) {   // the shared envs release on the last key
+      Env2().NoteOff();
+      Env3().NoteOff();
+    }
+  }
 
   /** n samples at rate into out; aInc/bInc are the oscs' phase steps, cutoff/res the filter's. */
   void Render(const Play& ta, const Play& tb, float* out, uint32_t n, float rate, double aInc, double bInc,
@@ -944,8 +961,8 @@ struct Voice
       mv.v[(size_t) Source::Lfo3] = lfo[2].Tick(rate);
       mv.v[(size_t) Source::Lfo4] = lfo[3].Tick(rate);
       mv.v[(size_t) Source::Env1] = amp.level;
-      mv.v[(size_t) Source::Env2] = env2.Tick(1.f / rate);
-      mv.v[(size_t) Source::Env3] = env3.Tick(1.f / rate);
+      mv.v[(size_t) Source::Env2] = Env2().Tick(1.f / rate);
+      mv.v[(size_t) Source::Env3] = Env3().Tick(1.f / rate);
       chaos[0].Tick();
       chaos[1].Tick();
       mv.v[(size_t) Source::Chaos1X] = chaos[0].X();
@@ -975,7 +992,7 @@ struct Voice
           default: mod += c;
         }
       }
-      const float cut = cutoff + mod + env2ToCutoff * env2.level + rndCut;
+      const float cut = cutoff + mod + env2ToCutoff * Env2().level + rndCut;
       const double pmul = (1.0 + mpitch) * std::pow(2.0, (double) step().tune / 12.0);   // + the step's TUNE (semitones)
       frame += mframe;                               // its frame position, shared by both oscs
       if (frame < 0) frame = 0;
