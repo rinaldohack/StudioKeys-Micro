@@ -333,43 +333,6 @@ static int same_sound(const track_t *a, const track_t *b)
     return a->eng_req == b->eng_req && a->preset == b->preset;
 }
 
-/* the track's E values are DRUM's default kit (core.h DRUM_KIT_E: what a SAMPLE PERC sound loads as) */
-static int perc_kit(const track_t *t)
-{
-    static const int16_t KIT[8] = DRUM_KIT_E;
-    return !memcmp(&t->p[P_E0], KIT, sizeof KIT);
-}
-/* the GM drums a DRUM track plays: a kick, a snare and a closed hat each strike their lane and sound */
-static int gm_hits_play(track_t *t)
-{
-    static const uint8_t N[3] = {36, 38, 42}, L[3] = {DV_KICK, DV_SNARE, DV_HATC};
-    int32_t o[2u * CTL];
-    uint32_t k, i, b, ok = 1, m = t->p[P_MUTE], mq = song.master_q12;
-    t->p[P_MUTE] = 0;
-    song.master_q12 = 4096;                       /* (the MASTER knob: main.c; 0 in this test) */
-    for (b = 0; b < 256u && (t->xf_on || t->eng_req != t->engine); b++)   /* the engine switch done (its fade) */
-        mix_block(o, CTL);
-    for (k = 0; k < 3u; k++) {
-        uint64_t e = 0;
-        int lane = 0;
-        trk_note_on(t, N[k], 100);
-        for (b = 0; b < 16u; b++) {
-            memset(o, 0, sizeof o);
-            mix_block(o, CTL);
-            for (i = 0; i < 2u * CTL; i++)
-                e += (uint64_t)(o[i] < 0 ? -o[i] : o[i]);
-            for (i = 0; i < VOICE_POOL; i++)
-                lane |= vpool[i].part == (uint8_t)(t - trk) && vpool[i].active && vpool[i].note == N[k] &&
-                        (uint32_t)vpool[i].s[0] == L[k];
-        }
-        trk_note_off(t, N[k]);
-        ok &= ENGINES[t->engine] == &ENG_DRUM && drum_lane(N[k]) == L[k] && lane && e > 0;
-    }
-    t->p[P_MUTE] = (int16_t)m;
-    song.master_q12 = mq;
-    return (int)ok;
-}
-
 /* sounds never touch the steps; the arp, the scale, the SLICER and the pattern parameters are the track's */
 static int test_sound_loads(void)
 {

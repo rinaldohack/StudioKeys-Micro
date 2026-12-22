@@ -16,8 +16,7 @@
 #include "eng_wheel.c"
 #include "eng_grain.c"
 #include "eng_phys.c"           /* PHYS: DaisySP physical models (phys_dsp.c, MIT) */
-#include "eng_drum.c"           /* DRUM: the 8-lane kit (drum_voice.c) */
-#include "eng_grid.c"           /* the sequencer grid's lanes (was eng_drum.c), after drum_voice.c */
+#include "eng_grid.c"           /* the sequencer grid's lanes (was eng_drum.c; self-contained until Round 3) */
 #include "eng_noise.c"
 #include "eng_wt.c"             /* WAVETABLE: the SHRUB-style engine (Stage 6c) */
 #include "eng_fm6.c"            /* FM6: 6-operator FM, msfa ported (fm6_core.c, Apache-2.0) */
@@ -25,6 +24,27 @@
 #if SKM_FM4
 #include "eng_digital.c"        /* DIGITAL: four-operator FM (retired; SKM_FM4=1 builds it) */
 #endif
+
+/* The DRUM engine retired (Stage 3): its slot 10 stays (stored engine numbers are protocol), it is never
+ * offered, and every stored DRUM sound loads as SAMPLE (core.h drum_to_sample). */
+static void eng_gone_note_on(struct track *t, voice_t *v) { (void)t; (void)v; }
+static void eng_gone_render(struct track *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    (void)t; (void)v; (void)out; (void)n; (void)m;
+}
+static const engine_t ENG_DRUM_GONE = {
+    .name = "-",
+    .page_title = {"-", "-"},
+    .edit = {
+        {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0},
+        {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0},
+        {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0},
+        {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0}, {"-", F_INT, 0, 0, 0, 0, 0},
+    },
+    .note_on = eng_gone_note_on,
+    .render = eng_gone_render,
+    .knob = {P_E0, P_E1, P_E2, P_E3},
+};
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
 static const engine_t *const ENGINES[NENGINES] = {

@@ -130,11 +130,6 @@ preset/WTABLE/08_WT_SYNC efafb0ebc7fa6a83
 preset/WTABLE/09_WT_BEND- efafb0ebc7fa6a83
 preset/WTABLE/10_WT_FOLD efafb0ebc7fa6a83
 drums/drum_gm_kit 083cefd1a79c37de
-drums/kit_80 e69546287859eea4
-drums/kit_10 083cefd1a79c37de
-drums/kit_66 e69546287859eea4
-drums/kit_55 4ae96b8a59ff2c96
-drums/kit_77 4ae96b8a59ff2c96
 mode/ANALOG/POLY 7365bae4ef9bd15b
 mode/ANALOG/MONO da81366759deb983
 mode/ANALOG/LEGATO 509fa9bf1d468953

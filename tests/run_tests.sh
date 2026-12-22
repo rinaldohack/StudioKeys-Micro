@@ -76,10 +76,6 @@
 # PHYS (tests/phys_test.c): stability over the whole parameter and pitch range, the worst-case cost against
 #                   the heaviest factory preset, demos in build/phys_demo/; tests/phys_ref.cpp compares the
 #                   fixed-point models with DaisySP's float originals when DaisySP is there (DAISYSP=path).
-# DRUM (tests/drum_test.c): the drum voices (src/drum_voice.c): pitch, decay, centroid and level against
-#                   StudioKEYS's targets, the controls' directions, no clipping, DC, retriggers, the hat choke, the
-#                   kick on a small speaker; the DRUM engine (src/eng_drum.c): its key map, the 8 lanes together,
-#                   one hit per lane, the choke between lanes; the cost per voice; demos in build/drum_demo/.
 # NOISE (tests/noise_test.c): the engine (src/eng_noise.c): COLR's slope (white, pink, brown), the filter and the
 #                   register clock following the key, META periodic at the key, no DC, no clipping at the
 #                   corners, a note from silence the same twice, the cost per voice; demos in build/noise_demo/.
@@ -538,7 +534,7 @@ fi
 
 # the Virus desk's page logic (VirusDeskLogic.h) on the generated TI model: ranges, page runs,
 # the Easy Edit, the sparse byte lookup and the page gathering.
-c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -o "$OUT/virus_desk_test" tests/virus_desk_test.cpp
+c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -Ivendor/infekt -o "$OUT/virus_desk_test" tests/virus_desk_test.cpp
 run "VA desk: the TI model's ranges and pages, the Easy Edit, PageBytes" "$OUT/virus_desk_test"
 
 # editor_va.c: the ANALOG (InfeKt) patch over the editor link, both builds - the 512-byte 7-bit
