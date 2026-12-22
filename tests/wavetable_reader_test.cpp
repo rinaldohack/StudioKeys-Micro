@@ -1142,6 +1142,24 @@ int main()
       const double a0 = eqRun(0, 0, 0.f), a1 = eqRun(0, 0, 0.5f), a2 = eqRun(2, 1, 0.5f);
       check("fx: the EQ's second band and the types change the output", a1 != a0 && a2 != a1);
     }
+    {   // SLOT: only the live slots run, and MODULE sets one
+      skwt::FxRack sr;
+      sr.nSlots = 1u;
+      const bool set = sr.SetModule(0, skwt::FxModule::Distortion);
+      const bool refused = !sr.SetModule(1, skwt::FxModule::Reverb);   // past nSlots
+      sr.slot[0].move = 1.f;
+      sr.slot[1].module = skwt::FxModule::Reverb;     // past nSlots: never runs
+      sr.slot[1].on = true;
+      auto block = [&]() {
+        double acc = 0;
+        for (int i = 0; i < 128; i++) acc += std::abs(sr.Run(0.3f));
+        return acc;
+      };
+      const double one = block();                   // reverb is past the live slots
+      sr.nSlots = 2u;
+      const double two = block();                   // now it runs
+      check("fx: only the live slots run, MODULE sets one of them", set && refused && one != two);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;

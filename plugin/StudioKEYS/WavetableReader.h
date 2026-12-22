@@ -681,6 +681,16 @@ struct FxRack
 {
   static constexpr uint32_t kSlots = 7u;
   FxSlot slot[kSlots];
+  uint32_t nSlots = kSlots;       // SLOT: how many of the seven the rack runs (the rest idle)
+  /** MODULE: set a slot's effect (the rack page's knob); off past the live slots. */
+  bool SetModule(uint32_t k, FxModule md)
+  {
+    if (k >= nSlots)
+      return false;
+    slot[k].module = md;
+    slot[k].on = md != FxModule::None;
+    return true;
+  }
   float rate = 44100.f;
   float bpm = 0.f;               // the tempo for the tempo-synced modules (0: free)
   /** A note length in beats as samples at this rack's tempo and rate (0 when free-running). */
@@ -694,7 +704,9 @@ struct FxRack
   /** one sample through every on slot, in order; aux is the side bus (0 when there is none) */
   float Run(float x, float aux = 0.f)
   {
-    for (FxSlot& s : slot)
+    for (uint32_t k0 = 0; k0 < nSlots; k0++)
+    {
+      FxSlot& s = slot[k0];
       if (s.on && s.module != FxModule::None) {
         float y = One(s, x, aux, bpm, rate);
         if (s.module != FxModule::AuxIn && s.module != FxModule::BusMerge) {   // MIX and LEVEL
@@ -703,6 +715,7 @@ struct FxRack
         }
         x = y;
       }
+    }
     return x;
   }
   static float One(FxSlot& s, float x, float aux, float bpm, float rate)
