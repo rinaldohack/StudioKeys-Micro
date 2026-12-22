@@ -142,5 +142,15 @@ int main(int argc, char **argv)
         fprintf(stderr, "sy_bud follows the pot %s\n", ok ? "ok" : "WRONG");
         if (!ok) fail = 1;
     }
+    {   /* va_value's last four (EDIT 2's FATK/FDEC/FSUS/FREL) are P_E8..P_E11, not P_ED_FLT..
+         * (the envelope-to-target amounts, default 0): they were read as those and always gave 0 */
+        track_t *t = &trk[2];
+        int ok;
+        for (k = 0; k < P_COUNT; k++) t->p[k] = TP[k].def;
+        t->p[P_E8] = 37; t->p[P_E9] = 46; t->p[P_E10] = 0; t->p[P_E11] = 127;
+        ok = va_value(t, 12) == 37 && va_value(t, 13) == 46 && va_value(t, 14) == 0 && va_value(t, 15) == 127;
+        fprintf(stderr, "va_value reads E8..E11 %s\n", ok ? "ok" : "WRONG");
+        if (!ok) fail = 1;
+    }
     return fail;
 }

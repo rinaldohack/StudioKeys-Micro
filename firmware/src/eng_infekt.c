@@ -43,7 +43,9 @@ static const uint8_t va_map[VA_NPARAM] = {
 
 static int16_t va_value(const track_t *t, uint32_t k)
 {
-    int32_t v = k < 8u ? t->p[P_E0 + k] : t->p[P_ATK + (k - 8u)];
+    /* k 0..7 P_E0..P_E7; 8..11 the amp ADSR; 12..15 the engine's FATK/FDEC/FSUS/FREL (P_E8..P_E11,
+     * not P_ED_FLT..: those are the envelope-to-target amounts, another thing entirely) */
+    const int32_t v = k < 8u ? t->p[P_E0 + k] : k < 12u ? t->p[P_ATK + (k - 8u)] : t->p[P_E8 + (k - 12u)];
     return (int16_t)(v < 0 ? 0 : v > 127 ? 127 : v);
 }
 
