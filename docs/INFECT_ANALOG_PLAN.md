@@ -4,9 +4,9 @@
 
 Our ANALOG engine (`firmware/src/eng_analog.c`, 476 lines) is a hand-built VA: 2 band-limited
 oscillators, a 7-saw supersaw, sync/ring, one SVF, 8 edit params. It was always meant to stand in
-for an Access Virus TI, and the VST already treats it that way (`plugin/StudioKEYS/AnalogDesk.h`
-says "OsTIrus-inspired … layout reference only", and `ImportBay.h` maps Virus TI single dumps onto
-its 8 params).
+for an Access Virus TI, and the VST already treats it that way (`plugin/StudioKEYS/VirusDesk.h`
+is the OsTIrus-style multi-page desk, layout reference only, and `ImportBay.h` maps Virus TI single
+dumps onto its 8 params).
 
 Two upstream projects now let us do this properly instead of approximating it:
 
@@ -149,6 +149,8 @@ papered over.
   pages OSC1/OSC2/OSC3 + SUB/NOISE/RING, MIXER, FILTER, ENV, LFO, MATRIX, FX, ARP, EQ, PATCH.
   `AnalogDesk.h`'s Easy Edit survives as the one-page view (it is already the "layout reference"
   desk) and both drive the same 256-byte patch.
+  (As built: `AnalogDesk.h` was retired in Stage 4d; the Easy Edit is page 0 of `VirusDesk.h`,
+  whose page logic and model are host-tested in `VirusDeskLogic.h` / `tests/virus_desk_test.cpp`.)
 - Patch transport: the plugin already compiles the firmware natively (`host/sk_host.c`,
   `studiokeys_host.c`), so in-host it calls the engine directly; over USB to real hardware the
   patch moves as a 256-byte blob on the existing editor SysEx path (`editor.c`,
@@ -190,7 +192,7 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   (replaced by the engine shim), `fx.c` (FX port), `audio.c` (shed → `sy_shed`), `voice.c`
   (part-voice path), `storage.c`/`upreset.c`/`up_fm6.c`-style `up_va.c`, `params.c`, `app.ld`
   (arena section), `tools/build.py` (size asserts)
-- plugin: `AnalogDesk.h`, `DeskParams.h`, `ImportBay.h`, `HostEngine.h`, `StudioKEYS.cpp/.h`,
+- plugin: `VirusDesk.h` (with `VirusDeskLogic.h`), `DeskParams.h`, `ImportBay.h`, `HostEngine.h`, `StudioKEYS.cpp/.h`,
   `host/sk_host.c`, `CMakeLists.txt`
 - docs: `LICENSING.md`, `ATTRIBUTION.txt`, `VST_IMPLEMENTATION_PLAN.md` (Phase 8 already promises
   Virus TI import/export — update it to the real engine)
