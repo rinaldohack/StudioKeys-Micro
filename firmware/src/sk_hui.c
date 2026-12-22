@@ -110,20 +110,6 @@ static void skh_sysex_cmd(uint32_t cmd, const uint8_t *p, uint32_t n)
     skh_sysex_raw(d, n + 7u);
 }
 
-/* The host's connection challenge, answered (the algorithm the MCU protocol documents):
- * r0 = c0 + (c1 ^ 0x0A) - c3; r1 = (c2 >> 4) ^ (c0 + c3); r2 = c3 - (c2 << 2) ^ (c0 | c1);
- * r3 = c1 - c2 + (0xF0 ^ (c3 << 4)); every byte 7 bits. */
-static void skh_host_reply(const uint8_t *c)
-{
-    const uint8_t r[4] = {
-        (uint8_t)((c[0] + (c[1] ^ 0x0Au) - c[3]) & 0x7Fu),
-        (uint8_t)(((c[2] >> 4) ^ (c[0] + c[3])) & 0x7Fu),
-        (uint8_t)((c[3] - (c[2] << 2) ^ (c[0] | c[1])) & 0x7Fu),
-        (uint8_t)((c[1] - c[2] + (0xF0u ^ (c[3] << 4))) & 0x7Fu)
-    };
-    skh_sysex_cmd(0x02u, r, 4u);
-}
-
 /* the serial number the host sees in our connection query (7 ASCII bytes) */
 static const uint8_t skh_serial[7] = {'S', 'K', 'M', '3', '7', '0', '1'};
 
@@ -168,11 +154,10 @@ static void sk_hui_sysex(const uint8_t *d, uint32_t n)
         skh_sysex_cmd(0x01u, q, 11u);
         return;
     }
-    if (d[5] == 0x02u && n >= 18u) {                  /* host connection reply: 7 serial + 4 challenge */
-        uint8_t c[4];
-        for (i = 0; i < 4u; i++)
-            c[i] = d[13u + i];
-        skh_host_reply(c);
+    if (d[5] == 0x02u && n >= 18u) {                  /* host connection reply: 7 serial + 4 response */
+        /* The host has answered our challenge, so the connections are established: confirm it with
+         * our serial (0x03). Its response bytes are not checked; a real MCU confirms or errors (0x04). */
+        skh_sysex_cmd(0x03u, skh_serial, 7u);
         return;
     }
     if (d[5] == 0x13u) {                              /* firmware version request */

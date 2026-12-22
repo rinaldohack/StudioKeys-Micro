@@ -251,21 +251,17 @@ int main(void)
             host_out[4] == um(4u, '1', 0x10u, 0x20u) && host_out[5] == um(7u, 0x30u, 0x40u, 0xF7u));
     }
     {
-        /* host connection reply: the challenge 0x10 0x20 0x30 0x40 -> the documented response */
+        /* host connection reply (0x02): the host answered our challenge, so we confirm (0x03) with
+         * our serial - the spec's handshake, not an echo of the reply */
         static const uint8_t cr[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x02, 'A', 'B', 'C', 'D', 'E', 'F', 'G',
                                     0x10, 0x20, 0x30, 0x40, 0xF7};
-        const uint8_t c0 = 0x10, c1 = 0x20, c2 = 0x30, c3 = 0x40;
-        const uint8_t r0 = (uint8_t)((c0 + (c1 ^ 0x0A) - c3) & 0x7F);
-        const uint8_t r1 = (uint8_t)(((c2 >> 4) ^ (c0 + c3)) & 0x7F);
-        const uint8_t r2 = (uint8_t)((c3 - (c2 << 2) ^ (c0 | c1)) & 0x7F);
-        const uint8_t r3 = (uint8_t)((c1 - c2 + (0xF0 ^ (c3 << 4))) & 0x7F);
         clear();
         sysex2(cr, sizeof cr);
         frame(0);
-        bad += (uint32_t)check("host reply: the challenge is answered with the documented response",
-            host_out_n == 4u && host_out[0] == um(4u, 0xF0u, 0x00u, 0x00u) &&
-            host_out[1] == um(4u, 0x66u, 0x14u, 0x02u) && host_out[2] == um(4u, r0, r1, r2) &&
-            host_out[3] == um(6u, r3, 0xF7u, 0u));
+        bad += (uint32_t)check("host reply: answered with the connection confirmation (0x03 + serial)",
+            host_out_n == 5u && host_out[0] == um(4u, 0xF0u, 0x00u, 0x00u) &&
+            host_out[1] == um(4u, 0x66u, 0x14u, 0x03u) && host_out[2] == um(4u, 'S', 'K', 'M') &&
+            host_out[3] == um(4u, '3', '7', '0') && host_out[4] == um(6u, '1', 0xF7u, 0u));
     }
     {
         static const uint8_t ver[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x13, 0x00, 0xF7};

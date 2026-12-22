@@ -35,7 +35,7 @@ static pthread_mutex_t sk_audio_mtx = PTHREAD_MUTEX_INITIALIZER;
 #ifdef SKM_VERSION
 #undef SKM_VERSION
 #endif
-#define SKM_VERSION "v1.0.70"
+#define SKM_VERSION "v1.0.71"
 
 /* Soft-cap must be visible before voice.c is pulled in via studiokeys_host.c. */
 static int sk_unleashed;
