@@ -679,7 +679,8 @@ struct NoteRandom
 struct Voice
 {
   Osc a, b;
-  double frame = 0;                 // the shared table position (WT POS)
+  double frame = 0;                 // the matrix's frame movement (added to posBase)
+  float posBase = 0;                // WT POS: the table position in frames, the osc page's first knob
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
   SubNoise subNoise;                           // the noise shapes' LCG / pink state, per voice
@@ -789,7 +790,7 @@ struct Voice
       const double pmul = 1.0 + mpitch;               // the matrix's pitch: a ratio
       frame += mframe;                               // its frame position, shared by both oscs
       if (frame < 0) frame = 0;
-      a.frame = b.frame = frame;
+      a.frame = b.frame = posBase + frame;            // WT POS, then the matrix on top
       float x = a.Tick(ta, aInc * pmul, Remap::Flat, 0.f, 1.f, 0.f) + b.Tick(tb, bInc * pmul, Remap::Flat, 0.f, 1.f, 0.f);
       subPhase = subPhase + (float) aInc >= 1 ? subPhase + (float) aInc - 1 : subPhase + (float) aInc;
       x += subLevel * SubAt(subShape, subPhase, subNoise);

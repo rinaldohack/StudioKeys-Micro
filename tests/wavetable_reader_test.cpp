@@ -247,6 +247,23 @@ int main()
     check("  after the release the envelope is idle", v.amp.stage == skwt::Adsr::Idle && v.amp.level == 0.f);
   }
 
+  {   // WT POS (posBase): the table position is a voice control, not only the matrix's job
+    skwt::Table tf;
+    tf.frames.assign(2, std::vector<float>(2048, 0.5f));
+    for (uint32_t i = 0; i < 2048u; i++) tf.frames[1][i] = -0.5f;   // frame 1 is the inverse
+    skwt::BuildMips(tf);
+    skwt::Play pl(tf);
+    static float f0[256], f1[256];
+    skwt::Voice w;
+    w.NoteOn();
+    w.Render(pl, pl, f0, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+    w.posBase = 1.f;                               // the second frame, no matrix slot
+    w.NoteOn();
+    w.Render(pl, pl, f1, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+    check("voice: WT POS (posBase) selects the frame (frame 1 inverts frame 0)",
+          std::abs(f0[100]) > 1e-3f && f0[100] * f1[100] < 0.f);
+  }
+
   {   // the LFO modes: FREE keeps running, RETRIG restarts with a note, ENVELOPE runs once
     skwt::Lfo f, r, e;
     f.mode = skwt::Lfo::Free; r.mode = skwt::Lfo::Retrig; e.mode = skwt::Lfo::Envelope;
