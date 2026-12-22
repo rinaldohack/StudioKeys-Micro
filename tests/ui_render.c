@@ -604,7 +604,6 @@ enum { S_HOME, S_HOME_WHEEL, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NO
        S_NAME_USER, S_NAME_TYPING, S_NAME_123, S_NAME_EMPTY, S_NAME_FULL, S_NAME_PLAYING, S_PROJECT_NAMED, S_SONG_NAMED,
        S_USER_FOOT,
        S_PERF_P0, S_PERF_P1, S_PERF_P5,
-       S_ROLL_EMPTY, S_ROLL_ACID, S_ROLL_CHORDS, S_ROLL_TIES, S_ROLL_LEN32, S_ROLL_HIGH, S_ROLL_LOW, S_ROLL_WIDE, S_ROLL_PLAYING,
        S_DIAG,
        S_MOCK_HOME, S_MOCK_PRESETS, S_MOCK_SEQ, S_MOCK_DIALOG, S_MOCK_MENU, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_wheel", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
@@ -620,7 +619,6 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_wheel", "home_idle", "
     "name_user", "name_typing", "name_123", "name_empty", "name_full", "name_playing", "project_named", "song_named",
     "user_foot",
     "perf_p0", "perf_p1", "perf_p5",
-    "roll_empty", "roll_acid", "roll_chords", "roll_ties", "roll_len32_p2", "roll_high", "roll_low", "roll_wide", "roll_playing",
     "diag",
     "mock_home", "mock_presets", "mock_seq", "mock_dialog", "mock_menu"};
 
@@ -672,89 +670,6 @@ static void mock_state(int s)
  * A minor; POLY chords (Am7 F C G, tied); a line with ties, slides and accents in C major; LEN 32 on its second
  * page, playing; high (A6..) and low (C-1..) notes; a page wider than the view (edge marks); ACID playing with a
  * key held (A3, its row lit) */
-static void step_put(step_t *st, uint32_t time, uint32_t flags, uint32_t n, const uint8_t *notes)
-{
-    uint32_t j;
-    memset(st, 0, sizeof *st);
-    st->time = (uint8_t)time; st->flags = (uint8_t)flags; st->n = (uint8_t)n; st->vel = 100;
-    for (j = 0; j < n; j++) st->note[j] = notes[j];
-}
-static void roll_scene(int s)
-{
-    static const uint8_t AM7[] = {57, 60, 64, 67}, FM7[] = {53, 57, 60, 64}, CMA[] = {60, 64, 67}, GMA[] = {55, 59, 62, 67};
-    static const uint8_t LINE[16] = {48, 0, 55, 60, 0, 59, 0, 0, 62, 64, 0, 67, 0, 65, 64, 0};
-    static const uint8_t LINE_T[16] = {0, 1, 0, 0, 1, 0, 2, 2, 0, 0, 1, 0, 1, 0, 0, 2};   /* 0 note, 1 tie, 2 rest */
-    track_t *t;
-    uint32_t i;
-    song.sel = 0; t = TSEL;
-    song.playing = 0;
-    track_defaults_steps(t);
-    t->p[P_SLEN] = 16;
-    go_page(GR_ROLL);
-    ui.cursor = 0;
-    switch (s) {
-    case S_ROLL_EMPTY: break;
-    case S_ROLL_ACID:
-    case S_ROLL_PLAYING:
-        load_pat16(t, PATTERNS[0].note, PATTERNS[0].flags);
-        t->p[P_ROOT] = 9; t->p[P_SCALE] = 2; ui.cursor = 6;
-        if (s == S_ROLL_PLAYING) {
-            song.playing = 1; t->seq_idx = 9;
-            kb_trk[3] = 0; kb_chn[3] = 1; kb_chord[3][0] = 57;            /* A3 held */
-        }
-        break;
-    case S_ROLL_CHORDS:
-        t->p[P_VOICE] = V_POLY; t->p[P_ROOT] = 9; t->p[P_SCALE] = 2;
-        for (i = 0; i < 16u; i++) {
-            const uint8_t *c = i / 4u == 0u ? AM7 : i / 4u == 1u ? FM7 : i / 4u == 2u ? CMA : GMA;
-            uint32_t n = i / 4u == 2u ? 3u : 4u;
-            if (i % 4u == 0u) step_put(&t->step[i], ST_NOTE, i == 8u ? SF_ACCENT : 0u, n, c);
-            else if (i % 4u == 1u) step_put(&t->step[i], ST_TIE, 0, 0, c);
-            else if (i % 4u == 2u) step_put(&t->step[i], ST_NOTE, 0, n, c);
-            else step_put(&t->step[i], ST_REST, 0, 0, c);
-        }
-        ui.cursor = 4;
-        break;
-    case S_ROLL_TIES:
-        t->p[P_ROOT] = 0; t->p[P_SCALE] = 1;
-        for (i = 0; i < 16u; i++) {
-            uint8_t n = LINE[i];
-            uint32_t f = (i == 3u || i == 9u ? SF_SLIDE : 0u) | (i == 0u || i == 8u || i == 13u ? SF_ACCENT : 0u);
-            if (LINE_T[i] == 0u) step_put(&t->step[i], ST_NOTE, f, 1, &n);
-            else step_put(&t->step[i], LINE_T[i] == 1u ? ST_TIE : ST_REST, 0, 0, &n);
-        }
-        t->step[2].flags |= SF_SLIDE;                  /* (slides into a note, from before a tie) */
-        ui.cursor = 9;
-        break;
-    case S_ROLL_LEN32:
-        load_pat16(t, PATTERNS[0].note, PATTERNS[0].flags);
-        t->p[P_SLEN] = 32;
-        for (i = 16; i < 32u; i++) {
-            uint8_t n = (uint8_t)(60 + (i * 5u) % 12u);
-            if (i % 3u != 2u) step_put(&t->step[i], ST_NOTE, i % 8u == 0u ? SF_ACCENT : 0u, 1, &n);
-        }
-        ui.cursor = 20; song.playing = 1; t->seq_idx = 22;
-        break;
-    case S_ROLL_HIGH:
-    case S_ROLL_LOW:
-        for (i = 0; i < 16u; i += 2u) {
-            uint8_t n = (uint8_t)(s == S_ROLL_HIGH ? 112 + (i * 7u) % 15u : (i * 7u) % 15u);
-            step_put(&t->step[i], ST_NOTE, 0, 1, &n);
-        }
-        ui.cursor = 2;
-        break;
-    case S_ROLL_WIDE:
-        t->p[P_VOICE] = V_POLY;
-        for (i = 0; i < 16u; i += 2u) {
-            uint8_t n[2] = {(uint8_t)(36 + i), (uint8_t)(72 + i)};
-            step_put(&t->step[i], ST_NOTE, 0, 2, n);
-        }
-        ui.cursor = 4;
-        break;
-    default: break;
-    }
-    ui.bank = (uint8_t)(ui.cursor / 16u);
-}
 
 static void setup(int s)
 {
@@ -949,7 +864,7 @@ static void setup(int s)
         ui.hot_col = 0; ui.hot_t = 30; break;
     case S_EDIT_USER: song.playing = 0; eng(6); up_store(6, "MY LONG TRIO NAME"); up_load(6); favorite_set(NENGINES, 6, 1);
         go_home(); ui.layer = LAYER_EDIT; break;
-    case S_LAYER_HINT: go_page(GR_TRK); ui.msg_t = 0; layer_tap(LAYER_GLO); break;
+    case S_LAYER_HINT: go_title("GLOBAL"); ui.msg_t = 0; layer_tap(LAYER_GLO); break;
     /* #83: locked open by a double tap (the lock after the header's name): EDIT and FX */
     case S_LAYER_LOCK: go_title("ENV"); ui.layer = ui.lock = LAYER_EDIT; break;
     case S_LAYER_LOCK_FX: go_title("ENV"); ui.layer = ui.lock = LAYER_FX; break;
@@ -980,8 +895,6 @@ static void setup(int s)
         chain_config.row[0] = (chain_row_t){0, 2}; chain_config.row[1] = (chain_row_t){1, 4}; chain_config.row[2] = (chain_row_t){2, 1};
         ui.song_row = 0; go_page(GR_SONG); ui.msg_t = 0;
         break;
-    case S_ROLL_EMPTY: case S_ROLL_ACID: case S_ROLL_CHORDS: case S_ROLL_TIES: case S_ROLL_LEN32: case S_ROLL_HIGH:
-    case S_ROLL_LOW: case S_ROLL_WIDE: case S_ROLL_PLAYING: roll_scene(s); break;
     case S_USER_FOOT: song.playing = 0; up_store(3, "MY BASS"); ui.uslot = 3; go_page(GR_USER); break;   /* EDIT NAME lit */
     /* P5d PERFORM: the paged recall surface. Three pages: the first (U01..U15), a middle one whose
      * slots exist (U16..U30), and the last (U76..U90). User slots are stored so the used / empty /
@@ -1300,35 +1213,6 @@ static void align_sweeps(void)
             nm_draw_field();
         }
         name_close();
-        cur_name = st ? "sweep LINE: piano roll" : "sweep FLAT: piano roll";
-        roll_scene(S_ROLL_ACID);
-        for (v = 0; v + PR_ROWS <= 128; v++) {
-            proll.lo = (uint8_t)v;
-            cv_begin(240, H_GRAPH, T_SURF);
-            graph_roll(TSEL, T_THEME);
-        }
-        state(); pal(UI_GREY_INDEX);
-        cur_name = st ? "sweep LINE: drum kits" : "sweep FLAT: drum kits";
-        for (k = 0; k < 4u; k++) {
-            drum(k);
-            for (i = 0; i < NLANE; i++) {
-                ui.lane = (uint8_t)i;
-                cv_begin(240, H_GRAPH, T_SURF);
-                graph_grid(TSEL, T_THEME);
-            }
-        }
-        state(); pal(UI_GREY_INDEX);
-        cur_name = st ? "sweep LINE: mixer" : "sweep FLAT: mixer";
-        go_page(GR_TRK);
-        for (v = 0; v < 256; v++) {                    /* (then with LARGE: the strip) */
-            ui_prefs = v >= 128 ? PREF_LARGE : 0u;
-            trk[0].p[P_LEVEL] = (int16_t)(v & 127); trk[0].p[P_PAN] = (int16_t)((v & 127) - 64); trk[0].p[P_REV] = (int16_t)(v & 127);
-            trk[1].p[P_MUTE] = (int16_t)(v & 1); song.rec = v & 2 ? 2u : 0u; ui.hot_t = (uint8_t)(v & 4); ui.hot_col = 3;
-            ts.meter[0] = (uint8_t)(v % (TS_MH - 1));
-            ui.force = 1;
-            draw_tracks();
-        }
-        ui_prefs = 0; ui.hot_t = 0;
         ui.force = 0;
     }
     ui_style = ST_FLAT; style_apply();
@@ -1572,23 +1456,6 @@ int main(int argc, char **argv)
             for (i = 0; i < N * 4; i++) { ui_draw(); nscr = npend = 0; }
             fprintf(rep, "  HOME, a frame without force (lazy strips): %.1f us, %llu texts\n",
                     (double)(clock() - c0) / CLOCKS_PER_SEC / (N * 4) * 1e6, (unsigned long long)(n_text / (N * 4)));
-        }
-        {   /* the STEP page's piano roll: its panel alone redrawn, and a frame that changes nothing (the signature only) */
-            static const int G[] = {S_ROLL_CHORDS, S_ROLL_PLAYING, S_DRUM};
-            for (k = 0; k < 3u; k++) {
-                clock_t c0;
-                double tg, ti;
-                setup(G[k]); pal(1); draw(G[k]);
-                c0 = clock();
-                for (i = 0; i < N * 4; i++) { ui.force = 1; draw_graph(); ui.force = 0; nscr = npend = 0; }
-                tg = (double)(clock() - c0) / CLOCKS_PER_SEC / (N * 4) * 1e6;
-                song.playing = 0;                        /* (no playhead moving) */
-                ui_draw(); ui_draw(); nscr = npend = 0;
-                c0 = clock();
-                for (i = 0; i < N * 4; i++) { ui.frame++; draw_graph(); nscr = npend = 0; }
-                ti = (double)(clock() - c0) / CLOCKS_PER_SEC / (N * 4) * 1e6;
-                fprintf(rep, "  %s: the panel redrawn %.1f us; an unchanged frame (signature only) %.2f us\n", S_NAME[G[k]], tg, ti);
-            }
         }
         roll_cost();
         {   /* MENU > LARGE: the same full redraws, tall cards and the strip */
