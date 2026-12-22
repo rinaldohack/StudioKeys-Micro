@@ -1292,6 +1292,21 @@ int main()
       };
       check("fx: the FLANGER's FEEDBACK changes the output", fbRun(0.f) != fbRun(0.8f));
     }
+    {   // HYPER's UNISON / DETUNE: more copies, further apart
+      auto hyRun = [](float uni, float det) {
+        skwt::FxRack hx2;
+        hx2.slot[0].module = skwt::FxModule::HyperDim;
+        hx2.slot[0].on = true;
+        hx2.slot[0].move = 0.5f;
+        hx2.slot[0].hyperUni = uni;
+        hx2.slot[0].hyperDet = det;
+        double acc = 0;
+        for (int i = 0; i < 256; i++)
+          acc += std::abs(hx2.Run(0.5f * std::sin((float) i * 0.2f)));
+        return acc;
+      };
+      check("fx: HYPER's UNISON and DETUNE change the output", hyRun(0.f, 0.f) != hyRun(1.f, 0.f) && hyRun(1.f, 0.f) != hyRun(1.f, 1.f));
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;

@@ -667,6 +667,7 @@ struct FxSlot
   uint8_t revType = 0;                // REVERB: 0 PLATE, 1 HALL
   bool link = false;                 // DELAY: LINK (the filtered feedback)
   float feedback = 0.f;              // FLANGER: how much of the wet returns
+  float hyperUni = 0.f, hyperRate = 0.f, hyperDet = 0.f;   // HYPER: UNISON, RATE, DETUNE
   float dlyFreq = 0.5f, dlyBw = 0.5f; // DELAY: FREQ / BW of the feedback filter
   float fat2 = 0.f, wid = 0.f;        // FX FILTER: FAT (resonance) and STEREO
   float revLow = 0.f, revHigh = 0.f;  // its LOW CUT / HIGH CUT
@@ -736,10 +737,20 @@ struct FxRack
     switch (s.module)
     {
       case FxModule::HyperDim: {   // a wide, detuned pair summed: a chorused double
-        const float d = 0.5f + m;                       // the delay in samples
-        const uint32_t n = (uint32_t) d, i = s.pos % 128u, j = (i + 128u - n) % 128u;
+        /* UNISON = the pair count, DETUNE how far apart, RATE the sweep's speed (the move scales all) */
+        const uint32_t un = 1u + (uint32_t)(3.f * s.hyperUni);
+        const float d = 0.5f + m * (1.f + 8.f * s.hyperDet);
+        const uint32_t n = (uint32_t) d, i = s.pos % 128u;
         s.line[0][i] = x;
-        const float y = 0.5f * (x + s.line[0][j]);
+        float y = x;
+        for (uint32_t u = 0; u < un; u++) {
+          const uint32_t nu = (uint32_t)(d * (1.f + 0.3f * (float) u));   // each copy further out
+          const uint32_t j = (i + 128u - (nu ? nu : 1u)) % 128u;
+          y += s.line[0][j];
+        }
+        y /= (float)(un + 1u);
+        s.ph += 0.001f + 0.01f * s.hyperRate;          // the sweep
+        if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
         s.pos++;
         /* DIM: a second, longer delay mixed in by dimMix (page 2) */
         const uint32_t n2 = 2u + (uint32_t)(30.f * s.dimSize), j2 = (i + 128u - n2) % 128u;
