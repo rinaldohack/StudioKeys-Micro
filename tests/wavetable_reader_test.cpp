@@ -1209,6 +1209,25 @@ int main()
       };
       check("fx: the PHASER's POLES change the output", phRun(2u) != phRun(8u));
     }
+    {   // the DISTORTION's filter: OFF, PRE and POST each give a different output
+      auto distRun = [](uint8_t when, bool hp) {
+        skwt::FxRack dx;
+        dx.slot[0].module = skwt::FxModule::Distortion;
+        dx.slot[0].on = true;
+        dx.slot[0].move = 0.6f;
+        dx.slot[0].distFilt = when != 0;
+        dx.slot[0].distWhen = when;
+        dx.slot[0].distFreq = 0.3f;
+        dx.slot[0].distHp = hp;
+        double acc = 0;
+        for (int i = 0; i < 256; i++)
+          acc += std::abs(dx.Run(0.5f * std::sin((float) i * 0.2f) + 0.2f * std::sin((float) i * 1.7f)));
+        return acc;
+      };
+      const double off = distRun(0, false), pre = distRun(1, false), post = distRun(2, false), hp = distRun(2, true);
+      check("fx: the DISTORTION's FILTER (pre / post / LP / HP) changes the output",
+            pre != off && post != off && pre != post && hp != post);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;

@@ -663,6 +663,9 @@ struct FxSlot
   float release = 0.5f;  // RELEASE (PUMP): how much of the duck's length the swell takes
   float gain = 0.f;     // GAIN (COMPRESSOR): makeup, 0..1
   float dimSize = 0.f, dimMix = 0.f;   // HYPER/DIM page 2: the second delay's length and its mix
+  uint8_t distFilt = 0, distWhen = 0;  // DISTORTION: FILTER OFF/PRE/POST (distWhen 0/1/2)
+  float distFreq = 0.5f, distQ = 0.f;  // its FREQ and Q
+  bool distHp = false;                // its LP/HP
   float width = 0.f;   // FLANGER / CHORUS / PHASER / DELAY: 0 centered, 1 fully spread
   uint32_t poles = 4;  // PHASER: the all-pass stages
   bool ott = false;     // OTT (COMPRESSOR): three bands instead of one
@@ -736,9 +739,19 @@ struct FxRack
         const uint32_t n2 = 2u + (uint32_t)(30.f * s.dimSize), j2 = (i + 128u - n2) % 128u;
         return y + (s.line[0][j2] - y) * s.dimMix;
       }
-      case FxModule::Distortion: { // drive then a tanh
+      case FxModule::Distortion: { // drive then a tanh, with an optional filter before or after
         const float g = 1.f + 9.f * m;
-        return std::tanh(g * x) / std::tanh(g);
+        float y = x;
+        if (s.distFilt && s.distWhen == 1) {          // FILTER PRE
+          s.z1 += (y - s.z1) * (0.02f + 0.4f * s.distFreq);
+          y = s.distHp ? y - s.z1 : s.z1;
+        }
+        y = std::tanh(g * y) / std::tanh(g);
+        if (s.distFilt && s.distWhen == 2) {          // FILTER POST
+          s.z1 += (y - s.z1) * (0.02f + 0.4f * s.distFreq);
+          y = s.distHp ? y - s.z1 : s.z1;
+        }
+        return y;
       }
       case FxModule::Flanger: {    // a swept short delay, mixed half
         const uint32_t n = 1u + (uint32_t)(18.f * m * (0.5f + 0.5f * std::sin(s.ph)));
