@@ -665,6 +665,7 @@ struct FxSlot
   float dimSize = 0.f, dimMix = 0.f;   // HYPER/DIM page 2: the second delay's length and its mix
   uint8_t distFilt = 0, distWhen = 0;  // DISTORTION: FILTER OFF/PRE/POST (distWhen 0/1/2)
   uint8_t revType = 0;                // REVERB: 0 PLATE, 1 HALL
+  float fat2 = 0.f, wid = 0.f;        // FX FILTER: FAT (resonance) and STEREO
   float revLow = 0.f, revHigh = 0.f;  // its LOW CUT / HIGH CUT
   float distFreq = 0.5f, distQ = 0.f;  // its FREQ and Q
   bool distHp = false;                // its LP/HP
@@ -864,9 +865,14 @@ struct FxRack
         }
         return y;
       }
-      case FxModule::FxFilter: {   // a one-pole low-pass, the move opening it
-        s.z1 = s.z1 + (x - s.z1) * (0.01f + 0.25f * m);
-        return s.z1;
+      case FxModule::FxFilter: {   // a resonant low-pass, the move opening it
+        const float c = 0.01f + 0.25f * m;
+        /* FAT: the resonance (a feedback around the one-pole); STEREO opens the right side more */
+        s.z1 = s.z1 + (x - s.z1 + s.z2 * (0.9f * s.fat2)) * c;
+        s.z2 = s.z1;
+        /* STEREO: a second channel of the same filter with the cutoff opened further, blended in */
+        s.z3 = s.z3 + (x - s.z3) * (c * (1.f + s.wid));
+        return s.z1 + (s.z3 - s.z1) * s.wid;
       }
       case FxModule::Pump: {       // tempo-synced ducking: RATE the length, the move its depth
         const uint32_t len = FxRack::Beats(0.25f, bpm, rate) ? FxRack::Beats(0.25f, bpm, rate) : 11025u;   // a 16th, or 1/4 s free

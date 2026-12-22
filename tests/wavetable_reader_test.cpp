@@ -1245,6 +1245,22 @@ int main()
       const double base = revRun(0, 0.f, 0.f), hall = revRun(1, 0.f, 0.f), low = revRun(0, 0.8f, 0.f), high = revRun(0, 0.f, 0.8f);
       check("fx: the REVERB's type and LOW / HIGH CUT change the tail", hall != base && low != base && high != base);
     }
+    {   // the FX FILTER's FAT and STEREO: each changes the output
+      auto fxRun = [](float fat, float wid) {
+        skwt::FxRack fx3;
+        fx3.slot[0].module = skwt::FxModule::FxFilter;
+        fx3.slot[0].on = true;
+        fx3.slot[0].move = 0.6f;
+        fx3.slot[0].fat2 = fat;
+        fx3.slot[0].wid = wid;
+        double acc = 0;
+        for (int i = 0; i < 256; i++)
+          acc += std::abs(fx3.Run(0.6f * std::sin((float) i * 0.25f)));
+        return acc;
+      };
+      const double plain = fxRun(0.f, 0.f);
+      check("fx: the FX FILTER's FAT and STEREO change the output", fxRun(0.8f, 0.f) != plain && fxRun(0.f, 0.8f) != plain);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
