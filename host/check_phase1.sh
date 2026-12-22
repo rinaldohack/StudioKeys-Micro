@@ -19,6 +19,7 @@ CCFLAGS=(-O2 -ffp-contract=off -w -DVOICE_POOL=128)
 echo "== desk labels vs firmware =="
 python3 tools/gen_desk_params.py --check
 python3 tools/gen_ti_params.py --check
+python3 tools/analog_ab_report.py --check
 
 echo "== version sync =="
 python3 tools/check_version_sync.py
