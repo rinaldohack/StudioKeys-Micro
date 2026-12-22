@@ -539,6 +539,10 @@ run "VA desk: the TI model's ranges and pages, the Easy Edit, PageBytes" "$OUT/v
 
 # editor_va.c: the ANALOG (InfeKt) patch over the editor link, both builds - the 512-byte 7-bit
 # packing round-trips (and the high byte survives) with the engine in, and rc 3 without it.
+# the engine's two-part path (SY_M_*): a note reaches both parts in LAYER, only A in SINGLE.
+va_cc "$OUT/va_multi" "$VA" -DHYB_MULTI -w tests/va_multi_test.c
+run "VA: the two-part setup (SINGLE is A alone, LAYER reaches both)" "$OUT/va_multi"
+
 cc -O1 -w -DSKM_INFECT=1 -Ifirmware/src -o "$OUT/editor_va_1" tests/editor_va_test.c
 run "VA editor: the patch round-trips over the link (GET / PUT, 7-bit)" "$OUT/editor_va_1"
 cc -O1 -w -DSKM_INFECT=0 -Ifirmware/src -o "$OUT/editor_va_0" tests/editor_va_test.c
