@@ -1195,6 +1195,20 @@ int main()
       check("fx: the FLANGER's WIDTH and BPM change the output",
             flRun(0.f, 0.f) != flRun(1.f, 0.f) && flRun(0.5f, 0.f) != flRun(0.5f, 120.f));
     }
+    {   // the PHASER's POLES: two and eight stages notch differently
+      auto phRun = [](uint32_t poles) {
+        skwt::FxRack px;
+        px.slot[0].module = skwt::FxModule::Phaser;
+        px.slot[0].on = true;
+        px.slot[0].move = 0.7f;
+        px.slot[0].poles = poles;
+        double acc = 0;
+        for (int i = 0; i < 256; i++)
+          acc += std::abs(px.Run(0.5f * std::sin((float) i * 0.2f)));
+        return acc;
+      };
+      check("fx: the PHASER's POLES change the output", phRun(2u) != phRun(8u));
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;

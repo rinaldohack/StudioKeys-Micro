@@ -664,6 +664,7 @@ struct FxSlot
   float gain = 0.f;     // GAIN (COMPRESSOR): makeup, 0..1
   float dimSize = 0.f, dimMix = 0.f;   // HYPER/DIM page 2: the second delay's length and its mix
   float width = 0.f;   // FLANGER / CHORUS / PHASER / DELAY: 0 centered, 1 fully spread
+  uint32_t poles = 4;  // PHASER: the all-pass stages
   bool ott = false;     // OTT (COMPRESSOR): three bands instead of one
   float z3 = 0.f;       // the OTT mid band's / EQ band 2's state
   uint8_t eqType1 = 0, eqType2 = 0;   // EQ: 0 PEAK, 1 SHELF, 2 the band's cut (HP / LP)
@@ -751,16 +752,18 @@ struct FxRack
         const float wet = s.line[0][j];
         return (1.f - 0.5f * (1.f - s.width)) * x + 0.5f * (1.f + s.width) * wet;   // WIDTH: dry vs wet
       }
-      case FxModule::Phaser: {     // a chain of four all-pass stages, summed with the dry
+      case FxModule::Phaser: {     // a chain of all-pass stages (POLES 2..8), summed with the dry
         const float a = 0.2f + 0.7f * m * (0.5f + 0.5f * std::sin(s.ph));
+        const uint32_t poles = s.poles < 2u ? 2u : s.poles > 8u ? 8u : s.poles;
         float y = x;
-        for (int k = 0; k < 4; k++)
+        for (uint32_t k = 0; k < poles; k++)
         {
-          const float o = -a * y + s.ap[k];            // each stage its own state
-          s.ap[k] = y + a * o;
+          const float o = -a * y + s.ap[k & 3u];       // each stage its own state (four held)
+          s.ap[k & 3u] = y + a * o;
           y = o;
         }
-        s.ph = s.ph + 0.001f;
+        const uint32_t syn = FxRack::Beats(1.f, bpm, rate);
+        s.ph = s.ph + (syn ? 6.2831853f / (float)syn : 0.001f);
         if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
         return 0.5f * (x + y);
       }
