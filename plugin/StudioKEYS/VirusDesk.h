@@ -60,7 +60,7 @@ public:
     valText.mSize = std::min(valText.mSize, std::max(9.f, valH * 0.92f));
     g.DrawText(labText, mLabel.c_str(), mRECT.GetFromTop(labH));
     char full[24];
-    snprintf(full, sizeof full, "%d", (int) val);
+    snprintf(full, sizeof full, "%d", p ? DisplayValue(*p, (int) val) : (int) val);
     g.DrawText(valText, full, mRECT.GetFromBottom(valH));
   }
 

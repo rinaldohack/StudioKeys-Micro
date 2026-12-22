@@ -41,6 +41,13 @@ inline const int* EasyBytes(int* n)
   return kEasy;
 }
 
+/** The number a knob shows: a parameter centred in its range (default strictly inside) as its
+ *  offset from the default, so the middle reads 0 rather than the raw byte (e.g. 64). */
+inline int DisplayValue(const TIParam& p, int v)
+{
+  return (p.def > p.min && p.def < p.max) ? v - p.def : v;
+}
+
 /** The patch a reset starts from: the engine's INIT (init_patch.h), not the TI model's defaults -
  *  the two disagree on 46 bytes, and INIT is what the engine is actually loaded with. */
 inline const uint8_t* InitPatch() { return INIT_PATCH; }

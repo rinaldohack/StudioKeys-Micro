@@ -78,6 +78,14 @@ int main()
           !ResetByte(rs, 300));
   }
 
+  {   // a centred parameter shows its offset from the default, an off-centre one the raw byte
+    TIParam centre {20, 16, 112, 64, true, "Osc1 Semitone"};
+    TIParam oneSided {40, 0, 127, 0, true, "Cutoff"};
+    check("DisplayValue: the middle of a centred range reads 0, others the raw byte",
+          DisplayValue(centre, 64) == 0 && DisplayValue(centre, 76) == 12 && DisplayValue(centre, 52) == -12 &&
+          DisplayValue(oneSided, 64) == 64);
+  }
+
   std::printf("%s\n", fails ? "VIRUS DESK TEST FAILED" : "virus desk test passed");
   return fails;
 }
