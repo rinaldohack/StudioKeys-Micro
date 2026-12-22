@@ -709,6 +709,38 @@ static inline int32_t wt_noise_gen(uint32_t color, int32_t *st, uint32_t pitch,
     return *hold;
 }
 
+/* Legacy Stage 6c unit-test wrappers (+-4096 scale sub/noise, 4-shape LFO, 8-harmonic sum). */
+static inline int32_t wt_sub(uint32_t shape, uint32_t ph, int32_t *st)
+{
+    uint32_t s = shape % 13u;
+    switch (s) {
+    case 1u: {
+        const int32_t a = ((int32_t)(ph >> 16) + 16384) & 0xFFFF;
+        return ((a < 32768 ? a : 65535 - a) - 16384) / 4;
+    }
+    case 2u: return (ph & 0x80000000u) ? -4096 : 4096;
+    case 3u: return ((int32_t)(ph >> 16) - 0x8000) / 8;
+    case 5u: return (ph < 0x40000000u) ? 4096 : -4096;
+    default:
+        if (s < WT_NSUB)
+            return wt_clamp_i(wt_sub_osc(s, ph) >> 3, -4096, 4096);
+        {
+            uint32_t acc = 0u;
+            int32_t hold = 0;
+            return wt_clamp_i(wt_noise_gen(s - WT_NSUB, st, 127u, &acc, &hold) >> 3, -4096, 4096);
+        }
+    }
+}
+
+static inline int32_t wt_sample(uint32_t ph, const int16_t *lv, uint32_t nh)
+{
+    int32_t s = 0;
+    uint32_t k;
+    for (k = 0; k < nh; k++)
+        s += lv[k] * osc_sine(ph * (k + 1u));
+    return s / 127;
+}
+
 /* ----------------------------------------------------- 8 built-in tables */
 static inline int32_t wt_lerp_i(int32_t a, int32_t b, int32_t frac_q7)
 {
@@ -825,13 +857,14 @@ static int32_t wt_builtin_sample(uint32_t tbl, uint32_t ph, uint32_t frame_q7, u
 }
 
 /* ----------------------------------------------------- FSWT reader ----- */
+/* Sample index o on the 8-bit signed scale (-128..127; v2 int16 is >> 8). */
 static inline int32_t wt_rd(uint32_t o)
 {
     if (wt_w == 2u) {
         const uint8_t *b = wt_frames + o * 2u;
-        return (int32_t)(int16_t)(uint16_t)(b[0] | ((uint16_t)b[1] << 8));
+        return (int32_t)(int16_t)(uint16_t)(b[0] | ((uint16_t)b[1] << 8)) >> 8;
     }
-    return (int32_t)(int8_t)wt_frames[o] * 256;
+    return (int32_t)(int8_t)wt_frames[o];
 }
 
 /* Fixed-point FSWT read: Q32 phase, frame_q7 0..127, box-average span 1..8. Returns Q15 (-32768..32767). */
@@ -850,9 +883,9 @@ static inline int32_t wt_loaded_q15(uint32_t ph, uint32_t frame_q7, uint32_t spa
     uint32_t k;
     for (k = 0; k < n; k++) {
         uint32_t ii = (i + k) & 2047u, jj = (i + k + 1u) & 2047u;
-        int32_t s0 = wt_rd(o0 + ii), s1 = wt_rd(o1 + ii);
-        acc0 += s0 + (((wt_rd(o0 + jj) - s0) * (int32_t)a) >> 8);
-        acc1 += s1 + (((wt_rd(o1 + jj) - s1) * (int32_t)a) >> 8);
+        int32_t s0 = wt_rd(o0 + ii) * 256, s1 = wt_rd(o1 + ii) * 256;
+        acc0 += s0 + (((wt_rd(o0 + jj) * 256 - s0) * (int32_t)a) >> 8);
+        acc1 += s1 + (((wt_rd(o1 + jj) * 256 - s1) * (int32_t)a) >> 8);
     }
     acc0 /= (int32_t)n;
     acc1 /= (int32_t)n;
@@ -915,6 +948,13 @@ static inline int32_t wt_lfo_shape(uint32_t shape, uint32_t ph, int32_t *step, i
     }
     default: return osc_sine(ph) >> 3;           /* SIN */
     }
+}
+
+static inline int32_t wt_lfo(voice_t *v, uint32_t rate_q16, uint32_t shape)
+{
+    static const uint8_t kMap[4] = {5u, 0u, 1u, 2u};   /* 0=S&H, 1=SIN, 2=TRI, 3=SAW DN */
+    v->s[2] = (int32_t)((uint32_t)v->s[2] + rate_q16);
+    return wt_lfo_shape(kMap[shape & 3u], (uint32_t)v->s[2], &v->s[3], &v->s[4]);
 }
 
 static inline int32_t wt_lfo_tick_block(wt_vstate_t *vs, const wt_patch_t *wp, uint32_t k,
@@ -1096,6 +1136,7 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
     tsvf_t fc;
     if (wt_patch[tr].ver != 1u)
         wt_patch_init_default(&wt_patch[tr]);
+    wt_sync_from_e(t);
 
     /* Run block-rate ENV 2 and LFO 1/2. */
     int32_t env2 = wt_env2_tick_block(vs, wp, v->gate, n);         /* 0..4096 */
