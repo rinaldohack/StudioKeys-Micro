@@ -381,4 +381,7 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   overlay is a playback-policy change too, not just a buffer swap. The upstream's own two-part
   layout (HYB_MULTI, which shares the delay / reverb ring between parts) does not change this:
   at 6 voices it is 211,956 B (two 31 KB parts + a 149 KB shared block whose ring is still
-  131,072), no better than the single engine.
+  131,072), no better than the single engine. One lever the measurements do leave: in that build
+  `sy_shared_t` is the caller's memory (`sy_multi_init` takes it), so the firmware could place its
+  `sp` union over a buffer another engine already holds (a union keyed on `offsetof`), reclaiming
+  the ring's 128 KB - the rest (two 31 KB parts, 12 KB of tables) still needs an overlay.
