@@ -1264,8 +1264,10 @@ static void draw_remote(void)
         uint32_t base = h->nibble ? 4u : 0u;
         draw_text_box(0, 8, 240, &AF_M, "MACKIE MCU", T_THEME, 1);
         str_cpy(line, h->nibble ? "faders 5-8" : "faders 1-4", sizeof line);
-        str_cpy(line + str_len(line), h->playing ? " PLAY" : h->recording ? " REC" : "",
-                sizeof line - str_len(line));
+        if (h->playing)
+            str_cpy(line + str_len(line), " PLAY", sizeof line - str_len(line));
+        if (h->recording)
+            str_cpy(line + str_len(line), " REC", sizeof line - str_len(line));
         draw_text_box(0, 36, 240, &AF_S, line, T_TEXT, 1);
         draw_text_box(0, 56, 240, &AF_S, h->tc, T_MID, 1);
         for (i = 0; i < 8u; i++) {

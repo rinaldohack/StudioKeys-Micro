@@ -105,8 +105,12 @@ static void skm_init(void)
 {
     uint32_t i;
     voices_reset();                           /* the arena: every slot free (its .bss is all part 0) */
-    smk_remote = favorites.factory[15][19] <= 2u ? favorites.factory[15][19] : 0u;   /* the saved remote mode
-                                               * (ui_input.c smk_remote_chord); the surfaces enter on first use */
+    smk_remote = favorites.factory[15][23] <= 2u ? favorites.factory[15][23] : 0u;   /* the saved remote mode
+                                               * (ui_input.c smk_remote_chord; [19..20] is TETRIS best score) */
+    if (smk_remote == 1u)
+        sk_live_enter();
+    else if (smk_remote == 2u)
+        sk_hui_enter();
     chain_defaults(&chain_config);
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;

@@ -417,13 +417,18 @@ int main(void)
         *up_rec(5) = rr;
         va_empty();
         va_set(5, pat);
-        bad += check("the InfeKt patch store: 256 bytes round-trip", !va_get(5, back) && !memcmp(back, pat, 256));
+        bad += check("the InfeKt patch store: 256 bytes round-trip", !va_bank_get(5, back) && !memcmp(back, pat, 256));
         up_rec(5)->engine = 3;                 /* another engine: the entry no longer belongs */
-        bad += check("  another engine's record leaves it without a patch", va_get(5, back) == 1);
+        bad += check("  another engine's record leaves it without a patch", va_bank_get(5, back) == 1);
         up_rec(5)->engine = 0;
-        bad += check("  an empty slot has none", va_get(6, back) == 1);
+        bad += check("  an empty slot has none", va_bank_get(6, back) == 1);
         va_set(16, pat);                   /* past the bank's 16 entries: refused, never an OOB write */
-        bad += check("  a slot past the bank is refused", va_get(16, back) == 1);
+        bad += check("  a slot past the bank is refused", va_bank_get(16, back) == 1);
+        /* up_va.c va_save() requires SKM_FLASH=1; test st_save's 0-on-success contract directly here. */
+        bad += check("  OBJ_UPVA st_save returns 0 on success",
+                     st_save(OBJ_UPVA, &va_bank, sizeof va_bank) == 0);
+        bad += check("  OBJ_UPVA st_load restores the saved bank",
+                     st_load(OBJ_UPVA, &va_bank, sizeof va_bank) == (int)sizeof va_bank && !va_bank_get(5, back) && !memcmp(back, pat, 256));
     }
     printf("%s\n", bad ? "USER PRESET TEST FAILED" : "user preset test passed");
     return bad != 0;

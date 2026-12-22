@@ -10,6 +10,7 @@
  * favorites.factory[15][28]: 1 after settings_init has seen this device (0 migrates a saved GREY to ICE once).
  * favorites.factory[15][24..25]: the key split (P13): [24] = split note, 0 = off; [25] = low | high << 4.
  * favorites.factory[15][17..18] / [19..20]: FLAPPY's / TETRIS' best score, little endian (game.c); 0 = never played.
+ * favorites.factory[15][23]: saved remote mode smk_remote (0 synth, 1 Live, 2 MCU; moved off [19] which collided with TETRIS).
  * favorites.factory[15][29..31]: STYLE, MENU's flags, the layers seen (bytes no engine uses; 0 in older settings).
  * MENU's flags (ui.c PREF_*) are append-only bits whose 0 is the default: BPM SYNC (16) is clear in every older setting
  * = unlocked, LARGE (32) = OFF, read as saved (nothing to migrate, so importing twice changes nothing). */

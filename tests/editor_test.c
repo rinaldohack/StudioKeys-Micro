@@ -348,7 +348,9 @@ static int samples(void)
         reset(); memset(host_samples, 0, sizeof host_samples);   /* a cleared slot, no erase (and host_writes back to 0) */
         bad += check("a wavetable header (FSWT) publishes at END",
                      request(ED_SMP_END, a, n) == 8u && !host_wire[6] && host_writes == 1);
-        hb[5] = 17;                                    /* more frames than the engine takes */
+        wt_scan();
+        bad += check("  eng_wt wt_scan reads the published FSWT header", wt_frames && wt_nf == 2u && wt_w == 1u);
+        hb[6] = 17;                                    /* more frames than the engine takes */
         n = pack7(hb, sizeof hb, a + 1) + 1u;
         bad += check("  a frame count past the engine's limit is refused",
                      request(ED_SMP_END, a, n) == 8u && host_wire[6] == 2 && host_writes == 1);

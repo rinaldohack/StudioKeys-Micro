@@ -43,6 +43,8 @@ typedef struct {
 } sk_hui_t;
 
 static sk_hui_t sk_hui;
+static uint8_t skh_tc_digit[8];
+static uint8_t skh_fader_was[4] = {0xFF, 0xFF, 0xFF, 0xFF};
 
 static uint32_t skh_pkt(uint32_t st, uint32_t d1, uint32_t d2)
 {
@@ -128,6 +130,8 @@ static void sk_hui_reset(void)
 {
     uint32_t i;
     memset(&sk_hui, 0, sizeof sk_hui);
+    memset(skh_tc_digit, 0, sizeof skh_tc_digit);
+    memset(skh_fader_was, 0xFF, sizeof skh_fader_was);
     for (i = 0; i < 8u; i++) {
         sk_hui.fader[i] = 100;
         str_cpy(sk_hui.name[i], "----", sizeof sk_hui.name[i]);
@@ -216,7 +220,6 @@ static void sk_hui_usb_msg(uint32_t pkt)
     uint32_t cin = pkt & 15u, st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
     static uint8_t sx[96];
     static uint32_t sxn;
-    static uint8_t tc_digit[8];
     if (cin >= 4u && cin <= 7u) {
         uint32_t k, nb = cin == 4u || cin == 7u ? 3u : cin == 6u ? 2u : 1u;
         for (k = 0; k < nb; k++) {
@@ -257,11 +260,11 @@ static void sk_hui_usb_msg(uint32_t pkt)
             uint32_t dig = 7u - (d1 - 0x40u);            /* CC 0x40 is the rightmost FF digit */
             uint32_t ch = d2 & 0x0Fu;
             if (ch < 16u)
-                tc_digit[dig] = (uint8_t)seg[ch];
+                skh_tc_digit[dig] = (uint8_t)seg[ch];
             {
                 uint32_t k, o = 0;                       /* HH:MM:SS:FF */
                 for (k = 0; k < 8u; k++) {
-                    sk_hui.tc[o++] = tc_digit[k] ? (char)tc_digit[k] : '0';  /* never written: 0 */
+                    sk_hui.tc[o++] = skh_tc_digit[k] ? (char)skh_tc_digit[k] : '0';  /* never written: 0 */
                     if (k == 1u || k == 3u || k == 5u)
                         sk_hui.tc[o++] = ':';
                 }
@@ -305,7 +308,6 @@ static void sk_hui_usb_msg(uint32_t pkt)
 
 static void sk_hui_poll(uint32_t pressed)
 {
-    static uint8_t fader_was[4] = {0xFF, 0xFF, 0xFF, 0xFF};
     static int was_play, was_stop, was_rec, was_rew, was_ff;
     static int was_bank_l, was_bank_r;
     static int was_mute[4], was_solo[4], was_recb[4], was_sel[4];
@@ -328,6 +330,7 @@ static void sk_hui_poll(uint32_t pressed)
 
     if (xe & (1u << MCU_X_FADER)) {
         sk_hui.nibble ^= 1u;
+        memset(skh_fader_was, 0xFF, sizeof skh_fader_was);
         sk_hui.dirty = 1;
         ui_message(sk_hui.nibble ? "STRIPS 5-8" : "STRIPS 1-4");
     }
@@ -395,9 +398,9 @@ static void sk_hui_poll(uint32_t pressed)
         v7 = (uint32_t)raw >> 3;
         if (v7 > 127u)
             v7 = 127u;
-        if (v7 == fader_was[i])
+        if (v7 == skh_fader_was[i])
             continue;
-        fader_was[i] = (uint8_t)v7;
+        skh_fader_was[i] = (uint8_t)v7;
         strip = base + i;
         sk_hui.fader[strip] = (uint8_t)v7;
         skh_pb(strip, v7 << 7);

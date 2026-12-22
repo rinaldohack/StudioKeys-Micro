@@ -144,8 +144,9 @@ static inline int32_t wt_sample(uint32_t ph, const int16_t *lv, uint32_t nh)
 
 /* ---- a loaded table (Gate W: the samples area, docs/SHRUB_SPEC.md)
  * Stored 8-bit at full rate in user sample slot 0, read through XIP (no RAM copy):
- *   header: "FSWT", version 1, nf frames (1..16), rsr; frame f sample i at data[f * 2048 + i]
- *           (-128..127)
+ *   header: "FSWT", uint16_t version (LE: 1 = 8-bit, 2 = 16-bit), uint8_t nf (1..16 or 1..8), rsv;
+ *           matches smp_user_hdr_t so editor.c validates and publishes the same bytes.
+ *           frame f sample i at data[f * 2048 + i] (-128..127 for v1, int16 LE for v2)
  * The data starts at offset 512, the editor upload's write window (SMP_USER_DATA): the table
  * travels the same ED_SMP_BEGIN / WRITE / END path as a sample, and END publishes the header.
  * 16 frames of 2048 is 32 KiB, inside the 36 KiB slot. Slot 0's samples and a table share it:
@@ -167,11 +168,11 @@ static void wt_scan(void)
     wt_gen = smp_user_gen;
     wt_frames = 0;
     wt_nf = 0;
-    if (h[0] != 'F' || h[1] != 'S' || h[2] != 'W' || h[3] != 'T' || (h[4] != 1u && h[4] != 2u))
+    if (h[0] != 'F' || h[1] != 'S' || h[2] != 'W' || h[3] != 'T' || (h[4] != 1u && h[4] != 2u) || h[5] != 0u)
         return;
     wt_w = h[4] == 2u ? 2u : 1u;
     maxf = wt_w == 2u ? WT_MAXF16 : WT_MAXF;
-    nf = h[5];
+    nf = h[6];
     if (!nf || nf > maxf || (uint32_t)nf * 2048u * wt_w > SMP_USER_SIZE - WT_DATA)
         return;
     wt_frames = h + WT_DATA;

@@ -5951,7 +5951,7 @@ static int test_wt_loaded(void)
     for (i = 0; i < 2048; i++)                          /* frame 1 is frame 0 shifted a half cycle: the frames
                                                          * never cancel, so a crossfade stays audible */
         slot[512 + i] = (uint8_t)(int8_t)(i / 16u - 64), slot[512 + 2048 + i] = slot[512 + (i + 1024u) % 2048u];
-    slot[0] = 'F'; slot[1] = 'S'; slot[2] = 'W'; slot[3] = 'T'; slot[4] = 1; slot[5] = 2;
+    slot[0] = 'F'; slot[1] = 'S'; slot[2] = 'W'; slot[3] = 'T'; slot[4] = 1; slot[5] = 0; slot[6] = 2;
     smp_user_gen++;                                    /* an upload */
     v->active = 1;
     wt_note_on(t, v);
@@ -5990,7 +5990,7 @@ static int test_wt_loaded(void)
             slot[512 + i2 * 2u] = (uint8_t)(s16 & 0xFF);
             slot[512 + i2 * 2u + 1u] = (uint8_t)((uint16_t)s16 >> 8);
         }
-        slot[4] = 2; slot[5] = 1;                        /* version 2, one frame */
+        slot[4] = 2; slot[5] = 0; slot[6] = 1;           /* version 2, one frame */
         smp_user_gen++;
         wt_scan();
         bad += check("WT loaded: a version-2 header is read (16-bit frames)", wt_frames && wt_nf == 1u && wt_w == 2u);
@@ -6019,7 +6019,7 @@ static int test_wt_loaded(void)
             m.inc = inc0;
             v->s[0] = v->s[1] = 0;
         }
-        slot[4] = 1; slot[5] = 2;                        /* back to the 8-bit test table */
+        slot[4] = 1; slot[5] = 0; slot[6] = 2;           /* back to the 8-bit test table */
         smp_user_gen++;
         wt_scan();
     }

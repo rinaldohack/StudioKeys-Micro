@@ -80,12 +80,12 @@ static int va_dirty;
 static void va_save(void)
 {
 #if SKM_FLASH
-    if (flash_ok && va_dirty && st_save(OBJ_UPVA, &va_bank, sizeof va_bank))
+    if (flash_ok && va_dirty && st_save(OBJ_UPVA, &va_bank, sizeof va_bank) == 0)
         va_dirty = 0;
 #endif
 }
 /* the patch of user preset k, if its entry is the record's own; 1 = none (the caller loads the factory) */
-static int va_get(uint32_t k, uint8_t *p)
+static int va_bank_get(uint32_t k, uint8_t *p)
 {
     const va_t *u = &va_bank;
     if (k >= VA_SLOTS || !va_valid(u) || !((u->used >> k) & 1u) || u->e[k].tag != va_tag(up_rec(k)))
@@ -134,7 +134,7 @@ static void va_track_load(track_t *t, uint32_t k)
 {
 #if SKM_INFECT
     uint8_t p[256];
-    if (t->eng_req % NENGINES != 0u || va_get(k, p))
+    if (t->eng_req % NENGINES != 0u || va_bank_get(k, p))
         return;
     infekt_patch_load(t, p);
 #else

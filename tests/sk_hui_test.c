@@ -313,6 +313,17 @@ int main(void)
         bad += (uint32_t)check("SysEx: another manufacturer id or a short body is ignored",
             !strcmp(h->name[0], "Kick"));
     }
+    {
+        /* Reset clears skh_tc_digit so a partial update after re-entering does not resurrect old digits. */
+        put(pkt2(0x0B, 0xB0, 0x40, 0x09));
+        put(pkt2(0x0B, 0xB0, 0x47, 0x05));
+        frame(0);
+        sk_hui_reset();
+        put(pkt2(0x0B, 0xB0, 0x40, 0x02));
+        frame(0);
+        bad += (uint32_t)check("reset clears stale 7-seg timecode digits",
+            !strcmp(h->tc, "00:00:00:02"));
+    }
 
     printf("%s\n", bad ? "MCU SURFACE TEST FAILED" : "mcu surface test passed");
     return (int)bad;
