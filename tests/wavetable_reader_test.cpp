@@ -715,6 +715,9 @@ int main()
         const float clamped = ed.pts[1].x;
         ed.DelPoint(1);
         ed.DelPoint(0);                              // an end: refused
+        ed.MovePointY(1, 2.f);                        // clamped to 1
+        const float py = ed.pts[1].y;
+        check("lfo: POINT Y sets the point's level (clamped)", py == 1.f && ed.selPoint == 0u);
         check("lfo: DRAW add / delete / X clamp",
               added == 1 && std::abs(midX - 0.5f) < 1e-6f && std::abs(afterMove - 0.9f) < 1e-6f &&
               clamped < ed.pts[1].x + 1.f && ed.nPoints == 2u);

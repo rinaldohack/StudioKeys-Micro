@@ -523,6 +523,12 @@ struct Lfo
       pts[j] = pts[j + 1u];
     nPoints--;
   }
+  uint32_t selPoint = 0;       // POINT: which point POINT X / Y edit
+  void MovePointY(uint32_t k, float y)
+  {
+    if (k < nPoints)
+      pts[k].y = y < -1.f ? -1.f : y > 1.f ? 1.f : y;
+  }
   void MovePointX(uint32_t k, float x)
   {
     if (k >= nPoints)
