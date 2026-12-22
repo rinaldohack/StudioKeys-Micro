@@ -58,7 +58,9 @@ enum {
   kHuiBankR = 0x2F,
   kHuiPlay = 0x5E,
   kHuiStop = 0x5D,
-  kHuiRecord = 0x5F
+  kHuiRecord = 0x5F,
+  kHuiVpot0 = 0x10,
+  kHuiJog = 0x3C
 };
 
 class SurfaceBridge

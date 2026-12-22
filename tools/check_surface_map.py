@@ -59,6 +59,8 @@ HUI_PAIRS = (
     ("HUI_PLAY", "kHuiPlay"),
     ("HUI_STOP", "kHuiStop"),
     ("HUI_RECORD", "kHuiRecord"),
+    ("HUI_VPOT0", "kHuiVpot0"),
+    ("HUI_JOG", "kHuiJog"),
 )
 
 
@@ -77,9 +79,9 @@ def parse_surface_h(text: str) -> dict[str, int]:
 
 
 def parse_sk_hui_c(text: str) -> dict[str, int]:
-    """MCU_N_* enums from firmware/src/sk_hui.c."""
+    """MCU_N_* and MCU_CC_* enums from firmware/src/sk_hui.c."""
     out: dict[str, int] = {}
-    for m in re.finditer(r"\b(MCU_N_[A-Z0-9_]+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*,?", text):
+    for m in re.finditer(r"\b(MCU_(?:N|CC)_[A-Z0-9_]+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*,?", text):
         out[m.group(1)] = int(m.group(2), 0)
     return out
 
@@ -95,6 +97,8 @@ HUI_FW_PAIRS = (
     ("MCU_N_PLAY", "kHuiPlay"),
     ("MCU_N_STOP", "kHuiStop"),
     ("MCU_N_RECORD", "kHuiRecord"),
+    ("MCU_CC_VPOT0", "kHuiVpot0"),
+    ("MCU_CC_JOG", "kHuiJog"),
 )
 
 
@@ -151,7 +155,7 @@ def main() -> int:
             if fw[fw_name] != hh[h_name]:
                 fails.append(f"{fw_name}={fw[fw_name]} != {h_name}={hh[h_name]}")
             # and straight against midi.py: the firmware enum is the source of truth
-            py_name = fw_name.replace("MCU_N_", "HUI_", 1)
+            py_name = re.sub(r"^MCU_(?:N|CC)_", "HUI_", fw_name)
             if py_name in py and fw[fw_name] != py[py_name]:
                 fails.append(f"{fw_name}={fw[fw_name]} != {py_name}={py[py_name]}")
 
