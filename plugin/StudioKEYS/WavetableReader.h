@@ -384,7 +384,6 @@ struct ModSlot
   uint32_t curve = 0;                               // 0 linear, 1 exp, 2 S
   uint32_t auxCurve = 0;                             // the AUX source's own curve (page 3)
   float amount = 0.f;
-  float auxAmount = 1.f;
 };
 /** The source's value (the caller supplies them; -1..1 for the oscillating ones, 0..1 for the rest). */
 struct ModValues
