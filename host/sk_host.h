@@ -247,6 +247,8 @@ void sk_host_set_desk(uint32_t desk_or_settings);
 /* Live edit-knob label from firmware ENGINES[eng_vis(desk)]->edit[k].label ("" if none). */
 const char *sk_host_edit_label(uint32_t desk, uint32_t k0_7);
 const char *sk_host_engine_name(uint32_t desk);
+/* ENGINES[eng_vis(desk)]->edit[i].label, 0 when that desk or slot has none (the desk's knob labels). */
+const char *sk_host_engine_param_label(uint32_t desk, uint32_t i);
 
 /* Firmware page table (params.c PAGES[]). */
 uint32_t sk_host_page_count(void);

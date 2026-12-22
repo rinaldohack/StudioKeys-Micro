@@ -25,7 +25,7 @@ static constexpr const char* kParams_WHEEL[] = {"16'", "5.3'", "8'", "4'", "2.7'
 static constexpr const char* kParams_GRAIN[] = {"SRC", "POS", "SIZE", "DENS", "PTCH", "SPRD", "RAND", "TONE"};
 static constexpr const char* kParams_PHYS[] = {"MODEL", "STRC", "BRIT", "DAMP", "POS", "ACC", "BOW", "EXC"};
 static constexpr const char* kParams_NOISE[] = {"MODE", "COLR", "FREQ", "RES", "TRK", "DENS", "DRFT", "CRSH"};
-static constexpr const char* kParams_WTABLE[] = {"A H1", "A UNI", "MIX", "B OFF", "SUB", "A DTN", "RES", "ENV>F"};
+static constexpr const char* kParams_WTABLE[] = {"A H1", "A UNI", "MIX", "B OFF", "SUB", "SUB SH", "RES", "ENV>F"};
 
 /* ANALOG FM6 PHASE LOFI SAMPLE VOICE TRIO WHEEL GRAIN PHYS NOISE (DRUM and SLICE retired, Stage 3) */
 static constexpr EngineDesk kEngines[] = {

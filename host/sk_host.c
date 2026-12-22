@@ -35,7 +35,7 @@ static pthread_mutex_t sk_audio_mtx = PTHREAD_MUTEX_INITIALIZER;
 #ifdef SKM_VERSION
 #undef SKM_VERSION
 #endif
-#define SKM_VERSION "v1.0.66"
+#define SKM_VERSION "v1.0.67"
 
 /* Soft-cap must be visible before voice.c is pulled in via studiokeys_host.c. */
 static int sk_unleashed;
@@ -1496,6 +1496,14 @@ const char *sk_host_engine_name(uint32_t desk)
         return "";
     e = ENGINES[eng_idx(eng_vis(desk))];
     return e && e->name ? e->name : "";
+}
+const char *sk_host_engine_param_label(uint32_t desk, uint32_t i)
+{
+    const engine_t *e;
+    if (desk >= NENG_SHOWN || i >= 8u)
+        return 0;
+    e = ENGINES[eng_idx(eng_vis(desk))];
+    return e && e->edit[i].label ? e->edit[i].label : 0;
 }
 
 uint32_t sk_host_page_count(void) { return (uint32_t)NPAGES; }

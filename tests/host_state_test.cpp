@@ -107,6 +107,13 @@ int main()
   for (int e = 0; e < skdesk::kNumEngines; ++e)
     chk("desk engine names match the firmware",
         std::strcmp(sk_host_engine_name((uint32_t) e), skdesk::kEngines[e].name) == 0);
+  for (int e = 0; e < skdesk::kNumEngines; ++e)
+    for (int k = 0; k < skdesk::kEngines[e].nParams; ++k)
+    {
+      const char *fw = sk_host_engine_param_label((uint32_t) e, (uint32_t) k);
+      chk("desk knob labels match the firmware",
+          fw && std::strcmp(fw, skdesk::kEngines[e].params[k]) == 0);
+    }
 
   /* The plugin's DeskParams ids are the firmware's.  If this drifts, the desk writes the wrong
    * parameter on every knob turn, so assert it against the host's public accessor. */
