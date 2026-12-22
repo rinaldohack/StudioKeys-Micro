@@ -676,6 +676,13 @@ struct FxRack
   FxSlot slot[kSlots];
   float rate = 44100.f;
   float bpm = 0.f;               // the tempo for the tempo-synced modules (0: free)
+  /** A note length in beats as samples at this rack's tempo and rate (0 when free-running). */
+  static uint32_t Beats(float beats, float bpm, float rate)
+  {
+    if (bpm <= 0.f || beats <= 0.f)
+      return 0;
+    return (uint32_t)(beats * 60.f / bpm * rate);
+  }
 
   /** one sample through every on slot, in order; aux is the side bus (0 when there is none) */
   float Run(float x, float aux = 0.f)
@@ -741,11 +748,9 @@ struct FxRack
       }
       case FxModule::Delay: {      // an echo; with BPM set, at the move's note length
         uint32_t n;
-        if (bpm > 0.f) {
-          /* the move picks a length in beats (1/16 at 0 .. 4 at 1) at the tempo, in samples */
-          const float beats = 0.0625f * 64.f * m;       // 0.0625..4
-          n = (uint32_t)(beats * 60.f / bpm * rate);
-          n = n < 1u ? 1u : n > 126u ? 126u : n;         // the line is 128 samples
+        const uint32_t synced = FxRack::Beats(0.0625f * 64.f * m, bpm, rate);   // 1/16..4 beats, 0 free
+        if (synced) {
+          n = synced < 1u ? 1u : synced > 126u ? 126u : synced;   // the line is 128 samples
         } else {
           n = 32u + (uint32_t)(95.f * m);
         }

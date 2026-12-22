@@ -1081,6 +1081,14 @@ int main()
         if (atF < 0 && df[i] != 0.f) atF = i;
       }
       check("fx: the DELAY's BPM changes its echo time", atS > 0 && atF > 0 && atF < atS);
+      {
+        skwt::FxRack bx;
+        bx.bpm = 120.f;
+        bx.rate = 44100.f;
+        check("fx: a beat at 120 bpm is half a second of samples",
+              std::abs((double) skwt::FxRack::Beats(1.f, 120.f, 44100.f) - 22050.0) < 1.0 &&
+              skwt::FxRack::Beats(0.f, 120.f, 44100.f) == 0u);
+      }
     }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
