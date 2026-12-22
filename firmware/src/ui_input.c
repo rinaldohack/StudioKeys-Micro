@@ -376,7 +376,6 @@ static void act_do(void)
             name_open(NK_PROJ_SAVE, k);
         break;
     case G_INFO:                                          /* DIAGNOSTICS: its own read-only page (ui_diag.c) */
-    case G_INFO:                                          /* DIAGNOSTICS: its own read-only page (ui_diag.c) */
         ui.menu = 3;
         ui.force = 1;
         break;
@@ -1048,7 +1047,6 @@ static void ui_input(void)
             ui.confirm = 0;                             /* (a clear dialog is cancelled, NAME too) */
             name_close();
             ui.force = 1;
-            song.seq_mode = 0;
             enc_drop();                                 /* drop detents from the hold that opened MENU */
         }
     }

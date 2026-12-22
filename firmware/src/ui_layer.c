@@ -162,7 +162,6 @@ static void layer_lock(uint32_t l, uint32_t now)
     ui.page = lys.nv.page;
     memcpy(ui.fam_last, lys.nv.fam, sizeof ui.fam_last);
     ui.act = lys.nv.act;
-    song.seq_mode = lys.nv.seq;
     ui.entry_open = 0;
     if (lys.dt_hint)
         ui.msg_t = 0;                                   /* (the first tap's "HOLD [..] QUICK") */
@@ -251,7 +250,6 @@ static void layer_tap(uint32_t l)
     lys.nv.home = ui.home;                              /* (#83: the page this tap leaves, for a double tap) */
     lys.nv.page = ui.page;
     lys.nv.act = ui.act;
-    lys.nv.seq = song.seq_mode;
     memcpy(lys.nv.fam, ui.fam_last, sizeof lys.nv.fam);
     acted = page_tap(LAYERS[l].btn);
     lys.dt_hint = 0;

@@ -258,8 +258,8 @@ static void ui_message(const char *s) { ui_say(s, ""); }
  * 130 px after the icon) */
 #define MSG_NO_SAMPLE MSG_NOFILE "NO SAMPLE"
 
-static int chain_busy(void) { return 0; }
-static int transport_busy(void) { return 0; }
+static int chain_busy(void) { return 0; }             /* SONG chain: gone with the sequencer */
+static int transport_busy(void) { return song.playing; }   /* a flash erase silences the audio: never mid-play */
 static void chain_play_ui(void) {}
 
 static void page_entered(void)

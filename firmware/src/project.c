@@ -77,6 +77,12 @@ typedef struct {
 } step8_t;
 static uint32_t step_chance(const step_t *s) { return !s->probability ? 100u : s->probability <= 100u ? s->probability : 0u; }
 static uint32_t step_ratchet(const step_t *s) { return ((s->flags & SF_RATCH) >> SF_RATCH_SH) + 1u; }
+/* a stored step's RATCH hits (1..4) into its flags, as core.h had it before the sequencer went */
+static void step_set_ratchet(step_t *s, uint32_t hits)
+{
+    s->flags = (uint8_t)((s->flags & ~SF_RATCH) |
+                         ((hits < 1u ? 0u : hits > 4u ? 3u : hits - 1u) << SF_RATCH_SH));
+}
 #define MOTION_MAX 64u
 typedef struct { uint8_t place, param; int16_t value; } motion_event_t;
 typedef struct { uint8_t count, on, rsv[2]; motion_event_t event[MOTION_MAX]; } motion_store_t;
@@ -101,9 +107,7 @@ static int motion_valid(const motion_store_t *m)
         if ((m->event[i].place & 63u) >= NSTEP || m->event[i].param >= P_COUNT) return 0;
     return 1;
 }
-static int chain_busy(void) { return 0; }
 static void chain_stop(void) {}
-static int transport_busy(void) { return song.playing; }
 
 #define PROJ_MAGIC 0x46554E38u                 /* "FUN8": FUN7 + the tracks' FM6 patches */
 #define PROJ_MAGIC_V7 0x46554E37u              /* "FUN7": serialized (byte params, packed steps), chain, motion */
@@ -265,15 +269,11 @@ static void proj_trk_from(proj_trk_t *d, const int16_t *p, uint32_t np, uint8_t 
     }
 }
 
-/* the DRUM tracks of a project of before the grid: their lanes' notes as hits (see the top); and
- * DRUM's retirement (Stage 3): the tracks load as SAMPLE set 0 (core.h drum_to_sample) */
+/* DRUM's lanes used to need note -> hit conversion here for projects of before the grid. DRUM is retired
+ * (Stage 3) and its tracks load as SAMPLE set 0, which has no lanes, so there is nothing to convert; the
+ * call stays for its checksum, which every importer expects to be recomputed. */
 static void proj_grid(project_t *q)
 {
-    uint32_t k, i;
-    for (k = 0; k < PROJ_DISK_TRKS; k++)
-        if (q->t[k].engine == ENGI_DRUM)
-            for (i = 0; i < NSTEP; i++)
-                step_to_grid(&q->t[k].step[i]);
     q->sum = proj_sum(q);
 }
 
