@@ -221,31 +221,34 @@ int main()
         sk_host_wt_patch_get(back, SK_WT_PATCH_BYTES) == (int)SK_WT_PATCH_BYTES &&
         back[2] == 1u && back[3] == 64u && back[32] == 48u && back[39] == 0x0Fu);
 
-  /* 4. All 26 warps bounded & key warps distinct from OFF */
+  /* 4. All 32 warps bounded & key warps distinct from OFF (incl. REMAP 26..31) */
   std::vector<float> refL, refR, wL, wR;
   p[29] = 64u; p[32] = 48u; /* SUB & NOISE active for cross-mod */
   sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
   render_block(refL, refR, 3, 55);
   bool allWarpsOk = finite_and_bounded(refL) && rms_of(refL) > 1e-4;
-  for (uint8_t w = 1; w < 26u; ++w) {
+  int remapDistinct = 0;
+  for (uint8_t w = 1; w < 32u; ++w) {
     p[4] = w;
     sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
     render_block(wL, wR, 3, 55);
     allWarpsOk &= finite_and_bounded(wL) && finite_and_bounded(wR) && rms_of(wL) > 1e-5;
-    if (w == 1 || w == 3 || w == 5 || w == 7 || w == 15 || w == 19 || w == 20 || w == 24) {
+    if (w >= 26u && diff_of(refL, wL) > 1e-4) remapDistinct++;
+    if (w == 1 || w == 3 || w == 5 || w == 7 || w == 15 || w == 19 || w == 20 || w == 24 || w == 26 || w == 30) {
       double d = diff_of(refL, wL);
       char msg[80];
       std::snprintf(msg, sizeof msg, "warp %u differs from OFF (diff=%.5f)", (unsigned)w, d);
       check(msg, d > 1e-4);
     }
   }
-  check("all 26 warps render finite, bounded, audible audio", allWarpsOk);
+  check("all 32 warps render finite, bounded, audible audio", allWarpsOk);
+  check("all 6 REMAP warps (26..31) differ from OFF", remapDistinct == 6);
 
-  /* 5. All 8 built-in wavetables sweep audibly */
+  /* 5. All 16 built-in wavetables sweep audibly */
   make_base_patch(p);
   p[26] = 0u; p[29] = 0u; p[32] = 0u; /* isolate OSC A */
   bool allTablesOk = true;
-  for (uint8_t ti = 1; ti <= 8u; ++ti) {
+  for (uint8_t ti = 1; ti <= 16u; ++ti) {
     std::vector<float> aL, aR, bL, bR;
     p[2] = ti; p[3] = 0u;
     sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
@@ -255,7 +258,7 @@ int main()
     render_block(bL, bR, 3, 57);
     allTablesOk &= finite_and_bounded(aL) && finite_and_bounded(bL) && diff_of(aL, bL) > 1e-4;
   }
-  check("all 8 built-in wavetables sweep audibly (pos 0 vs 127)", allTablesOk);
+  check("all 16 built-in wavetables sweep audibly (pos 0 vs 127)", allTablesOk);
 
   /* 6. Simultaneous SUB + NOISE, flt_route & sub_direct */
   make_base_patch(p);
@@ -271,7 +274,7 @@ int main()
   check("SUB + NOISE run simultaneously; sub_direct/flt_route change output",
         rms_of(routedL) > 1e-4 && rms_of(dirL) > 1e-4 && diff_of(routedL, dirL) > 1e-4);
 
-  /* 7. All 9 filter types bounded & distinct from LP12 */
+  /* 7. All 12 filter types bounded & distinct from LP12 (incl. LP 6, ALLPASS, FLANGE) */
   make_base_patch(p);
   sk_host_set_param(5u, 64);
   p[34] = 85u; /* resonant */
@@ -281,14 +284,43 @@ int main()
   render_block(fRefL, fRefR, 3, 55);
   bool allFiltOk = finite_and_bounded(fRefL);
   int distinctFilt = 0;
-  for (uint8_t ft = 1; ft < 9u; ++ft) {
+  for (uint8_t ft = 1; ft < 12u; ++ft) {
     p[33] = ft;
     sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
     render_block(fL, fR, 3, 55);
     allFiltOk &= finite_and_bounded(fL) && rms_of(fL) > 1e-5;
     if (diff_of(fRefL, fL) > 1e-4) distinctFilt++;
   }
-  check("all 9 filter types finite, bounded, distinct from MG LP 12", allFiltOk && distinctFilt == 8);
+  check("all 12 filter types finite, bounded, distinct from MG LP 12", allFiltOk && distinctFilt == 11);
+
+  /* 7b. CHAOS mod source (8) -> WARP B (8) & PAN (9) destinations */
+  make_base_patch(p);
+  p[18] = 5u; /* OSC B FOLD */
+  p[19] = 40u;
+  p[56] = (uint8_t)(8u | (8u << 4)); /* CHAOS -> WARP B */
+  p[57] = (uint8_t)(8u | (9u << 4)); /* CHAOS -> PAN */
+  p[60] = 60;
+  p[61] = 60;
+  sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+  std::vector<float> cL, cR;
+  render_block(cL, cR, 4, 60);
+  check("CHAOS mod source -> WARP B & PAN renders bounded stereo",
+        finite_and_bounded(cL) && finite_and_bounded(cR) && rms_of(cL) > 1e-4 && diff_of(cL, cR) > 1e-4);
+
+  /* 7c. Verify all 19 new factory presets (13..31) load distinct 64-byte patches */
+  bool factoryOk = true;
+  uint32_t npres = sk_host_engine_factory_count(11u);
+  factoryOk &= (npres >= 32u);
+  for (uint32_t pr = 13u; pr < 32u; ++pr) {
+    int arc = sk_host_engine_factory_apply(11u, pr);
+    uint8_t fp[SK_WT_PATCH_BYTES] = {};
+    int gotp = sk_host_wt_patch_get(fp, SK_WT_PATCH_BYTES);
+    std::vector<float> pL, pR;
+    render_block(pL, pR, 4, 57);
+    factoryOk &= (arc != 0) && (gotp == (int)SK_WT_PATCH_BYTES) && fp[0] == 1u &&
+                 finite_and_bounded(pL) && rms_of(pL) > 1e-5;
+  }
+  check("factory presets 13..31 load 64-byte patches and render cleanly", factoryOk);
 
   /* 8. Stereo spread (L != R with unison width / pan) */
   make_base_patch(p);

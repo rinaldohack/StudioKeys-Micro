@@ -108,6 +108,7 @@ static void host_preset_values(track_t *t, uint32_t e, uint32_t pi, const preset
     if (p->glmode)
         t->p[P_GLMODE] = (int16_t)(p->glmode - 1);
     fm6_track_loaded(t);                          /* FM6: the preset's patch (ui.c apply_preset_to) */
+    wt_track_loaded(t);                           /* WTABLE: 64-byte factory patch (13..31) or E-sync */
 #if FM6_NDIGI
     if (t->eng_req == ENGI_FM6 && pi >= FM6_DIGI0 && pi < FM6_DIGI0 + FM6_NDIGI)
         fm4_fm6_sound(t, pi - FM6_DIGI0, pi);     /* (a retired DIGITAL sound, played by FM6) */
@@ -858,6 +859,7 @@ int main(int argc, char **argv)
         inst.p[P_SUS] = p->env[2]; inst.p[P_REL] = p->env[3]; inst.p[P_ED_FLT] = p->fenv;
     }
     fm6_track_loaded(&inst);                            /* FM6: the preset's patch */
+    wt_track_loaded(&inst);                             /* WTABLE: 64-byte factory patch */
     inst.p[P_VOICE] = (int16_t)mono;
     inst.p[P_CHOR] = argc > 5 ? atoi(argv[5]) : 24;      /* as skm_init */
     inst.p[P_DLY] = argc > 5 ? atoi(argv[5]) : 28;
