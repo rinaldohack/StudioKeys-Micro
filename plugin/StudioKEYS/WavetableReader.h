@@ -630,8 +630,14 @@ struct FxRack
  *  filter, with the amp envelope (ENV 1), ENV 2 into the filter, ENV 3 and four LFOs, and the matrix.
  *  Render fills a block. */
 /** The sub oscillator's shapes (the guide: SINE, TRIANGLE, SQUARE, SAW, ROUND RECT, PULSE). */
-enum class SubShape : uint8_t { Sine, Tri, Square, Saw, RoundRect, Pulse, Count };
-inline float SubAt(SubShape sh, float ph)
+enum class SubShape : uint8_t { Sine, Tri, Square, Saw, RoundRect, Pulse, White, Pink, Count };
+/** The noise shapes' state: the firmware's LCG chain and pink's one-pole (eng_wt.c wt_sub). */
+struct SubNoise
+{
+  uint32_t lcg = 1;
+  int32_t pink = 0;
+};
+inline float SubAt(SubShape sh, float ph, SubNoise& n)
 {
   ph = ph - std::floor(ph);
   switch (sh)
@@ -645,8 +651,20 @@ inline float SubAt(SubShape sh, float ph)
       return (ph < 0.5f ? 1.f : -1.f) * (to < edge ? to / edge : 1.f);
     }
     case SubShape::Pulse: return ph < 0.25f ? 1.f : -1.f;
+    case SubShape::White:                         // the LCG advanced per sample, as the firmware
+      n.lcg = n.lcg * 1664525u + 1013904223u;
+      return (float) (int32_t) (n.lcg >> 19) / 4096.f - 1.f;
+    case SubShape::Pink:                          // white averaged down (the same one-pole)
+      n.lcg = n.lcg * 1664525u + 1013904223u;
+      n.pink += (((int32_t) (n.lcg >> 19) - 4096) - n.pink) >> 2;
+      return (float) n.pink / 2048.f;
     default: return std::sin(6.2831853f * ph);
   }
+}
+inline float SubAt(SubShape sh, float ph)   // no state kept: the deterministic shapes only
+{
+  SubNoise n;
+  return SubAt(sh, ph, n);
 }
 
 /** A small deterministic random per note (RAND CUT / TUN / PAN / VOL, VOICING page 2). */
@@ -662,6 +680,7 @@ struct Voice
   double frame = 0;                 // the shared table position (WT POS)
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
+  SubNoise subNoise;                           // the noise shapes' LCG / pink state, per voice
   NoteRandom rnd;                              // per note: the seed changes on NoteOn
   float rndCut = 0, rndTune = 0, rndPan = 0, rndVol = 0;   // the last note's offsets (-1..1)
   float randAmount[4] = {0, 0, 0, 0};           // CUT, TUN, PAN, VOL depth
@@ -771,7 +790,7 @@ struct Voice
       a.frame = b.frame = frame;
       float x = a.Tick(ta, aInc * pmul, Remap::Flat, 0.f, 1.f, 0.f) + b.Tick(tb, bInc * pmul, Remap::Flat, 0.f, 1.f, 0.f);
       subPhase = subPhase + (float) aInc >= 1 ? subPhase + (float) aInc - 1 : subPhase + (float) aInc;
-      x += subLevel * SubAt(subShape, subPhase);
+      x += subLevel * SubAt(subShape, subPhase, subNoise);
       float lp, bp, hp;
       shared.Run(x, cut, res, lp, bp, hp);
       out[i] = lp * amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);

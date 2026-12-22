@@ -307,6 +307,24 @@ int main()
           std::abs(skwt::SubAt(skwt::SubShape::Sine, 0.25f) - 1.f) < 1e-6f &&
           skwt::SubAt(skwt::SubShape::Square, 0.25f) == 1.f && skwt::SubAt(skwt::SubShape::Square, 0.75f) == -1.f &&
           std::abs(skwt::SubAt(skwt::SubShape::Saw, 0.5f)) < 1e-6f);
+    {   // WHITE advances its LCG every call, PINK follows it (the firmware's chain and one-pole)
+      skwt::SubNoise n;
+      float w[8], p[8];
+      for (float& v : w) v = skwt::SubAt(skwt::SubShape::White, 0.f, n);
+      bool moves = true, bounded = true;
+      for (int i = 1; i < 8; i++) moves &= w[i] != w[i - 1];
+      for (int i = 0; i < 8; i++) bounded &= w[i] >= -1.f && w[i] <= 1.f;
+      uint32_t lcg = 1;
+      lcg = lcg * 1664525u + 1013904223u;   // the first step, checked against the firmware's formula
+      const float first = (float) (int32_t) (lcg >> 19) / 4096.f - 1.f;
+      check("sub WHITE: moves every sample, in -1..1, matches the firmware's LCG",
+            moves && bounded && w[0] == first);
+      skwt::SubNoise pn;
+      for (float& v : p) v = skwt::SubAt(skwt::SubShape::Pink, 0.f, pn);
+      float var = 0;
+      for (int i = 1; i < 8; i++) var += std::abs(p[i] - p[i - 1]);
+      check("sub PINK: smoothed white (small steps), bounded", var < 8.f && var > 0.f);
+    }
     skwt::NoteRandom r1, r2;
     r1.seed = 7;
     float seq1[16];
