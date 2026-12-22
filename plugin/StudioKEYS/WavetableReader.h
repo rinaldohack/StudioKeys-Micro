@@ -945,10 +945,14 @@ struct Voice
   /** a key up: the next note takes the next step (the first note took step 0) */
   void NoteOff()
   {
+    const bool wasHeld = held;                       // a second NoteOff must not free another voice's hold
     held = false;
     if (nSteps) stepIdx++;
     amp.NoteOff();
-    if (!shEnv || shEnv->held == 0u || --shEnv->held == 0u) {   // the shared envs release on the last key
+    if (!shEnv) {
+      Env2().NoteOff();
+      Env3().NoteOff();
+    } else if (wasHeld && shEnv->held > 0u && --shEnv->held == 0u) {   // the shared envs release on the last key
       Env2().NoteOff();
       Env3().NoteOff();
     }
