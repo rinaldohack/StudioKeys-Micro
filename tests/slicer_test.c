@@ -12,8 +12,7 @@
  * 3. (retired: the slicer-vs-sequencer step sync went with the sequencer)
  * 4. OFF is transparent (the signal untouched), STUT repeats what the live step played.
  * 5. cost: instructions per sample of the mix, the patch's SLICER on against off (proc_pid_rusage).
- * Demos (WAV, 44.1 kHz) into DEMO_DIR: dry / gated / stuttered versions of a pad, the acid line, the
- * drums (track 4: DRUM), and the song. */
+ * Demos (WAV, 44.1 kHz) into DEMO_DIR: the patch dry, then GATE and STUT at their settings. */
 #define main hostsim_main
 #include "hostsim.c"
 #undef main
