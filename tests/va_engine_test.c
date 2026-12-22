@@ -99,6 +99,29 @@ int main(void)
         for (i = 0; i < SY_BLOCK; i++) heard |= l[i] != 0.f;
         if (!heard) { printf("FAIL: silent after the shed\n"); fail = 1; }
     }
+    /* the integer output path (sy_render_i24: what a firmware's 24-bit output uses): the int32
+     * frame is the float render clipped and scaled. Same state both ways (a copy), same block */
+    {
+        int32_t lr[2 * SY_BLOCK];
+        float l[SY_BLOCK], r[SY_BLOCK];
+        const float g = 8388608.f;
+        int i, ok = 1, loud = 0, blk;
+        sy_init(&A, 44100.f);
+        sy_load_patch(&A, INIT_PATCH);
+        sy_midi(&A, 0x90, 60, 100);
+        for (blk = 0; blk < 3; blk++) sy_render(&A, l, r, 0, 0);   /* settle past the attack */
+        B = A;                                                    /* the same state */
+        sy_render(&B, l, r, 0, 0);
+        sy_render_i24(&A, lr, g);
+        for (i = 0; i < SY_BLOCK; i++) {
+            const float cl = l[i] < -1.f ? -1.f : l[i] > 1.f ? 1.f : l[i];
+            const float cr = r[i] < -1.f ? -1.f : r[i] > 1.f ? 1.f : r[i];
+            if (lr[2 * i] != (int32_t)(cl * g) || lr[2 * i + 1] != (int32_t)(cr * g)) ok = 0;
+            loud |= lr[2 * i] != 0;
+        }
+        printf("i24: %s\n", ok && loud ? "matches the float render" : ok ? "SILENT" : "MISMATCH");
+        if (!ok || !loud) fail = 1;
+    }
     printf(fail ? "FAILED\n" : "PASS\n");
     return fail;
 }
