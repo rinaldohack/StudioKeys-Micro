@@ -6074,17 +6074,27 @@ static int test_wt_loaded(void)
                          memcmp(sync, revd, sizeof sync) != 0);
         }
     }
-    {   /* the LFO (S&H): bounded, and both signs over a whole cycle */
-        voice_t lv;
-        int k, lo = 0, up = 0, bounded = 1;
-        memset(&lv, 0, sizeof lv);
-        for (k = 0; k < 1024; k++) {                    /* rate 1<<22: a cycle in 1024 samples */
-            const int32_t y = wt_lfo(&lv, 1u << 22);
-            bounded &= y >= -4096 && y <= 4096;
-            lo |= y < 0;
-            up |= y > 0;
+    {   /* the LFO's four shapes (E11's bits 3+): each bounded and bipolar over a cycle */
+        uint32_t shp;
+        int all = 1, distinct = 1;
+        int32_t first[4];
+        for (shp = 0; shp < 4u; shp++) {
+            voice_t lv;
+            int k, lo = 0, up = 0, bounded = 1;
+            memset(&lv, 0, sizeof lv);
+            lv.s[2] = 0x40000000;                       /* a quarter cycle: not the shared zero crossing */
+            first[shp] = wt_lfo(&lv, 0, shp);           /* rate 0: the phase stays */
+            for (k = 0; k < 1024; k++) {                /* rate 1<<22: a cycle in 1024 samples */
+                const int32_t y = wt_lfo(&lv, 1u << 22, shp);
+                bounded &= y >= -4096 && y <= 4096;
+                lo |= y < 0;
+                up |= y > 0;
+            }
+            all &= bounded && lo && up;
         }
-        bad += check("WT LFO: the S&H value is bounded and bipolar over a cycle", bounded && lo && up);
+        for (shp = 1; shp < 4u; shp++)
+            distinct &= first[shp] != first[0];
+        bad += check("WT LFO: S&H / SINE / TRI / SAW are bounded, bipolar and distinct", all && distinct);
     }
     {   /* band-limiting: wt_sample plays harmonics 1..nh only, and the render's nh follows the pitch */
         static const int16_t lv[8] = {127, 100, 90, 80, 70, 60, 50, 40};

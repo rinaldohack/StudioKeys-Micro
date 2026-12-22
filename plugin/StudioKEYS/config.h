@@ -2,8 +2,8 @@
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) */
 #define PLUG_NAME "StudioKEYS Micro Companion"
 #define PLUG_MFR "LangitCinta! StageLabs"
-#define PLUG_VERSION_HEX 0x00010034
-#define PLUG_VERSION_STR "1.0.80"
+#define PLUG_VERSION_HEX 0x00010035
+#define PLUG_VERSION_STR "1.0.81"
 #define PLUG_UNIQUE_ID 'SkMi'
 #define PLUG_MFR_ID 'StKy'
 #define PLUG_URL_STR "https://studiokeys.local"
