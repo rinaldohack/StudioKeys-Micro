@@ -14,7 +14,8 @@ int main(void)
 
   sk_host_init();
   sk_host_boot();
-  for (i = 0; i < 256; i++) patch[i] = (uint8_t)(10 + i);
+  /* every byte is 7-bit (0..127): the Virus patch format, and the VA bank packs 7 bits to the byte */
+  for (i = 0; i < 256; i++) patch[i] = (uint8_t)((10 + i) & 0x7F);
   patch[40] = 90;   /* cutoff */
   patch[59] = 20;   /* amp attack */
   patch[5] = 30;    /* portamento */
@@ -30,6 +31,30 @@ int main(void)
       sk_host_infekt_read_patch(0, 256u)) {
     printf("FAIL: a short or null argument was accepted\n");
     fail = 1;
+  }
+
+  /* the end-to-end user preset path: save the loaded patch (up_store -> va_store), replace it on
+   * the track, apply the slot (up_load -> va_track_load) and get the saved patch back */
+  {
+    uint8_t other[256];
+    const uint32_t slot = 3u;
+    if (!sk_host_user_save(slot)) { printf("FAIL: the save was refused\n"); fail = 1; }
+    for (i = 0; i < 256; i++) other[i] = (uint8_t)((100 - i) & 0x7F);
+    if (!sk_host_infekt_load_patch(other, 256u)) { printf("FAIL: the overwrite load was refused\n"); fail = 1; }
+    memset(back, 0, sizeof back);
+    sk_host_infekt_read_patch(back, 256u);
+    if (memcmp(back, other, 256) != 0) { printf("FAIL: the overwrite did not take\n"); fail = 1; }
+    if (!sk_host_user_apply(slot)) { printf("FAIL: applying the slot was refused\n"); fail = 1; }
+    memset(back, 0, sizeof back);
+    sk_host_infekt_read_patch(back, 256u);
+    if (memcmp(back, patch, 256) != 0) {
+      int j, shown = 0;
+      printf("FAIL: the saved patch did not come back:");
+      for (j = 0; j < 256 && shown < 8; j++)
+        if (back[j] != patch[j]) { printf(" byte %d got %d want %d;", j, back[j], patch[j]); shown++; }
+      printf("\n");
+      fail = 1;
+    }
   }
   printf(fail ? "FAILED\n" : "PASS\n");
   return fail;
