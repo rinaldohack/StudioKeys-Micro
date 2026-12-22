@@ -6009,7 +6009,7 @@ static int test_wt_loaded(void)
     {   /* the sub's shapes: the phases the guide's pictures pin (TRI 0 rising, peak at 1/4) */
         int32_t pk = 0, wn = 0, wb = 0;
         bad += check("WT sub: TRI is 0 rising, peaking at a quarter, troughing at three quarters",
-                     wt_sub(1u, 0, &pk) == 0 && wt_sub(1u, 0x40000000u, &pk) > 32000 && wt_sub(1u, 0xC0000000u, &pk) < -32000);
+                     wt_sub(1u, 0, &pk) == 0 && wt_sub(1u, 0x40000000u, &pk) > 4000 && wt_sub(1u, 0xC0000000u, &pk) < -4000);
         bad += check("WT sub: SQR holds + then -, PULSE is a quarter high, SAW crosses 0 at half",
                      wt_sub(2u, 0, &pk) == 4096 && wt_sub(2u, 0x80000000u, &pk) == -4096 &&
                          wt_sub(5u, 0, &pk) == 4096 && wt_sub(5u, 0x40000000u, &pk) == -4096 &&
@@ -6023,6 +6023,18 @@ static int test_wt_loaded(void)
             wb |= diff < 32u;
         }
         bad += check("WT sub: WHITE noise is bounded and moves", !wb);
+        {   /* every shape on one scale: SINE was osc_sine (+-32767) while the rest are +-4096 */
+            int32_t mx = 0;
+            uint32_t sh;
+            for (sh = 0; sh < 8u; sh++)
+                for (uint32_t q = 0; q < 64u; q++) {
+                    int32_t pk2[2] = {0, 0};                 /* PINK writes two words */
+                    const int32_t y = wt_sub(sh, q << 26, pk2);
+                    const int32_t ay = y < 0 ? -y : y;
+                    mx = ay > mx ? ay : mx;
+                }
+            bad += check("WT sub: all eight shapes stay within the +-4096 scale", mx <= 4096);
+        }
     }
     {   /* the phase warps (E10): amt 0 is the plain phase; at full amount each warp reshapes
          * some of the cycle (MIRROR and FOLD map the first half to itself: that is what they are) */

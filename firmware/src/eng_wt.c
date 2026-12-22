@@ -45,10 +45,10 @@ static inline int32_t wt_sub(uint32_t shape, uint32_t ph, int32_t *pink_state)
     switch (shape % 8u) {
     case 1: {                                     /* TRIANGLE: like the sine, 0 rising at 0 */
         const int32_t a = ((int32_t)(ph >> 16) + 16384) & 0xFFFF;   /* peak at 1/4, trough at 3/4 */
-        return ((a < 32768 ? a : 65535 - a) - 16384) * 2;
+        return ((a < 32768 ? a : 65535 - a) - 16384) / 4;          /* one scale: +-4096 */
     }
     case 2: return (ph & 0x80000000u) ? -4096 : 4096;                          /* SQUARE */
-    case 3: return (int32_t)(ph >> 16) - 0x8000;                               /* SAW: -32768..32767 */
+    case 3: return ((int32_t)(ph >> 16) - 0x8000) / 8;                         /* SAW: -4096..4095 */
     case 4: {                                     /* ROUND RECT: the square's edges as ramps */
         const int32_t edge = 0x08000000;           /* a 1/16 cycle ramp each side */
         const int32_t q = (ph & 0x80000000u) ? -4096 : 4096;
@@ -64,7 +64,7 @@ static inline int32_t wt_sub(uint32_t shape, uint32_t ph, int32_t *pink_state)
         pink_state[1] += (((int32_t)((uint32_t)*pink_state >> 19) - 4096) - pink_state[1]) >> 2;
         return pink_state[1] * 2;
     }
-    default: return osc_sine(ph);                                               /* SINE */
+    default: return osc_sine(ph) >> 3;                                          /* SINE: one scale with the rest */
     }
 }
 
