@@ -8,7 +8,13 @@
  * on this, docs/SHRUB_SPEC.md. */
 #define WT_HARM 8u
 #define WT_DET 10          /* OSC A unison spread: the u-th voice at (2u - (nu-1)) * WT_DET Q12 */
-static const char *const N_WT_FMODE[] = {"LP", "BP", "HP", "NOTCH", "PEAK"};
+/* FMODE is mode + the LFO's shape (E11: mode = value %% 5, shape = value / 5), so every shape is
+ * reachable from the knob; 0..4 are the modes alone, as stored before */
+static const char *const N_WT_FMODE[] = {
+    "LP", "BP", "HP", "NOTCH", "PEAK",
+    "LP SIN", "BP SIN", "HP SIN", "NT SIN", "PK SIN",
+    "LP TRI", "BP TRI", "HP TRI", "NT TRI", "PK TRI",
+    "LP SAW", "BP SAW", "HP SAW", "NT SAW", "PK SAW"};
 static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE", "WHITE", "PINK"};
 static const char *const N_WT_WARP[] = {"OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD", "REV"};
 
@@ -248,12 +254,12 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         }
         /* the LFO's depth has no slot of its own (E10 is the warp): the top of E9's speed range
          * turns the modulation on, deep - so a preset at a low speed does not wobble */
-        int32_t cutl = clamp(cut + ((wt_lfo(v, lfo_rate, (uint32_t)p[P_E11] >> 3) * (p[P_E9] > 96 ? 90 : 0)) >> 7), 0, 127 << 8);
+        int32_t cutl = clamp(cut + ((wt_lfo(v, lfo_rate, (uint32_t)p[P_E11] / 5u) * (p[P_E9] > 96 ? 90 : 0)) >> 7), 0, 127 << 8);
         tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
         {   /* the filter's mode (E11): one SVF, its taps */
             int32_t lp = tsvf_lp(&fc, x, &v->s[0], &v->s[1]);
-            switch (p[P_E11] & 7) {                                   /* five modes: 0..4 */
+            switch (p[P_E11] % 5) {                                   /* five modes, shape in the rest */
             case 1: out[i] = x - lp - ((x - lp) * (int32_t)p[P_E6]) / 128; break;   /* BP (the band's residue) */
             case 2: out[i] = x - lp; break;                                            /* HP */
             case 3: out[i] = x - ((x - lp) * (int32_t)p[P_E6]) / 64; break;             /* NOTCH */
@@ -309,7 +315,7 @@ static const engine_t ENG_WT = {
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */
         {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},  /* E9 */
         {"WARP", F_ENUM, 0, 6, 0, N_WT_WARP, 0},   /* E10 (the LFO's depth is fixed now) */
-        {"FMODE", F_ENUM, 0, 4, 0, N_WT_FMODE, 0},   /* E11 */
+        {"FMODE", F_ENUM, 0, 19, 0, N_WT_FMODE, 0},   /* E11 */
     },
     .presets = WT_PRESETS,
     .npresets = NELEM(WT_PRESETS),
