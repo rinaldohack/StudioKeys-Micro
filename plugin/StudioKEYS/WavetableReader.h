@@ -708,6 +708,9 @@ struct Voice
   float pan = 0.f;                 // PAN: -1 left .. +1 right
   bool filterA = true, filterB = true, filterNoise = true;   // FILTER page 3: A, B, N through it
   bool filterSub = false;          // S: the sub through it too (off: the sub joins after)
+  float drive = 0.f;              // DRIVE: gain into the filter's soft clip (page 1)
+  float filterMix = 1.f;          // MIX: dry vs filtered (page 1)
+  float keyTrack = 0.f;           // KEY TRK: the cutoff follows the note (page 2)
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
   int subOct = 0;                  // SUB OCT (-4..+4): the sub's pitch, octaves from OSC A
@@ -850,8 +853,15 @@ struct Voice
                         (filterSub ? xs : 0.f) + (filterNoise ? xn : 0.f);
       const float around = ((filterA ? 0.f : xa) + (filterB ? 0.f : xb)) * oscLevel;   /* past the filter */
       float lp, bp, hp;
-      shared.Run(inF, cut, res, lp, bp, hp);
-      const float sig = lp + around + (filterSub ? 0.f : xs) + (filterNoise ? 0.f : xn);
+      /* DRIVE: gain in, a tanh soft clip; KEY TRK: the cutoff follows the note */
+      const float drv = 1.f + 6.f * drive;
+      const float din = drive > 0 ? std::tanh(drv * inF) / drv : inF;
+      const float kcut = cut + keyTrack * (float)(note - 60) / 60.f * 0.4f;
+      const float cin = kcut < 0 ? 0 : kcut > 1 ? 1 : kcut;
+      shared.Run(din, cin, res, lp, bp, hp);
+      const float filtered = lp + around + (filterSub ? 0.f : xs) + (filterNoise ? 0.f : xn);
+      const float dry = ((xa + xb) * oscLevel + xs + xn);
+      const float sig = dry + (filtered - dry) * filterMix;   // MIX: 0 dry, 1 filtered
       const float env = amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);
       out[i] = sig * env * gl;
       if (outR)

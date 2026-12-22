@@ -367,6 +367,31 @@ int main()
       for (int i = 0; i < 256; i++) d |= fa[i] != fb2[i];
       check("voice: the filter's A/B/N/S routing changes the block", d);
     }
+    {   // FILTER page 1-2: DRIVE, MIX, KEY TRK
+      static float fa[256], fd[256], fm[256], fk[256];
+      skwt::Voice rv;
+      rv.NoteOn();
+      rv.Render(pl, pl, fa, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.3f, 0.2f);
+      skwt::Voice dv;
+      dv.drive = 0.8f;
+      dv.NoteOn();
+      dv.Render(pl, pl, fd, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.3f, 0.2f);
+      skwt::Voice mv;
+      mv.filterMix = 0.f;                            // all dry
+      mv.NoteOn();
+      mv.Render(pl, pl, fm, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.3f, 0.2f);
+      skwt::Voice kv;
+      kv.keyTrack = 1.f; kv.note = 96;               // a high note opens the cutoff
+      kv.NoteOn();
+      kv.Render(pl, pl, fk, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.3f, 0.2f);
+      bool dd = false, md = false, kd = false;
+      for (int i = 0; i < 256; i++) {
+        dd |= fd[i] != fa[i];
+        md |= fm[i] != fa[i];
+        kd |= fk[i] != fa[i];
+      }
+      check("voice: DRIVE, MIX and KEY TRK each change the block", dd && md && kd);
+    }
   }
 
   {   // the LFO modes: FREE keeps running, RETRIG restarts with a note, ENVELOPE runs once
