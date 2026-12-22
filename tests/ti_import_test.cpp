@@ -57,6 +57,22 @@ int main()
   check("  page -> ANALOG -> page keeps the name, mono, glide and cutoff",
         name2 == "ROUND TRIP" && mono2 == 1 && glide2 == 12 && back[4] == an[4]);
 
+  {   // the export path end to end: ExportVirus -> LoadVirusTi keeps the name and the values
+    LibPatch lp;
+    lp.name = "EXPORTED";
+    lp.engine = "ANALOG";
+    lp.mono = 1;
+    lp.glide = 9;
+    AnalogBlobPack(lp.blob, an);
+    lp.original = msg;
+    const std::vector<uint8_t> out = bay.ExportVirus(lp);
+    ImportBay bay2;
+    const int n2 = out.empty() ? 0 : bay2.LoadVirusTi(out.data(), out.size());
+    check("  ExportVirus -> LoadVirusTi keeps the name and the ANALOG values",
+          n2 == 1 && bay2.Rows()[0].name == "EXPORTED" && bay2.Rows()[0].engine == "ANALOG" &&
+          AnalogBlobUnpack(bay2.Rows()[0].converted, back) && back[4] == an[4] && back[5] == an[5]);
+  }
+
   std::printf("%s\n", fails ? "TI IMPORT TEST FAILED" : "ti import test passed");
   return fails;
 }
