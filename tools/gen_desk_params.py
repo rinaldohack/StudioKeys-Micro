@@ -22,6 +22,7 @@ ORDER = [
     ("GRAIN", "eng_grain.c"),
     ("PHYS", "eng_phys.c"),
     ("NOISE", "eng_noise.c"),
+    ("WTABLE", "eng_wt.c"),
 ]   # DRUM and SLICE retired (Stage 3): no desk
 DESK = ROOT / "plugin" / "StudioKEYS" / "DeskParams.h"
 

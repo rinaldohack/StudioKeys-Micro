@@ -15,6 +15,10 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#define __attribute__(x)
+#undef memset
+#undef memcpy
+#undef memcmp
 #define memset skm_memset
 #define memcpy skm_memcpy
 #define memcmp skm_memcmp
