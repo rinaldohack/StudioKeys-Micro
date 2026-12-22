@@ -1397,6 +1397,27 @@ int main()
           }
         check("filter: every type is bounded and has its own impulse response", ok2);
       }
+      {   // RULE tables: RULE 30 from one live cell is asymmetric, RULE 90 is symmetric; ADDITIVE sums sines
+        const skwt::Table r30 = skwt::RuleTable(30u, 8u), r90 = skwt::RuleTable(90u, 8u);
+        auto symmetric = [](const std::vector<float>& f) {
+          const uint32_t n = skwt::kFrame, c = n / 2;   // about the centre cell (where the seed is)
+          for (uint32_t i = 0; i < n; i++)
+            if (f[i] != f[(n + 2u * c - i) % n])
+              return false;
+          return true;
+        };
+        bool ok3 = r30.frames.size() == 8u && r30.frames[0].size() == skwt::kFrame;
+        bool a30 = false, all90 = true;
+        for (const std::vector<float>& f : r30.frames) a30 |= !symmetric(f);
+        for (const std::vector<float>& f : r90.frames) all90 &= symmetric(f);
+        ok3 &= a30 && all90;
+        const float h[3] = {1.f, 0.f, 0.5f};
+        const skwt::Table ad = skwt::AdditiveTable(h, 3u);
+        float mx = 0;
+        for (float v : ad.frames[0]) mx = std::abs(v) > mx ? std::abs(v) : mx;
+        ok3 &= ad.frames.size() == 1u && mx > 0.99f && mx < 1.01f;
+        check("table sources: RULE 30 / 90 differ by symmetry, ADDITIVE is normalised", ok3);
+      }
       }
     }
     {   // MOVE: a slot swaps with the one above

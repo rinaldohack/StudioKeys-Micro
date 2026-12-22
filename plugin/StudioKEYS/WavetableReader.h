@@ -92,6 +92,52 @@ inline void BuildMips(Table& t)
   }
 }
 
+/** A RULE table (the guide: cellular automata, e.g. RULE 30 / 90): each frame is one
+ *  generation of a 1D elementary automaton on 2048 cells (row r wraps), read as a wave.
+ *  Rule 30 for instance starts from one live cell and grows into a chaotic row. */
+inline Table RuleTable(uint32_t rule, uint32_t frames)
+{
+  Table t;
+  std::vector<uint8_t> row(kFrame, 0), next(kFrame, 0);
+  row[kFrame / 2] = 1;
+  for (uint32_t f = 0; f < frames; f++)
+  {
+    std::vector<float> fr(kFrame);
+    for (uint32_t i = 0; i < kFrame; i++)
+    {
+      const uint32_t l = row[(i + kFrame - 1u) % kFrame], c = row[i], r = row[(i + 1u) % kFrame];
+      next[i] = (uint8_t) ((rule >> (l * 4u + c * 2u + r)) & 1u);
+      fr[i] = row[i] ? 1.f : -1.f;
+    }
+    row.swap(next);
+    t.frames.push_back(std::move(fr));
+  }
+  return t;
+}
+
+/** An ADDITIVE table (the guide: 24 harmonics set by hand): one frame summing nh harmonic
+ *  levels (the level of harmonic k+1 is h[k], 0..1) as sines, normalised to +-1. */
+inline Table AdditiveTable(const float* h, uint32_t nh)
+{
+  Table t;
+  std::vector<float> fr(kFrame);
+  float peak = 0;
+  for (uint32_t i = 0; i < kFrame; i++)
+  {
+    float s = 0;
+    const float ph = 6.2831853f * (float) i / (float) kFrame;
+    for (uint32_t k = 0; k < nh; k++)
+      s += h[k] * std::sin(ph * (float) (k + 1u));
+    fr[i] = s;
+    peak = std::abs(s) > peak ? std::abs(s) : peak;
+  }
+  if (peak > 0)
+    for (float& v : fr)
+      v /= peak;
+  t.frames.push_back(std::move(fr));
+  return t;
+}
+
 /** The frame size a WAV states in its "clm " chunk ("<!>2048 10000000 wavetable (...)" Serum style),
  *  or 0. */
 inline uint32_t StatedFrame(const std::vector<uint8_t>& d)
