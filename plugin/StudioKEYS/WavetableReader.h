@@ -660,6 +660,7 @@ struct FxSlot
   float move = 0.5f;      // the amount, 0..1 (each module reads it its own way)
   float mix = 1.f;       // MIX: dry vs the effect's output
   float level = 1.f;     // LEVEL: the slot's output trim
+  float release = 0.5f;  // RELEASE (PUMP): how much of the duck's length the swell takes
   Mode mode = Thru;
   bool on = false;
   void MoveUp(FxSlot& above) { const FxSlot t = above; above = *this; *this = t; }   // MOVE: swap with the slot above
@@ -782,9 +783,14 @@ struct FxRack
         s.z1 = s.z1 + (x - s.z1) * (0.01f + 0.25f * m);
         return s.z1;
       }
-      case FxModule::Pump: {       // a ducking envelope, the move its depth
-        s.z2 = s.z2 + (std::abs(x) - s.z2) * 0.001f;
-        return x * (1.f - m * (s.z2 > 0.5f ? 0.5f : 0.f));
+      case FxModule::Pump: {       // tempo-synced ducking: RATE the length, the move its depth
+        const uint32_t len = FxRack::Beats(0.25f, bpm, rate) ? FxRack::Beats(0.25f, bpm, rate) : 11025u;   // a 16th, or 1/4 s free
+        s.ph += 1.f / (float)len;
+        if (s.ph >= 1.f) s.ph -= 1.f;
+        /* ducked at the start of each length, swelling back over `release` of it */
+        const float rel = 0.05f + 0.9f * s.release;
+        const float g = s.ph < rel ? s.ph / rel : 1.f;
+        return x * (1.f - m * (1.f - g));
       }
       case FxModule::AuxIn:          // MODE: OFF bypasses, THRU sums the aux bus in, SPLIT the
         if (s.mode == FxSlot::Off)    // move blends the two (the guide's three settings)

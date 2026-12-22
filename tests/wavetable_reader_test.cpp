@@ -1090,6 +1090,25 @@ int main()
               skwt::FxRack::Beats(0.f, 120.f, 44100.f) == 0u);
       }
     }
+    {   // the PUMP ducks and swells: its gain rises through a length, and a faster tempo cycles sooner
+      auto pumpLow = [](float bpm) {
+        skwt::FxRack px;
+        px.bpm = bpm;
+        px.rate = 1000.f;
+        px.slot[0].module = skwt::FxModule::Pump;
+        px.slot[0].on = true;
+        px.slot[0].move = 1.f;
+        int cycles = 0; bool wasLow = false;
+        for (int i = 0; i < 500; i++) {
+          const bool low = px.Run(1.f) < 0.05f;       // the duck's bottom, once per length
+          if (low && !wasLow) cycles++;
+          wasLow = low;
+        }
+        return cycles;
+      };
+      const int slow = pumpLow(60.f), fast = pumpLow(240.f);
+      check("fx: the PUMP follows the tempo (more ducks at a faster one)", fast > slow && slow > 0);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
