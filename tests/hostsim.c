@@ -384,13 +384,14 @@ static int patch_switch_test(const char *dir)
 }
 
 /* TRS MIDI IN (midi_uart.c, untested on hardware): bytes through its parser into the same queue as
- * USB, one patch hearing it (midi_control.c midi_event / midi_track). ROUT MULTI (0, the default) keeps
- * channel 1 as the pretend keybed — its note takes the track's key map (OCT, TRN), not the note as sent —
- * and ignores channels 2..16 outright, notes and controllers alike: no drum channel either. ROUT SEL (1)
- * plays the patch from every channel, with the note as sent. Running status, a realtime byte inside a
- * message, note-on velocity 0 as a note-off, and a note-off that names the sent note while OCT+ moved the
- * map in between (midi_release / midi_kb_map) are the parser's own; switching back to MULTI must let go of
- * what SEL's extra channels held (midi_route_multi), or a released cable leaves the patch sounding. */
+ * USB, one patch hearing it (midi_control.c midi_event / midi_track keeps ch < NPART + 1 on MULTI).
+ * ROUT MULTI (0, the default) hears channel 1 as the pretend keybed — its note takes the track's key map
+ * (OCT, TRN), not the note as sent — and channel 2 as the patch's own direct channel, and ignores 3..16
+ * outright: no drum channel either. ROUT SEL (1) plays the patch from every channel, none of them mapped.
+ * Running status, a realtime byte inside a message, note-on velocity 0 as a note-off, and a note-off that
+ * names the sent note while OCT+ moved the map in between (midi_release / midi_kb_map) are the parser's
+ * own; switching back to MULTI must let go of what SEL's extra channels held (midi_route_multi), or an
+ * unplugged cable leaves the patch sounding. */
 static int trs_held(const track_t *t, uint32_t note)
 {
     uint32_t v;
@@ -416,38 +417,46 @@ static int trs_test(const char *dir)
     host_preset(t, 0, 1);
     t->p[P_VOICE] = V_POLY;
     t->p[P_SUS] = 127;
-    /* (a) ROUT MULTI, the default: ch 1 sounds (running status carries its second note-on, the realtime
-     *     clock byte inside the message does not break it), ch 2 / 5 / 10 are not heard at all */
-    trs_bytes((const uint8_t[]){0x90, 60, 100, 65, 0xF8, 100, 0x91, 62, 100, 0x99, 36, 110, 0x94, 67, 90}, 15);
+    /* (a) ROUT MULTI, the default (midi_event keeps ch < NPART + 1): ch 1 the keybed and ch 2 the patch's own
+     *     channel are heard, ch 3, 5 and 10 are not — running status carries the second note-on of ch 1 and
+     *     the realtime clock byte inside that message does not break it */
+    trs_bytes((const uint8_t[]){0x90, 60, 100, 65, 0xF8, 100, 0x91, 62, 100, 0x92, 64, 100, 0x99, 36, 110,
+                                0x94, 67, 90}, 18);
     ok_kb = trs_held(t, 60) && trs_held(t, 65);
-    ok_multi = !trs_held(t, 62) && !trs_held(t, 36) && !trs_held(t, 67);
-    /* (b) ch 1 is the pretend keybed, not a part: OCT +1 plays the note the key would (60 -> 72), and the
-     *     repeated note-on of 60 replaces the press that was sounding (midi_note_event releases it first) */
+    ok_multi = trs_held(t, 62) && !trs_held(t, 64) && !trs_held(t, 36) && !trs_held(t, 67);
+    /* (b) only ch 1 is the pretend keybed: OCT +1 makes the sent 60 sound 72 (and the repeated note-on
+     *     replaces the press that was sounding, midi_note_event releases it first), while ch 2 keeps playing
+     *     what was sent — a direct channel takes no key map */
     song.octave = 1;
-    trs_bytes((const uint8_t[]){0x90, 60, 100}, 3);
-    ok_map = trs_held(t, 72) && !trs_held(t, 60);
+    trs_bytes((const uint8_t[]){0x90, 60, 100, 0x91, 62, 100}, 6);
+    ok_map = trs_held(t, 72) && !trs_held(t, 60) && trs_held(t, 62);
     /* (c) note-offs the parser has to see through: 0x8n, a velocity-0 note-on on running status, and the
      *     release naming the note that was SENT although OCT+ moved the map after it (midi_kb_map) */
     song.octave = 0;
-    trs_bytes((const uint8_t[]){0x80, 60, 0, 0x90, 65, 0}, 6);
-    ok_off = !trs_held(t, 72) && !trs_held(t, 60) && !trs_held(t, 65);
-    /* (d) ROUT SEL: every channel plays the one patch, with the note as sent (no keybed map), the drum
-     *     channel among them — it is only a channel here */
+    trs_bytes((const uint8_t[]){0x80, 60, 0, 0x90, 65, 0, 0x81, 62, 0}, 9);
+    ok_off = !trs_held(t, 72) && !trs_held(t, 60) && !trs_held(t, 65) && !trs_held(t, 62);
+    /* (d) ROUT SEL: every channel plays the one patch, ch 1 with them, and no channel takes the keybed's map
+     *     (OCT is +1 again: the sent 60 sounds 60, not 72) — the drum channel is only a channel here */
     song.g[G_ROUTE] = 1;
-    trs_bytes((const uint8_t[]){0x99, 36, 110, 0x94, 67, 90, 0x90, 60, 100, 0x90, 62, 100}, 12);
-    ok_sel = trs_held(t, 36) && trs_held(t, 67) && trs_held(t, 60) && trs_held(t, 62);
+    song.octave = 1;
+    trs_bytes((const uint8_t[]){0x99, 36, 110, 0x94, 67, 90, 0x90, 60, 100}, 9);
+    ok_sel = trs_held(t, 36) && trs_held(t, 67) && trs_held(t, 60) && !trs_held(t, 72);
     /* (e) back to MULTI: midi_route_multi lets go of the channels MULTI does not hear, so nothing SEL played
-     *     can hang; channel 1 survives the switch (it is the keybed under both) */
+     *     can hang on them; ch 1 survives the switch (it is the keybed under both), and a fresh note on a
+     *     dropped channel stays inaudible */
     song.g[G_ROUTE] = 0;
+    song.octave = 0;
     trs_bytes((const uint8_t[]){0xF8}, 1);
-    ok_release = !trs_held(t, 36) && !trs_held(t, 67) && trs_held(t, 60) && trs_held(t, 62);
+    trs_bytes((const uint8_t[]){0x99, 41, 100}, 3);
+    ok_release = !trs_held(t, 36) && !trs_held(t, 67) && trs_held(t, 60) && !trs_held(t, 41);
     printf("patch: TRS MIDI IN on MULTI: ch 1 the keybed (running status, a clock byte inside a message) %s; "
-           "ch 2, 5 and 10 not heard %s\n", ok_kb ? "ok" : "FAIL", ok_multi ? "ok" : "FAIL");
-    printf("patch: TRS MIDI IN on MULTI: ch 1 takes the keybed's map (OCT +1 plays 72 for the sent 60, the "
-           "repeat replaces the press) %s; note-offs 0x8n / velocity 0, naming the sent note %s\n",
+           "ch 2 heard as sent, ch 3, 5 and 10 not heard %s\n", ok_kb ? "ok" : "FAIL", ok_multi ? "ok" : "FAIL");
+    printf("patch: TRS MIDI IN on MULTI: OCT +1 maps ch 1 (72 for the sent 60, the repeat replaces the press) "
+           "and leaves ch 2 as sent %s; note-offs 0x8n / velocity 0, naming the sent note %s\n",
            ok_map ? "ok" : "FAIL", ok_off ? "ok" : "FAIL");
-    printf("patch: TRS MIDI IN on SEL: every channel plays the patch as sent %s; back on MULTI the extra "
-           "channels let go and ch 1 keeps its notes %s\n", ok_sel ? "ok" : "FAIL", ok_release ? "ok" : "FAIL");
+    printf("patch: TRS MIDI IN on SEL: every channel plays the patch, as sent and un-mapped %s; back on MULTI "
+           "the dropped channels let go, ch 1 keeps its note and stays the only map one hears %s\n",
+           ok_sel ? "ok" : "FAIL", ok_release ? "ok" : "FAIL");
     return !ok_kb + !ok_multi + !ok_map + !ok_off + !ok_sel + !ok_release;
 }
 
