@@ -1322,6 +1322,20 @@ int main()
       };
       check("fx: the PHASER's WIDTH and MIX change the output", ph2(0.f, 0.5f) != ph2(1.f, 0.5f) && ph2(0.f, 0.5f) != ph2(0.f, 1.f));
     }
+    {   // the CHORUS's second tap and LPF: each changes the output
+      auto choRun = [](float lpf) {
+        skwt::FxRack cx;
+        cx.slot[0].module = skwt::FxModule::Chorus;
+        cx.slot[0].on = true;
+        cx.slot[0].move = 0.7f;
+        cx.slot[0].choLpf = lpf;
+        double acc = 0;
+        for (int i = 0; i < 256; i++)
+          acc += std::abs(cx.Run(0.5f * std::sin((float) i * 0.2f)));
+        return acc;
+      };
+      check("fx: the CHORUS's LPF changes the output", choRun(0.f) != choRun(1.f));
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;

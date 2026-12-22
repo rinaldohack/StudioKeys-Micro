@@ -669,6 +669,7 @@ struct FxSlot
   float feedback = 0.f;              // FLANGER: how much of the wet returns
   float hyperUni = 0.f, hyperRate = 0.f, hyperDet = 0.f;   // HYPER: UNISON, RATE, DETUNE
   float phMix = 1.f;                 // PHASER: dry/wet
+  float choLpf = 0.f;                // CHORUS: the wet's low-pass
   float dlyFreq = 0.5f, dlyBw = 0.5f; // DELAY: FREQ / BW of the feedback filter
   float fat2 = 0.f, wid = 0.f;        // FX FILTER: FAT (resonance) and STEREO
   float revLow = 0.f, revHigh = 0.f;  // its LOW CUT / HIGH CUT
@@ -809,7 +810,12 @@ struct FxRack
         const uint32_t synC = FxRack::Beats(1.f, bpm, rate);
         s.ph = s.ph + (synC ? 6.2831853f / (float)synC : 0.0002f);
         if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
-        return 0.7f * x + 0.3f * s.line[0][j];
+        /* DELAY 2: a second tap; LPF: a one-pole on the wet */
+        const uint32_t n2 = 1u + (uint32_t)(8.f * m * (0.5f + 0.5f * std::sin(s.ph * 1.7f + 1.f)));
+        const uint32_t j2 = (i + 128u - n2) % 128u;
+        float wet = 0.5f * (s.line[0][j] + s.line[0][j2]);
+        s.z1 += (wet - s.z1) * (0.05f + 0.6f * s.choLpf);
+        return 0.7f * x + 0.3f * s.z1;
       }
       case FxModule::Delay: {      // an echo; with BPM set, at the move's note length
         uint32_t n;
