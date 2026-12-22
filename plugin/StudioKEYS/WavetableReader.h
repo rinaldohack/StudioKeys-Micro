@@ -666,6 +666,7 @@ struct FxSlot
   uint8_t distFilt = 0, distWhen = 0;  // DISTORTION: FILTER OFF/PRE/POST (distWhen 0/1/2)
   uint8_t revType = 0;                // REVERB: 0 PLATE, 1 HALL
   bool link = false;                 // DELAY: LINK (the filtered feedback)
+  float feedback = 0.f;              // FLANGER: how much of the wet returns
   float dlyFreq = 0.5f, dlyBw = 0.5f; // DELAY: FREQ / BW of the feedback filter
   float fat2 = 0.f, wid = 0.f;        // FX FILTER: FAT (resonance) and STEREO
   float revLow = 0.f, revHigh = 0.f;  // its LOW CUT / HIGH CUT
@@ -761,7 +762,7 @@ struct FxRack
       case FxModule::Flanger: {    // a swept short delay, mixed half
         const uint32_t n = 1u + (uint32_t)(18.f * m * (0.5f + 0.5f * std::sin(s.ph)));
         const uint32_t i = s.pos % 128u, j = (i + 128u - n) % 128u;
-        s.line[0][i] = x;
+        s.line[0][i] = x + s.line[0][j] * (0.7f * s.feedback);   // FEEDBACK: the wet into the line again
         s.pos++;
         /* BPM: the sweep rate as a note length at the tempo, else the free rate; WIDTH widens the sweep */
         const uint32_t syn = FxRack::Beats(1.f, bpm, rate);

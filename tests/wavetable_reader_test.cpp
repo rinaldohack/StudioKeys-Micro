@@ -1278,6 +1278,20 @@ int main()
       const double raw = dlyRun(false, 0.5f), linked = dlyRun(true, 0.5f), dark = dlyRun(true, 0.1f);
       check("fx: the DELAY's LINK and FREQ shape the feedback", linked != raw && dark != linked);
     }
+    {   // the FLANGER's FEEDBACK: the repeats build up
+      auto fbRun = [](float fb) {
+        skwt::FxRack fx4;
+        fx4.slot[0].module = skwt::FxModule::Flanger;
+        fx4.slot[0].on = true;
+        fx4.slot[0].move = 0.8f;
+        fx4.slot[0].feedback = fb;
+        double acc = 0;
+        for (int i = 0; i < 512; i++)
+          acc += std::abs(fx4.Run(i < 20 ? std::sin((float) i) : 0.f));
+        return acc;
+      };
+      check("fx: the FLANGER's FEEDBACK changes the output", fbRun(0.f) != fbRun(0.8f));
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
