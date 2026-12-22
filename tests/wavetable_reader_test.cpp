@@ -469,6 +469,27 @@ int main()
       pr.phaseRand = true;
       pr.NoteOn();
       check("voice: PHASE RAND starts the oscs off zero", pr.a.phase != 0.0 || pr.b.phase != 0.0);
+      {   // the B-coupled warps: each changes the osc's read, and 0 amount does not
+        skwt::Table bt;
+        bt.frames.assign(1, std::vector<float>(skwt::kFrame));
+        for (uint32_t i = 0; i < skwt::kFrame; i++)
+          bt.frames[0][i] = std::sin(6.2831853f * (float) i / (float) skwt::kFrame);
+        skwt::Play bp(bt);
+        skwt::Osc o0;
+        o0.phase = 0.3;
+        const float plain = o0.Tick(bp, 0.01, skwt::Remap::Flat, 0.f, 1.f, 0.f, 0.5f);
+        bool all = plain != 0.f;
+        for (uint8_t k = (uint8_t) skwt::Osc::BPhaseDistort; k < (uint8_t) skwt::Osc::BWarpCount; k++) {
+          skwt::Osc oa, ob;
+          oa.phase = ob.phase = 0.3;
+          oa.bWarp = (skwt::Osc::BWarp) k; oa.bWarpAmt = 1.f;
+          ob.bWarp = (skwt::Osc::BWarp) k; ob.bWarpAmt = 0.f;
+          const float with = oa.Tick(bp, 0.01, skwt::Remap::Flat, 0.f, 1.f, 0.f, 0.5f);
+          const float without = ob.Tick(bp, 0.01, skwt::Remap::Flat, 0.f, 1.f, 0.f, 0.5f);
+          all &= without == plain && with != without;
+        }
+        check("osc: every B-coupled warp changes the read, 0 amount does not", all);
+      }
     }
     {   // NOISE + COLOR: the noise adds energy, and more COLOR is brighter (more sample-to-sample moves)
       static float nb[256];

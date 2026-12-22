@@ -334,17 +334,31 @@ struct Osc
   float blend = 0.f;    // BLEND: the centre voice against the detuned copies
   float width = 0.f;    // WIDTH: the unison copies' stereo spread
   float range = 1.f;    // RANGE (page 3): scales the unison detune
+  // the B-coupled warps (the guide's "(B)" modes): the other osc's last sample feeds this one
+  enum BWarp : uint8_t { BOff, BPhaseDistort, BFm, BAm, BRm, BWarpCount } bWarp = BOff;
+  float bWarpAmt = 0.f;  // AMOUNT for the B warp
+  float last = 0.f;     // this osc's last output (the other reads it next sample)
 
   /** One sample; inc is the phase step (frequency / rate), wave the table. */
-  float Tick(const Play& p, double inc, skwt::Remap warp, float warpAmt, float cutoff, float res)
+  float Tick(const Play& p, double inc, skwt::Remap warp, float warpAmt, float cutoff, float res, float other = 0.f)
   {
     const uint32_t lv = p.Level(1.0 / (inc > 0 ? inc : 1e-9));
     float x, xr = 0.f;
+    double ph = phase;
+    if (bWarp != BOff && bWarpAmt > 0.f)
+    {   // PD bends the phase by the other's value, FM swings it, AM / RM scale the output
+      const float k = bWarpAmt * other;
+      if (bWarp == BPhaseDistort || bWarp == BFm)
+      {
+        ph += k * (bWarp == BFm ? 0.25 : 0.5);
+        ph -= std::floor(ph);
+      }
+    }
     if (voices <= 1u)
     {
-      x = p.Sample(phase, frame, lv);
+      x = p.Sample(ph, frame, lv);
       if (warpAmt > 0)
-        x = p.Sample(skwt::RemapWarp(warp, warpAmt, (float) phase), frame, lv);
+        x = p.Sample(skwt::RemapWarp(warp, warpAmt, (float) ph), frame, lv);
     }
     else
     {   // the copies spread evenly from -detune to +detune (voice 0 keeps the note's phase)
@@ -378,6 +392,9 @@ struct Osc
       lpr = lp;
     }
     rOut = lpr;
+    if (bWarp == BAm || bWarp == BRm)   // AM: scaled by the other's value; RM: blended into the product
+      lp = bWarp == BAm ? lp * (1.f + bWarpAmt * (other - 1.f)) : lp * (1.f - bWarpAmt + bWarpAmt * other);
+    last = lp;
     phase += inc;
     if (phase >= 1)
       phase -= 1;
@@ -1266,8 +1283,8 @@ struct Voice
        * both oscs always tick (their phase must run) and only their routing changes */
       const float wsum = warpAmt + mwarp;             // WARP dest
       const float wAmt = wsum < 0 ? 0 : wsum > 1 ? 1 : wsum;
-      const float xa = a.Tick(ta, aInc * pmul * koct, warp, wAmt, 1.f, 0.f);
-      const float xb = b.Tick(tb, bInc * pmul * koct, warp, wAmt, 1.f, 0.f);
+      const float xa = a.Tick(ta, aInc * pmul * koct, warp, wAmt, 1.f, 0.f, b.last);
+      const float xb = b.Tick(tb, bInc * pmul * koct, warp, wAmt, 1.f, 0.f, a.last);
       const float xaR = a.rOut, xbR = b.rOut;          /* WIDTH's right side */
       float xs, xn;
       {
