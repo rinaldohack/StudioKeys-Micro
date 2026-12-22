@@ -1125,6 +1125,23 @@ int main()
       const double plain = compRun(false, 0.f), ott = compRun(true, 0.f), gained = compRun(false, 0.5f);
       check("fx: the COMPRESSOR's OTT and GAIN change the output", ott != plain && gained > plain);
     }
+    {   // the EQ's two bands and types: each band's gain and the type change the output
+      auto eqRun = [](uint8_t t1, uint8_t t2, float g2) {
+        skwt::FxRack ex;
+        ex.slot[0].module = skwt::FxModule::Eq;
+        ex.slot[0].on = true;
+        ex.slot[0].move = 0.5f;
+        ex.slot[0].eqType1 = t1;
+        ex.slot[0].eqType2 = t2;
+        ex.slot[0].eq2 = g2;
+        double acc = 0;
+        for (int i = 0; i < 256; i++)
+          acc += std::abs(ex.Run(0.5f * std::sin((float) i * 0.2f)));
+        return acc;
+      };
+      const double a0 = eqRun(0, 0, 0.f), a1 = eqRun(0, 0, 0.5f), a2 = eqRun(2, 1, 0.5f);
+      check("fx: the EQ's second band and the types change the output", a1 != a0 && a2 != a1);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;

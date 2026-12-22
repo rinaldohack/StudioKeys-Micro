@@ -663,7 +663,9 @@ struct FxSlot
   float release = 0.5f;  // RELEASE (PUMP): how much of the duck's length the swell takes
   float gain = 0.f;     // GAIN (COMPRESSOR): makeup, 0..1
   bool ott = false;     // OTT (COMPRESSOR): three bands instead of one
-  float z3 = 0.f;       // the OTT mid band's state
+  float z3 = 0.f;       // the OTT mid band's / EQ band 2's state
+  uint8_t eqType1 = 0, eqType2 = 0;   // EQ: 0 PEAK, 1 SHELF, 2 the band's cut (HP / LP)
+  float eq2 = 0.f;     // EQ band 2's gain
   float otto[3] = {};   // the OTT bands' envelope followers
   Mode mode = Thru;
   bool on = false;
@@ -799,9 +801,26 @@ struct FxRack
         s.pos++;
         return x + 0.6f * (d1 + d2 + d3) / 3.f;
       }
-      case FxModule::Eq:           // a tilt: the move lifts the top and lowers the bottom
-        s.z1 = s.z1 + (x - s.z1) * 0.2f;
-        return s.z1 + (x - s.z1) * (2.f * m);
+      case FxModule::Eq: {         // two bands: a low shelf / peak / high-pass, and a high one
+        /* band 1 (the move is its gain), band 2 (eq2 the gain, eqType2 its type) */
+        const float lo = s.z1 + (x - s.z1) * 0.1f;    // the split for band 1
+        s.z1 = lo;
+        const float hi = s.z3 + (x - s.z3) * 0.5f;    // the split for band 2
+        s.z3 = hi;
+        float y = x;
+        switch (s.eqType1) {
+          case 1: y += (lo - y) * 0.5f * m; break;    // LO SHELF
+          case 2: y += (x - lo) * m; break;           // HP
+          default: y += lo * m; break;                // PEAK
+        }
+        const float m2 = s.eq2;
+        switch (s.eqType2) {
+          case 1: y += (x - hi) * m2; break;          // LP
+          case 2: y += (hi - y) * 0.5f * m2; break;   // HI SHELF
+          default: y += hi * m2; break;               // PEAK
+        }
+        return y;
+      }
       case FxModule::FxFilter: {   // a one-pole low-pass, the move opening it
         s.z1 = s.z1 + (x - s.z1) * (0.01f + 0.25f * m);
         return s.z1;
