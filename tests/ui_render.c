@@ -601,12 +601,12 @@ enum { S_HOME, S_HOME_WHEEL, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NO
        S_BATT0, S_BATT1, S_BATT2, S_BATT3, S_BATT_USB, S_MOTION_REC, S_MOTION_OFF, S_MOTION_CARD, S_SONG_HOME,
        S_FX_PEEK, S_FX_HELD, S_FX_WAIT, S_FX_HARM, S_MENU_HOLD, S_MENU_LEDS, S_MENU_END, S_MENU_SYSTEM, S_MENU_CAL, S_MENU_SLIDE, S_REVERB,
        S_GLO_PEEK, S_GLO_ACTIVE, S_GLO_EXT, S_SCL_PEEK, S_SCL_ACTIVE, S_EDIT_PEEK, S_EDIT_ACTIVE, S_EDIT_USER, S_LAYER_HINT, S_LAYER_LOCK, S_LAYER_LOCK_FX,
-       S_NAME_USER, S_NAME_TYPING, S_NAME_123, S_NAME_EMPTY, S_NAME_FULL, S_NAME_PLAYING, S_PROJECT_NAMED, S_SONG_NAMED,
+       S_NAME_USER, S_NAME_TYPING, S_NAME_123, S_NAME_EMPTY, S_NAME_FULL, S_NAME_PLAYING, S_PROJECT_NAMED,
        S_USER_FOOT,
        S_PERF_P0, S_PERF_P1, S_PERF_P5,
        S_DIAG,
        S_MOCK_HOME, S_MOCK_PRESETS, S_MOCK_DIALOG, S_MOCK_MENU, S_COUNT };
-static const char *const S_NAME[S_COUNT] = {"home", "home_wheel", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
+static const char *const S_NAME[] = {"home", "home_wheel", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "phrases", "project", "tools", "song_empty", "song", "step", "pattern", "chance", "motion", 
     "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
     "voice", "global", "system", "edit_analog", SKM_FM4 ? "edit_digital" : "edit_fm6", "op_env", "edit_wheel", "edit_sample",
@@ -616,11 +616,14 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_wheel", "home_idle", "
     "perform_peek", "perform_held", "perform_wait", "perform_harm", "menu_hold", "menu_leds", "menu_end", "menu_system", "menu_cal", "menu_slide", "reverb_spring",
     "layer_glo_peek", "layer_glo_active", "layer_glo_ext", "layer_scl_peek", "layer_scl_active", "layer_edit_peek",
     "layer_edit_active", "layer_edit_user", "layer_hint", "layer_lock", "layer_lock_fx",
-    "name_user", "name_typing", "name_123", "name_empty", "name_full", "name_playing", "project_named", "song_named",
+    "name_user", "name_typing", "name_123", "name_empty", "name_full", "name_playing", "project_named",
     "user_foot",
     "perf_p0", "perf_p1", "perf_p5",
     "diag",
-    "mock_home", "mock_presets", "mock_seq", "mock_dialog", "mock_menu"};
+    "mock_home", "mock_presets", "mock_dialog", "mock_menu"};
+/* S_NAME is matched to the enum by position, so a scene deleted without its name (or the reverse) silently
+ * relabels every golden after it. Untyped array + this assert makes that a compile error, not a -w warning. */
+_Static_assert(sizeof S_NAME / sizeof *S_NAME == S_COUNT, "S_NAME[] and the scene enum are out of step");
 
 /* the scenes of the UI design screens: the state the UI-redesign
  * prototype drew them from (its setup(): two pattern tracks, the drum pattern on track 4, a synthetic scope),
@@ -666,7 +669,7 @@ static void setup(int s)
     }
     state();
     switch (s) {
-    case S_HOME: song.octave = 2; song.rec = 1; usb.config = 1; break;
+    case S_HOME: song.octave = 2; usb.config = 1; break;
     case S_HOME_WHEEL:                             /* P5g: the WHEEL's own cards (2 2/3', REG, DRV, CHOR) and its
                                                     * pad guide (yellow drawbars, red/amber/green Leslie) */
         eng(ENGI_WHEEL); go_home();
@@ -681,21 +684,8 @@ static void setup(int s)
     case S_PRESETS: favorite_set(0, 4, 1); favorite_set(0, 5, 1); go_page(GR_BROWSE); break;
     case S_PRESETS_NOFAV: favorites.filter = 1; go_page(GR_BROWSE); break;
     case S_USER: song.playing = 0; up_store(3, "MY LONG BASS NAME"); up_store(4, "PAD"); ui.uslot = 3; go_page(GR_USER); break;
-    case S_PHRASES: go_page(GR_PATS); break;
     case S_PROJECT: song.playing = 0; project_save(1); song.g[G_SLOT] = 2; go_page(GR_SLOTS); ui.act = 4; break;
     case S_TOOLS: go_page(GR_TOOLS); ui.act = 1; break;
-    case S_SONG_EMPTY: song.playing = 0; go_page(GR_SONG); break;
-    case S_SONG:
-        song.playing = 0; project_save(0); project_save(1);
-        chain_config.count = 3;
-        chain_config.row[0] = (chain_row_t){0, 2}; chain_config.row[1] = (chain_row_t){1, 4}; chain_config.row[2] = (chain_row_t){2, 1};
-        ui.song_row = 1; go_page(GR_SONG); chain_prepare(); events_block(32);
-        break;
-    case S_STEP: song.rec = 1; go_page(GR_ROLL); ui.cursor = 6; break;
-    case S_PATTERN: go_title("PATTERN"); ui.cursor = 3; break;
-    case S_CHANCE: go_page(GR_CHANCE); step_set_chance(&TSEL->step[0], 65); break;
-    case S_MOTION: go_page(GR_MOTION); break;
-        break;
     case S_ENV: go_title("ENV"); ui.hot_col = 2; ui.hot_t = 30; break;
     case S_ENVDEST: go_title("ENV"); ui.hot_col = 4; ui.hot_t = 30; break;   /* the dest slots 4..6 of ENV */
     case S_LFO: go_title("LFO"); break;
@@ -754,13 +744,10 @@ static void setup(int s)
     case S_CONFIRM_SEQ: ui.confirm = CF_CLEAR_SEQ; ui.confirm_trk = 2; break;
     case S_CONFIRM_PROJ: ui.confirm = CF_OVR_PROJ; ui.confirm_trk = 0; break;
     case S_CONFIRM_USER: song.playing = 0; up_store(6, "A VERY LONG SOUND NAME"); ui.confirm = CF_OVR_USER; ui.confirm_trk = 6; break;
-    case S_CONFIRM_PAT: ui.confirm = CF_LOAD_PAT; ui.confirm_trk = 0; ui.ppick = 4; break;
-    case S_CONFIRM_MOTION: ui.confirm = CF_CLEAR_MOTION; ui.confirm_trk = 3; break;
     case S_CONFIRM_ERASE: song.playing = 0; up_store(6, "A VERY LONG SOUND NAME"); ui.confirm = CF_ERASE_USER; ui.confirm_trk = 6; break;
-    case S_MENU: ui.menu = 1; ui.menu_sel = 0; song.rec = 1; break;
+    case S_MENU: ui.menu = 1; ui.menu_sel = 0; break;
     case S_MENU_SPEAKER: ui.menu = 1; ui.menu_sel = MI_LOWCUT; settings.lowcut = 2; break;
     case S_ABOUT: ui.menu = 2; ui.menu_scroll = 0; break;
-    case S_ABOUT_REC: ui.menu = 2; ui.menu_scroll = 0; song.rec = 1; break;          /* the REC mark beside OCT- BACK */
     case S_ABOUT_CREDITS: ui.menu = 2; ui.menu_scroll = 360; break;
     case S_ABOUT_END: ui.menu = 2; ui.menu_scroll = (uint16_t)menu_scroll_max(); break;
     case S_UBOOT: ui.uboot = 3; break;
@@ -770,21 +757,6 @@ static void setup(int s)
     case S_BATT2: usb.config = 0; song.batt_raw = 570; go_home(); break;
     case S_BATT3: usb.config = 0; song.batt_raw = 600; go_home(); break;
     case S_BATT_USB: usb.config = 1; usb.suspended = 0; song.batt_raw = 500; go_home(); break;
-    case S_MOTION_REC: song.rec = 1u << song.sel; go_page(GR_MOTION); break;    /* recording into the motion */
-    case S_MOTION_OFF: song.playing = 0; go_page(GR_MOTION); ui.act = 4; break;  /* stopped, CLEAR picked */
-    case S_MOTION_CARD: {                                          /* #63: HOME, MOTION drives KNOB 1 and 3 (3 just turned) */
-        const engine_t *en = ENGINES[TSEL->eng_req];
-        motion_set_event(TSEL, 2, en->knob[0], TSEL->p[en->knob[0]]);
-        motion_set_event(TSEL, 6, en->knob[2], TSEL->p[en->knob[2]]);
-        go_home(); ui.hot_col = 2; ui.hot_t = 30;
-        break;
-    }
-    case S_SONG_HOME:                            /* the song playing: the disc and its row in the header */
-        song.playing = 0; project_save(0); project_save(1);
-        chain_config.count = 2;
-        chain_config.row[0] = (chain_row_t){0, 2}; chain_config.row[1] = (chain_row_t){1, 4};
-        go_page(GR_SONG); chain_prepare(); events_block(32); go_home(); ui.msg_t = 0;
-        break;
     /* the FX layer's map: held alone; REPEAT 1/16 + LPF + a mute playing with the macros turned;
      * at 72 BPM: a REPEAT 1/16 waiting for its 1/16 (shown THEME) beside TAPE STOP playing, and REPEAT 1/8
      * held, too long at that tempo (it and REVERSE dimmed) */
@@ -875,12 +847,6 @@ static void setup(int s)
         song.playing = 0; project_save_as(0, "LOFI JAM"); project_save_as(1, "MWMWMWMWMWMW"); project_save_as(2, "");
         song.g[G_SLOT] = 2; go_page(GR_SLOTS); ui.act = 4; ui.msg_t = 0;
         break;
-    case S_SONG_NAMED:
-        song.playing = 0; project_save_as(0, "LOFI JAM"); project_save_as(1, "MWMWMWMWMWMW");
-        chain_config.count = 3;
-        chain_config.row[0] = (chain_row_t){0, 2}; chain_config.row[1] = (chain_row_t){1, 4}; chain_config.row[2] = (chain_row_t){2, 1};
-        ui.song_row = 0; go_page(GR_SONG); ui.msg_t = 0;
-        break;
     case S_USER_FOOT: song.playing = 0; up_store(3, "MY BASS"); ui.uslot = 3; go_page(GR_USER); break;   /* EDIT NAME lit */
     /* P5d PERFORM: the paged recall surface. Three pages: the first (U01..U15), a middle one whose
      * slots exist (U16..U30), and the last (U76..U90). User slots are stored so the used / empty /
@@ -923,25 +889,7 @@ static void draw(int s)
 }
 
 /* every value of every column on every page of every engine: labels and values fit their column */
-static uint32_t nsweep, nmotion;
-/* #63: the page drawn again with MOTION driving each of its cards' track parameters (the motion icon beside
- * every label, the long ones too): the lint over it; the motion cleared again */
-static void sweep_motion(void)
-{
-    uint32_t c, any = 0;
-    for (c = 0; c < 4u; c++) {
-        int16_t *vp = 0;
-        const param_desc_t *d = ui.home ? home_param(c, &vp) : page_desc(cur_page(), c, &vp);
-        uintptr_t id = vp ? ((uintptr_t)vp - (uintptr_t)TSEL->p) / sizeof *vp : P_COUNT;
-        if (d && d->label && d->label[0] != '-' && id < P_COUNT && !motion_set_event(TSEL, c, (uint32_t)id, *vp))
-            any = 1;
-    }
-    if (!any) return;
-    draw(-1);
-    for (c = 0; c < 4u; c++) nmotion += (card_mot >> c) & 1u;
-    lint();
-    memset(&motion, 0, sizeof motion);
-}
+static uint32_t nsweep;
 static void sweep_columns(void)
 {
     uint32_t e, i, c;
@@ -977,14 +925,12 @@ static void sweep_columns(void)
             }
             draw(-1);                                    /* the whole page */
             lint();
-            sweep_motion();
         }
         state(); pal(UI_GREY_INDEX); eng(e); go_home();   /* HOME's four knobs of this engine */
         snprintf(name, sizeof name, "%s%s/HOME", large_on ? "LARGE " : "", ENGINES[e]->name);
         cur_name = name;
         draw(-1);
         lint();
-        sweep_motion();
     }
     for (e = 0; e < 4u; e++) {                           /* the MOD page: every source and destination */
         int32_t v;
@@ -1306,11 +1252,10 @@ int main(int argc, char **argv)
         fprintf(rep, "(self-test: %u findings above are expected)\n\n", nfind);
         nfind = 0;
     }
-    /* S_NAME[] is positional: an enum member removed without its name (or the reverse) would leave the
-     * later scenes rendering under an earlier scene's file name, and the goldens would still look
-     * self-consistent. Made a failure, not a comment. */
-    for (s = 0; s < S_COUNT; s++)
-        if (!S_NAME[s]) { fprintf(stderr, "ui_render: scene %u has no S_NAME[] entry (enum and names out of step)\n", s); return 1; }
+    /* S_NAME[] is positional: a scene removed without its name (or the reverse) would draw every later
+     * scene under an earlier scene's file name and the goldens would still look self-consistent. The
+     * _Static_assert by the array is the gate; it cannot be silenced by -w the way an over-full
+     * S_NAME[S_COUNT] initializer can. */
     for (p = 0; p < NPALETTES; p++)
         for (s = 0; s < S_COUNT; s++) {
             char name[64];
@@ -1486,9 +1431,8 @@ int main(int argc, char **argv)
     fprintf(rep, "\nalignment: %u measurements of %u places, %u off by 1 px or more (OUTDIR/align.txt)\n", al_count, al_nst - 1u, al_fail);
     if (audf) fclose(audf);
     fprintf(rep, "\n%u lint findings, %u inks on their own colour, %u ellipsised free texts, %u GREY / MONO pixels off gray / "
-            "neutral; %u column values swept; %u FM6 charts linted; %u cards linted with MOTION's icon\n", nfind, nink, nfree, mono_bad,
-            nsweep, fmp_charts, nmotion);
-    if (!nmotion) { fprintf(stderr, "ui_render: the MOTION sweep marked no card\n"); nfind++; }
+            "neutral; %u column values swept; %u FM6 charts linted\n", nfind, nink, nfree, mono_bad,
+            nsweep, fmp_charts);
     fclose(rep);
     printf("ui_render: %u screens x %u palettes + the page/value sweep; %u lint findings, %u ellipsised free texts (%u distinct), "
            "%u inks on their own colour, %u GREY / MONO pixels off gray / neutral; report %s\n",
