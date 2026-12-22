@@ -6143,6 +6143,22 @@ static int test_wt_loaded(void)
             bad += check("WT warp: all 11 listed warps reshape the cycle, distinct, amount 0 plain", distinct);
         }
     }
+    {   /* ANALOG SUP: each note starts its seven saws at new phases (sup_rng), so two notes of
+         * one preset do not stack into the same phase */
+        track_t *ta = &trk[0];
+        voice_t *v1, *v2;
+        int same = 1;
+        host_tracks_init();
+        host_preset(ta, 0, 12);                         /* ANALOG, SUPER (SUP) */
+        ta->p[P_VOICE] = V_POLY;
+        ta->p[P_AMODE] = 0;
+        trk_note_on(ta, 60, 100);
+        trk_note_on(ta, 64, 100);
+        v1 = voice_pi(ta, 0);
+        v2 = voice_pi(ta, 1);
+        same = v1->ph[0] == v2->ph[0] && v1->s[3] == v2->s[3] && v1->s[6] == v2->s[6];
+        bad += check("ANALOG SUP: a second note starts the seven saws at other phases", !same);
+    }
     memset(slot, 0, 512 + 2 * 2048);
     smp_user_gen++;
     wt_scan();
