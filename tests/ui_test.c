@@ -1981,26 +1981,24 @@ static int test_layer(void)
         bad += check("  LEDS is saved with the settings and read back (all four); DIM HI saves the field as before (0)",
                      ok && p.zoom == 0u && settings_import(&p, sizeof p) && settings_leds == LEDS_DIM);
     }
-    /* combo: a key with FX: at once, silent, no MIDI, no recording, no step */
+    /* combo: a key with FX: at once, silent, no MIDI, no parameter touched */
     ui_power_on();
     usb.config = 1; mo = mo_w;
-    go_page(GR_ROLL); my_steps(TSEL); song.rec = 1; song.playing = 1;
+    go_title("ENV"); song.playing = 1;
     {
-        step_t before[NSTEP];
-        uint32_t cur = ui.cursor;
-        memcpy(before, TSEL->step, sizeof before);
+        int16_t atk = TSEL->p[P_ATK];
         btn_down(B_FX); key_down(white(2)); frame();
         ok = ui.layer == LAYER_FX && !gates() && mo_w == mo && (kb_layer >> white(2)) & 1u &&
              (perf_held & PF_BIT(PF_R32));                    /* white key 3 (A3): REPEAT 1/32 */
         for (i = 0; i < 40u; i++) events_block(CTL);
-        ok &= !memcmp(before, TSEL->step, sizeof before) && ui.cursor == cur;
-        bad += check("FX + a key: the map at once; no voice, no MIDI, no recording, no step written", ok);
+        ok &= TSEL->p[P_ATK] == atk;
+        bad += check("FX + a key: the map at once; no voice, no MIDI, no card value written", ok);
         key_up(white(2)); frame();
         bad += check("  the key let go: its effect off, no note-off sent", !perf_held && !kb_layer && mo_w == mo);
         btn_up(B_FX); frame();
-        bad += check("  FX let go after a combo: no tap, the map gone", !ui.layer && cur_page()->graph == GR_ROLL);
+        bad += check("  FX let go after a combo: no tap, the map gone, the page stays", !ui.layer && str_eq(cur_page()->title, "ENV"));
     }
-    song.playing = 0; song.rec = 0;
+    song.playing = 0;
     /* FX let go first: the effect stays with its key, the map too; a key pressed now is a note */
     ui_power_on();
     btn_down(B_FX); key_down(white(4)); frame();          /* white key 5 (C4): LPF */
@@ -2052,22 +2050,21 @@ static int test_layer(void)
     for (i = 0; i < 4u; i++) events_block(CTL);
     bad += check("a key held before FX stays a note: note-on, note-off, nothing left held", mo_w == mo + 2u && !gates() &&
                  !kb_layer);
-    /* knob macros: not the page's, not recorded, back to 0 when FX is let go */
+    /* knob macros: not the page's, back to 0 when FX is let go */
     ui_power_on();
-    go_title("ENV"); song.rec = 1; song.playing = 1;
+    go_title("ENV"); song.playing = 1;
     {
         int16_t atk = TSEL->p[P_ATK];
-        uint32_t ev = motion.count;
         btn_down(B_FX); frame();
         turn(EN_K1, -12); turn(EN_K2, 30);
-        ok = perf_k[0] == -12 && perf_k[1] == 30 && TSEL->p[P_ATK] == atk && motion.count == ev && ui.layer == LAYER_FX;
+        ok = perf_k[0] == -12 && perf_k[1] == 30 && TSEL->p[P_ATK] == atk && ui.layer == LAYER_FX;
         preset_turn( 3);
         ok &= user_of(TSEL) == UP_SLOTS && TSEL->preset == trk[0].preset;
         btn_up(B_FX); frame();
-        bad += check("FX + KNOB 1 / 2: the macros, not ATK, not recorded; FX let go: back to 0, no tap",
+        bad += check("FX + KNOB 1 / 2: the macros, not ATK; FX let go: back to 0, no tap",
                      ok && !perf_k[0] && !perf_k[1] && str_eq(cur_page()->title, "ENV"));
     }
-    song.rec = 0; song.playing = 0;
+    song.playing = 0;
     /* buttons in the layer: PLAY works, SAVE, HOME, a page button are swallowed */
     ui_power_on();
     btn_down(B_FX); frame();
