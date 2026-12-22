@@ -263,9 +263,10 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         if (wt_frames) {    /* the loaded table (Gate W): E3 sweeps its frames */
             uint32_t u;
             const float fpos_a = (float)pha / 4294967296.f;
-            /* the table samples one output sample spans: 2048 / (65536 / (inc >> 16)) = (inc >> 16) / 32.
-             * Averaging over that is the anti-alias; capped at 8 so a very high note stays cheap */
-            const uint32_t span = (m->inc >> 16) / 32u;
+            /* the table samples one output sample spans: 2048 / (65536 / (inc >> 16)) = (inc >> 16) / 32,
+             * times the warp's slope (a squeezed wave sweeps the table faster). Averaging over that
+             * is the anti-alias; capped at 8 so a very high note stays cheap */
+            const uint32_t span = ((m->inc >> 16) / 32u) * wcap;
             for (u = 0; u < nu; u++)
                 a += wt_loaded(fpos_a + (float)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (WT_DET / 4096.f), frame_a, span);
             a /= (int32_t)nu;

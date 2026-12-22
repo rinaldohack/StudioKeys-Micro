@@ -5998,6 +5998,27 @@ static int test_wt_loaded(void)
         wt_render(t, v, out, 64, &m);
         bad += check("WT loaded: 16-bit values land on the 8-bit scale (+1000 >> 8 = 3)",
                      out[0] > 0 && out[0] < 2000);
+        /* a squeezing warp spans more of the table per sample: the render changes with E10.
+         * inc >> 16 = 64: span 2 unwarped, 4 at SYNC's cap of 2 (both under the cap of 8); the
+         * summed block, since one sample of a ramp barely moves under a wider average */
+        {
+            int32_t off = 0, on = 0;
+            const uint32_t inc0 = m.inc;
+            m.inc = 0x400000u;
+            v->s[0] = v->s[1] = 0;
+            wt_render(t, v, out, 64, &m);
+            for (i = 0; i < 64; i++) off += out[i];
+            t->p[P_E10] = 1;                             /* SYNC */
+            v->s[0] = v->s[1] = 0;
+            wt_render(t, v, out, 64, &m);
+            for (i = 0; i < 64; i++) on += out[i];
+            bad += check("WT loaded: a squeezing warp changes the read (its span follows wcap)",
+                         wt_warp_cap(1u, 127u) >= 2u && (((inc0 >> 16) / 32u) * wt_warp_cap(1u, 127u)) <= 8u &&
+                         on != off);
+            t->p[P_E10] = 0;
+            m.inc = inc0;
+            v->s[0] = v->s[1] = 0;
+        }
         slot[4] = 1; slot[5] = 2;                        /* back to the 8-bit test table */
         smp_user_gen++;
         wt_scan();
