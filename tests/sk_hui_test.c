@@ -292,6 +292,13 @@ int main(void)
         bad += (uint32_t)check("backlight: a nonzero timeout turns it back on", h->lcd_off == 0u);
     }
     {
+        static const uint8_t leds_off[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x62, 0xF7};
+        sysex2(leds_off, sizeof leds_off);
+        frame(0);
+        bad += (uint32_t)check("all LEDs off: the mute / solo / rec / sel lamps clear",
+            !h->mute[0] && !h->solo[0] && !h->rec[0] && !h->sel[0] && !h->playing && !h->recording);
+    }
+    {
         static const uint8_t other[] = {0xF0, 0x00, 0x00, 0x67, 0x14, 0x12, 4, 'X', 'X', 'X', 'X', 0xF7};
         static const uint8_t cut[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0xF7};
         sysex2(other, sizeof other);

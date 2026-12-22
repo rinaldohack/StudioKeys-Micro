@@ -176,6 +176,15 @@ static void sk_hui_sysex(const uint8_t *d, uint32_t n)
         sk_hui.dirty = 1;
         return;
     }
+    if (d[5] == 0x62u) {                              /* all LEDs off: the surface's lamp state clears */
+        memset(sk_hui.mute, 0, sizeof sk_hui.mute);
+        memset(sk_hui.solo, 0, sizeof sk_hui.solo);
+        memset(sk_hui.rec, 0, sizeof sk_hui.rec);
+        memset(sk_hui.sel, 0, sizeof sk_hui.sel);
+        sk_hui.playing = sk_hui.recording = 0;
+        sk_hui.dirty = 1;
+        return;
+    }
     if (d[5] == 0x13u) {                              /* firmware version request */
         static const uint8_t v[5] = {'V', '1', '.', '0', ' '};
         skh_sysex_cmd(0x14u, v, 5u);
