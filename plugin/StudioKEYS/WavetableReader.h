@@ -310,6 +310,7 @@ struct Osc
   float detune = 0.f;    // DETUNE: the spread, as a fraction of the pitch step
   float blend = 0.f;    // BLEND: the centre voice against the detuned copies
   float width = 0.f;    // WIDTH: the unison copies' stereo spread
+  float range = 1.f;    // RANGE (page 3): scales the unison detune
 
   /** One sample; inc is the phase step (frequency / rate), wave the table. */
   float Tick(const Play& p, double inc, skwt::Remap warp, float warpAmt, float cutoff, float res)
@@ -328,7 +329,7 @@ struct Osc
       xr = 0;
       for (uint32_t u = 0; u < voices; u++)
       {
-        const double off = (2.0 * (double) u / (double) (voices - 1u) - 1.0) * detune;
+        const double off = (2.0 * (double) u / (double) (voices - 1u) - 1.0) * detune * range;
         double ph = phase + off * 0.5;
         ph -= std::floor(ph);
         const float sv = p.Sample(warpAmt > 0 ? skwt::RemapWarp(warp, warpAmt, (float) ph) : ph, frame, lv);

@@ -323,6 +323,16 @@ int main()
         for (int i = 0; i < 256; i++) d3 |= wl[i] != wr[i];
         check("voice: WIDTH spreads the unison copies across the pair", d3);
       }
+      {   // RANGE scales the detune: 0 collapses the copies onto the centre
+        static float rg[256];
+        skwt::Voice rw;
+        rw.a.voices = 4; rw.a.detune = 0.3f; rw.a.range = 0.f;
+        rw.NoteOn();
+        rw.Render(pl, pl, rg, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+        bool d4 = false;
+        for (int i = 0; i < 256; i++) d4 |= rg[i] != uni[i];
+        check("voice: RANGE 0 collapses the unison spread", d4);
+      }
     }
     {   // OCT/SEMI/FINE move the pitch; PAN splits the pair; PHASE RAND starts off zero
       static float up[256], ur[256];
