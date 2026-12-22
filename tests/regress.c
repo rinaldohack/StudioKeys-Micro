@@ -211,9 +211,9 @@ static void job_sends(const job_t *j)           /* arg: 0 dry, 1 chorus, 2 delay
     phrase(t, 60);
 }
 
-static void job_drums(const job_t *j)           /* every GM note through DRUM on part 4, a roll; arg: KIT (0: STD) */
+static void job_drums(const job_t *j)           /* every GM note through SAMPLE set 0, a roll; arg: KIT (0: STD) */
 {
-    track_t *t = &trk[3];
+    track_t *t = &trk[0];
     uint32_t n, k = 0;
     host_tracks_init();
     host_drums(t);
@@ -253,61 +253,37 @@ static void job_slicer(const job_t *j)
     phrase(t, 60);
 }
 
-/* the 4-track mix: T1 ANALOG ACID, T2 the power-on pad (TRK_DEF: FM6 PAD since DIGITAL was retired; DIGITAL PAD
- * before) (tied chords), T3 LOFI lead (12 steps against 16),
- * T4 DRUM drums (SAMPLE PERC until 1.0.2); 120 BPM, 4 bars (the hostsim TRACKS demo without the recording), stop, the tail.
- * arg 1: with the SLICER (GATE on the pad, STUT on the acid line and the drums, SWING 20 %) */
+
+/* the mix render: one patch, the ACID line triggered on the 16ths at 120 BPM, 4 bars, stop, the tail. It
+ * was four parts written into the sequencer's steps (acid with accents, a tied pad, a 12-step lead, the
+ * DRUM kit map); the instrument has one patch and no steps, so only the line is left to render.
+ * arg 1: with the SLICER insert on it, SWING 20 % */
 static void job_song(const job_t *j)
 {
     static const uint8_t ACID[16] = {45, 45, 57, 45, 0, 48, 45, 55, 45, 0, 57, 52, 45, 48, 0, 50};
-    static const uint8_t ACIDF[16] = {1, 0, 2, 0, 0, 0, 1, 2, 0, 0, 1, 0, 0, 2, 0, 1};
-    static const uint8_t AM[4] = {57, 60, 64, 67}, FMI[4] = {53, 57, 60, 64};
-    static const uint8_t LEAD[12] = {76, 0, 0, 79, 0, 0, 81, 0, 79, 0, 76, 0};
-    track_t *t1 = &trk[0], *t2 = &trk[1], *t3 = &trk[2], *td = &trk[3];
-    uint32_t i;
-    (void)j;
+    track_t *t1 = &trk[0];
+    uint32_t i, step = FS / 8u;                    /* one 16th at 120 BPM */
+    uint8_t held = 0;
     host_tracks_init();
     song.g[G_BPM] = 120;
     host_preset(t1, 0, 4);
-    host_preset(t2, TRK_DEF[1][0], TRK_DEF[1][1]);
-    host_preset(t3, 3, 0);
-    host_drums(td);
-    for (i = 0; i < 16u; i++) {
-        uint8_t n = ACID[i];
-        put_step(t1, i, n ? 1u : 0u, &n, n ? ST_NOTE : ST_REST, ACIDF[i]);
-    }
-    t2->p[P_SLEN] = 32;
-    t2->p[P_SGATE] = 120;
-    for (i = 0; i < 32u; i++)
-        put_step(t2, i, i % 16u == 0u ? 4u : 0u, i < 16u ? AM : FMI, i % 16u == 0u ? ST_NOTE : i % 16u < 14u ? ST_TIE : ST_REST, 0);
-    t3->p[P_SLEN] = 12;
-    for (i = 0; i < 12u; i++) {
-        uint8_t n = LEAD[i];
-        put_step(t3, i, n ? 1u : 0u, &n, n ? ST_NOTE : ST_REST, i == 0u ? SF_ACCENT : 0u);
-    }
-    for (i = 0; i < 16u; i++) {
-        uint8_t n[4];
-        uint32_t k = 0;
-        if (i % 4u == 0u)
-            n[k++] = 36;
-        if (i == 4u || i == 12u)
-            n[k++] = 38;
-        if (i % 2u == 0u)
-            n[k++] = i == 14u ? 46 : 42;
-        put_step(td, i, k, n, k ? ST_NOTE : ST_REST, i % 4u == 0u ? SF_ACCENT : 0u);
-    }
     if (j->arg) {
-        static const int16_t S[4][4] = {{SL_STUT, 9, 1, 127}, {SL_GATE, 1, 1, 127}, {0, 1, 1, 127},
-                                        {SL_STUT, 12, 2, 110}};
-        for (i = 0; i < NTRK; i++) {
-            uint32_t k;
-            for (k = 0; k < 4u; k++)
-                trk[i].p[P_SLCR + k] = S[i][k];
-        }
+        static const int16_t S[4] = {SL_STUT, 9, 1, 127};
+        for (i = 0; i < 4u; i++)
+            trk[0].p[P_SLCR + i] = S[i];
         song.g[G_SWING] = 20;
     }
     transport_req = 1;
-    run_to(8u * FS);
+    for (i = 0; (uint64_t)i * step < 8u * FS; i++) {
+        run_to(fpos + step);
+        if (held)
+            input_off(t1, held);
+        held = ACID[i % 16u];
+        if (held)
+            input_on(t1, held, 100);
+    }
+    if (held)
+        input_off(t1, held);
     transport_req = 2;
     blk();
     rel_at = fpos;
@@ -316,7 +292,7 @@ static void job_song(const job_t *j)
 }
 
 /* CPU: parts[k] = {engine, preset, notes} (POLY, SUS 127, no ARP; DRUM, an engine of hits:
- * the notes are its 8 lanes, struck again every 46 ms, else they ring out); notes DRUM_HITS on part 4:
+ * the notes are its 8 lanes, struck again every 46 ms, else they ring out); one patch, so
  * drum_hit (hostsim.c) on 16ths;
  * 0.5 s to settle, then 1 s counted */
 static uint64_t instr_now(void)
@@ -333,13 +309,12 @@ static void job_cpu(const job_t *j)
     static const uint8_t NOTES[8] = {48, 52, 55, 59, 60, 64, 67, 71};
     static const uint8_t KIT[8] = {36, 38, 39, 42, 46, 45, 37, 56};   /* KICK SNARE CLAP HAT CL HAT OP TOM RIM BELL */
     const uint8_t (*parts)[3] = j->parts;
-    uint32_t p, i, k, nb = FS / CTL, drums_on = parts[3][2] == DRUM_HITS;
+    uint32_t p, i, k, nb = FS / CTL;
     uint64_t i0, t0;
     host_tracks_init();
-    for (p = 0; p < NPART; p++) {
+    for (p = 0; p < NPART; p++) {                   /* one patch: parts[0] (the GM drum hit lane is gone
+                                                     * with the DRUM engine; a oneshot engine re-triggers) */
         host_preset(&trk[p], parts[p][0], parts[p][1]);
-        if (parts[p][2] == DRUM_HITS)
-            continue;
         trk[p].p[P_VOICE] = V_POLY;
         trk[p].p[P_SUS] = 127;
         trk[p].p[P_AMODE] = 0;
@@ -352,11 +327,9 @@ static void job_cpu(const job_t *j)
             t0 = now_ns();
         }
         for (p = 0; p < NPART; p++)
-            if (parts[p][2] != DRUM_HITS && ENGINES[parts[p][0]]->oneshot && k % 64u == 63u)
+            if (ENGINES[parts[p][0]]->oneshot && k % 64u == 63u)
                 for (i = 0; i < parts[p][2]; i++)
                     trk_note_on(&trk[p], KIT[i], 100);
-        if (drums_on && (k * CTL) % (FS / 8u) < CTL)
-            drum_hit((k * CTL) / (FS / 8u));
         mix_block(last_out, CTL);
     }
     R.ns = (double)(now_ns() - t0) / (nb * CTL);
@@ -1207,17 +1180,9 @@ int main(int argc, char **argv)
             j->e = (uint8_t)e;
             j->pi = (uint8_t)pi;
         }
-    {   /* mixes: idle (subtracted from the presets' counts), FM (DIGITAL with SKM_FM4, else FM6) + PHASE + VOICE */
+    {   /* idle: subtracted from the per-engine counts, so each is the patch alone */
         job_t *j = add(J_CPU, "cpu/mix/idle");
         memset(cpu_parts[ncpu], 0, sizeof cpu_parts[ncpu]);
-        j->parts = (const uint8_t (*)[3])cpu_parts[ncpu++];
-        j->e = 0xFF;
-        j = add(J_CPU, "cpu/mix/3parts_full_drums");
-        memset(cpu_parts[ncpu], 0, sizeof cpu_parts[ncpu]);
-        cpu_parts[ncpu][0][0] = SKM_FM4 ? ENGI_DIGITAL : ENGI_FM6, cpu_parts[ncpu][0][1] = 0, cpu_parts[ncpu][0][2] = 8;
-        cpu_parts[ncpu][1][0] = 2, cpu_parts[ncpu][1][1] = 0, cpu_parts[ncpu][1][2] = 8;
-        cpu_parts[ncpu][2][0] = 5, cpu_parts[ncpu][2][1] = 0, cpu_parts[ncpu][2][2] = 4;
-        cpu_parts[ncpu][3][0] = ENGI_DRUM, cpu_parts[ncpu][3][1] = 0, cpu_parts[ncpu][3][2] = DRUM_HITS;
         j->parts = (const uint8_t (*)[3])cpu_parts[ncpu++];
         j->e = 0xFF;
     }
