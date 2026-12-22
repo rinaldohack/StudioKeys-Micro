@@ -664,6 +664,8 @@ struct FxSlot
   float gain = 0.f;     // GAIN (COMPRESSOR): makeup, 0..1
   float dimSize = 0.f, dimMix = 0.f;   // HYPER/DIM page 2: the second delay's length and its mix
   uint8_t distFilt = 0, distWhen = 0;  // DISTORTION: FILTER OFF/PRE/POST (distWhen 0/1/2)
+  uint8_t revType = 0;                // REVERB: 0 PLATE, 1 HALL
+  float revLow = 0.f, revHigh = 0.f;  // its LOW CUT / HIGH CUT
   float distFreq = 0.5f, distQ = 0.f;  // its FREQ and Q
   bool distHp = false;                // its LP/HP
   float width = 0.f;   // FLANGER / CHORUS / PHASER / DELAY: 0 centered, 1 fully spread
@@ -836,7 +838,11 @@ struct FxRack
                     d3 = s.line[0][(i + 128u - n3) % 128u];
         s.line[0][i] = x + (d1 + d2 + d3) * (0.25f + 0.5f * m);
         s.pos++;
-        return x + 0.6f * (d1 + d2 + d3) / 3.f;
+        float y = x + 0.6f * (d1 + d2 + d3) / 3.f;
+        /* LOW CUT / HIGH CUT: the tail trimmed at both ends (two one-poles) */
+        s.z1 += (y - s.z1) * (0.005f + 0.1f * s.revLow);          // the high-pass
+        s.z2 += ((y - s.z1) - s.z2) * (0.02f + 0.6f * (1.f - s.revHigh));   // the low-pass
+        return s.z2 * (s.revType == 1 ? 1.2f : 1.f);              // HALL is a touch longer/brighter
       }
       case FxModule::Eq: {         // two bands: a low shelf / peak / high-pass, and a high one
         /* band 1 (the move is its gain), band 2 (eq2 the gain, eqType2 its type) */

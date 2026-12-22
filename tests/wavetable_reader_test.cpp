@@ -1228,6 +1228,23 @@ int main()
       check("fx: the DISTORTION's FILTER (pre / post / LP / HP) changes the output",
             pre != off && post != off && pre != post && hp != post);
     }
+    {   // the REVERB's type and cuts: each changes the tail
+      auto revRun = [](uint8_t type, float lo, float hi) {
+        skwt::FxRack rx;
+        rx.slot[0].module = skwt::FxModule::Reverb;
+        rx.slot[0].on = true;
+        rx.slot[0].move = 0.7f;
+        rx.slot[0].revType = type;
+        rx.slot[0].revLow = lo;
+        rx.slot[0].revHigh = hi;
+        double acc = 0;
+        for (int i = 0; i < 512; i++)
+          acc += std::abs(rx.Run(i == 0 ? 1.f : 0.2f * std::sin((float) i * 0.4f)));
+        return acc;
+      };
+      const double base = revRun(0, 0.f, 0.f), hall = revRun(1, 0.f, 0.f), low = revRun(0, 0.8f, 0.f), high = revRun(0, 0.f, 0.8f);
+      check("fx: the REVERB's type and LOW / HIGH CUT change the tail", hall != base && low != base && high != base);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
