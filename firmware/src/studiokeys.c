@@ -47,7 +47,7 @@
 #define SK_PRODUCT 1
 #define SK_MIDI_PORTS 4          /* cable 0 perf, 1 Live, 2 MCU, 3 plugin link */
 #ifndef SKM_VERSION
-#define SKM_VERSION "v1.0.83" /* public release; the editor and the companion VST must match */
+#define SKM_VERSION "v1.0.84" /* public release; the editor and the companion VST must match */
 #endif
 #if SKM_OTA && !SKM_FLASH
 #error "SKM_OTA needs SKM_FLASH"

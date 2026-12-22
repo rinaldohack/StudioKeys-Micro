@@ -59,14 +59,15 @@ static inline int32_t wt_sub(uint32_t shape, uint32_t ph, int32_t *pink_state)
         const int32_t edge = 0x08000000;           /* a 1/16 cycle ramp each side */
         const int32_t q = (ph & 0x80000000u) ? -4096 : 4096;
         const int32_t d = (int32_t)(ph & 0x7FFFFFFFu), to = d < edge ? d : 0x7FFFFFFF - d;
-        return to < edge ? q * to / edge : q;
+        /* to < 2^27 and q <= 4096: the product needs 40 bits, so it is done in 64 (in 32 it overflows) */
+        return to < edge ? (int32_t)((int64_t)q * to / edge) : q;
     }
     case 5: return (ph < 0x40000000u) ? 4096 : -4096;                          /* PULSE (1/4) */
     case 6:                                       /* WHITE: an LCG advanced per sample (full period) */
-        *pink_state = *pink_state * 1664525 + 1013904223;
+        *pink_state = (int32_t)((uint32_t)*pink_state * 1664525u + 1013904223u);   /* unsigned: wraps by definition */
         return (int32_t)((uint32_t)*pink_state >> 19) - 4096;
     case 7: {                                     /* PINK: white averaged down (a one-pole, per voice) */
-        *pink_state = *pink_state * 1664525 + 1013904223;
+        *pink_state = (int32_t)((uint32_t)*pink_state * 1664525u + 1013904223u);
         pink_state[1] += (((int32_t)((uint32_t)*pink_state >> 19) - 4096) - pink_state[1]) >> 2;
         return pink_state[1] * 2;
     }
@@ -163,7 +164,9 @@ static inline int32_t wt_loaded(float pos, float frame, uint32_t span)
     }
     acc0 /= (int32_t)n;
     acc1 /= (int32_t)n;
-    return (acc0 + (int32_t)((float)(acc1 - acc0) * x)) << 8;   /* 8-bit to the harmonic oscs' scale */
+    /* 8-bit to the harmonic oscs' scale (x256: a multiply, since the value may be negative and
+     * a left shift of a negative int is undefined) */
+    return (acc0 + (int32_t)((float)(acc1 - acc0) * x)) * 256;
 }
 
 static void wt_block(track_t *t)
@@ -178,7 +181,7 @@ static void wt_block(track_t *t)
 static inline int32_t wt_lfo(voice_t *v, uint32_t rate_q16, uint32_t shape)
 {
     uint32_t st;
-    v->s[2] += (int32_t)rate_q16;
+    v->s[2] = (int32_t)((uint32_t)v->s[2] + rate_q16);   /* unsigned: the Q32 phase wraps by definition */
     st = (uint32_t)v->s[2];
     switch (shape & 3u) {
     case 1: return osc_sine(st) >> 3;                     /* the sine table is +-32767 */
@@ -223,8 +226,11 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
      * position on the harmonic path) - clamped by wt_loaded */
     const float frame_a = (float)clamp((int32_t)(p[P_E3] & 127) + ((m->shape - (64 << 8)) >> 9), 0, 127) *
                          (wt_nf ? (float)(wt_nf - 1u) : 0.f) / 127.f;
-    const uint32_t binc = tuned_inc((uint32_t)clamp(m->pitch16 + ((int32_t)p[P_E3] << 8) +
-                                                   ((m->shape - (64 << 8)) >> 4), 0, 2047 << 4));   /* B's 0..2047 + the shape */
+    /* B's offset + the shape, in pitch_inc's 0..2047 (1/16 semitone). E3 was shifted by 8, so
+     * even a modest E3 went past 2047 - where pitch_inc's shift is undefined (it only worked
+     * by aliasing). One E3 step is one 1/16 semitone now. */
+    const uint32_t binc = tuned_inc((uint32_t)clamp(m->pitch16 + (int32_t)p[P_E3] +
+                                                   ((m->shape - (64 << 8)) >> 4), 0, 2047));
     /* the harmonic cap: a cycle is 65536 / (inc >> 16) samples, so harmonic k (k cycles a cycle)
      * stays below the rate's half while k < half that; inc >> 16 of 0: an untuned voice */
     uint32_t nh = (m->inc >> 16) ? 32768u / (m->inc >> 16) : WT_HARM;

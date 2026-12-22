@@ -303,6 +303,10 @@ static void ui_leds(void)
 #define ACC_RATE 50u
 static int32_t accel(uint32_t role, int32_t s, int32_t range)
 {
+    /* a caller may name an 8th knob (the EDIT page's 8 slots) while only NE timestamps exist:
+     * the last one stands in rather than reading past the array */
+    if (role >= NE)
+        role = NE - 1u;
     uint32_t now = fm1_ms & 0xFFFFFFu, st = ui.enc_t[role], up = s > 0, pi = st >> 25, a, i, m = 1;
     if (!(ui_prefs & PREF_ACCEL) || range <= 32 || !s)
         return s;
