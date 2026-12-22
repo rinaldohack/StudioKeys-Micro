@@ -494,6 +494,7 @@ struct Lfo
   float rnd = 0, rndNext = 0;     // RANDOM: this cycle's value and the next one's
   float smooth = 0.f;            // SMOOTH (page 4): the one-pole time constant on the output, 0 = none
   float depth = 1.f;             // DEPTH (page 4): the output's scale
+  bool bipolar = true;           // BIPOLAR (page 2): off folds the output to 0..1
   float sm = 0.f;                // the smooth filter's state
   uint32_t seed = 1;
   float NextRand() { seed = seed * 1664525u + 1013904223u; return ((seed >> 8) & 0xFFFFu) / 32768.f - 1.f; }
@@ -540,6 +541,7 @@ struct Lfo
       v = sm;
     }
     v *= depth;                                     // DEPTH
+    if (!bipolar) v = 0.5f * (v + 1.f);              // BIPOLAR off: the output folded to 0..1
     /* BPM: the rate is a note length in beats (a beat is 60/bpm seconds), else Hz */
     const double hz = bpm > 0 ? (double) bpm / 60.0 / (rateLen > 0.f ? (double) rateLen : 1.0) : (double) rate;
     if (!(mode == Envelope && done))

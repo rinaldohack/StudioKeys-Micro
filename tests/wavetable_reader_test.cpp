@@ -577,6 +577,17 @@ int main()
       rr.phaseStart = 0.25;
       rr.NoteOn();
       check("lfo: PHASE sets where a RETRIG LFO restarts", std::abs(rr.phase - 0.25) < 1e-9);
+      {   // BIPOLAR off folds the output to 0..1
+        skwt::Lfo ub, bp2;
+        ub.bipolar = false;
+        bool ok01 = true, diff = false;
+        for (int i = 0; i < 300; i++) {
+          const float a = ub.Tick(44100.f), b = bp2.Tick(44100.f);
+          ok01 &= a >= 0.f && a <= 1.f;
+          diff |= a != b;
+        }
+        check("lfo: BIPOLAR off keeps the output in 0..1 (and differs from bipolar)", ok01 && diff);
+      }
     }
     {   // DRAW: a point list replaces the four-point shape, and a curve bends a segment
       skwt::Lfo dr;
