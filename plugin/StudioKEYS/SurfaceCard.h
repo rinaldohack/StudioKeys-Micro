@@ -12,7 +12,8 @@
 #include <string>
 #include <vector>
 
-/** Plugin Live / HUI surface → link cable 3 → keyboard → DAW (plan phase 9).
+/** Plugin Live / MCU surface → link cable 3 → keyboard → DAW (plan phase 9).
+ * The MCU protocol replaced HUI; the enums keep their kHui* names.
  * Note/CC numbers match plugin/ableton/StudioKEYS/midi.py and firmware sk_live.c / sk_hui.c. */
 namespace sksurface {
 
