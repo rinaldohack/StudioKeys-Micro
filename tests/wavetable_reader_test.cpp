@@ -506,6 +506,20 @@ int main()
         kd |= fk[i] != fa[i];
       }
       check("voice: DRIVE, MIX and KEY TRK each change the block", dd && md && kd);
+      {   // FAT biases the resonance: the two ends of its knob differ
+        static float f0[256], f1[256];
+        skwt::Voice fv;
+        fv.fat = 0.f;
+        fv.NoteOn();
+        fv.Render(pl, pl, f0, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.4f, 0.9f);
+        fv = skwt::Voice();
+        fv.fat = 1.f;
+        fv.NoteOn();
+        fv.Render(pl, pl, f1, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.4f, 0.9f);
+        bool fd = false;
+        for (int i = 0; i < 256; i++) fd |= f0[i] != f1[i];
+        check("voice: FAT changes the resonant character", fd);
+      }
     }
     {   // the matrix's newer destinations: WARP, RES, SUB, NOISE each move the block
       static float ref[256], md[256];

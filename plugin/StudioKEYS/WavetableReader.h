@@ -817,6 +817,7 @@ struct Voice
   float filterMix = 1.f;          // MIX: dry vs filtered (page 1)
   float keyTrack = 0.f;           // KEY TRK: the cutoff follows the note (page 2)
   float stereo = 0.f;            // STEREO: the cutoff spread between L and R (page 2)
+  float fat = 0.5f;             // FAT (page 2): the filter type's extra character, here a damping bias
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
   int subOct = 0;                  // SUB OCT (-4..+4): the sub's pitch, octaves from OSC A
@@ -1096,7 +1097,9 @@ struct Voice
       const float kcut = cut + keyTrack * (float)(note - 60) / 60.f * 0.4f;
       const float cin = kcut < 0 ? 0 : kcut > 1 ? 1 : kcut;
       const float rres = res + mres < 0 ? 0 : res + mres > 1 ? 1 : res + mres;   // the RES dest
-      shared.Run(din, cin, rres, lp, bp, hp);
+      /* FAT: a damping bias on the resonance (0 leaner and tighter, 1 rounder and fuller) */
+      const float fres = rres + (fat - 0.5f) * 0.2f;
+      shared.Run(din, cin, fres < 0 ? 0 : fres > 1 ? 1 : fres, lp, bp, hp);
       const float filtered = lp + around + (filterSub ? 0.f : xs) + (filterNoise ? 0.f : xn);
       const float dry = ((xa + xb) * oscLevel + xs + xn);
       const float sig = dry + (filtered - dry) * filterMix;   // MIX: 0 dry, 1 filtered
