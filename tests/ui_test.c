@@ -1771,10 +1771,7 @@ static int test_product_ux(void)
     ui_power_on(); press(B_GLO);
     bad += check("GLO opens GLOBAL (the patch's own tempo, swing, clock, tune)",
                  cur_page()->fam == FAM_GLO && str_eq(cur_page()->title, "GLOBAL"));
-    ok = 1;
-    for (i = 0; i < NPAGES; i++)
-        if (page_visible(i) && PAGES[i].graph == GR_TRK)
-            ok = 0;                                    /* (the MIXER page is gone with the other parts) */
+    ok = 1;                                            /* (no MIXER page exists to land on any more) */
     frames(320);                                       /* (taps further apart than a double tap: #83) */
     press(B_GLO); frames(320); ok &= str_eq(cur_page()->title, "SYSTEM");
     press(B_GLO); ok &= str_eq(cur_page()->title, "GLOBAL");
@@ -2089,7 +2086,7 @@ static int test_layer(void)
             btn_down(PB[i]); frame();
             ok &= ui.home;
             btn_up(PB[i]); frame();
-            ok &= !ui.home && (PB[i] == B_GLO ? cur_page()->graph == GR_TRK : cur_page()->fam == PF[i]);
+            ok &= !ui.home && cur_page()->fam == PF[i];
             if (PB[i] == B_SCL || PB[i] == B_GLO || PB[i] == B_EDIT)
                 continue;                             /* (a layer of their own: held long is a peek) */
             ui_power_on();
@@ -2497,7 +2494,7 @@ static int test_quick_layers(void)
         btn_down(LB[i]);
         for (flash = 0, k = 0; k < 20u; k++) { frame(); flash |= ui.layer; }      /* 0.32 s */
         btn_up(LB[i]); frame();
-        ok &= !flash && !ui.home && (LB[i] == B_GLO ? cur_page()->graph == GR_TRK :
+        ok &= !flash && !ui.home && (LB[i] == B_GLO ? cur_page()->fam == FAM_GLO :
                                      LB[i] == B_SCL ? cur_page()->fam == FAM_SCL : str_eq(cur_page()->title, "EDIT"));
         hint &= msg_is(HINT[i]);
         go_home(); frame();
@@ -4134,7 +4131,7 @@ static int test_layer_lock(void)
     bad += check("  its button held after the lock: a peek, let go closes it; KNOB 1 is ENV's again", ok);
     /* unchanged: a single tap, two slow taps, a tap and a peek, a tap and a combo, PLAY / REC in the lock */
     ui_power_on();
-    go_page(GR_TRK); frame();
+    go_page(GR_FX); frame();
     press(B_GLO); frames(400);
     ok = str_eq(cur_page()->title, "GLOBAL") && !ui.lock;
     press(B_GLO); frames(400);
@@ -4143,18 +4140,18 @@ static int test_layer_lock(void)
     btn_down(B_GLO); frames(500);
     ok &= ui.layer == LAYER_GLO && !ui.lock;
     btn_up(B_GLO); frame();
-    ok &= !ui.layer && !ui.lock && cur_page()->graph == GR_TRK;
+    ok &= !ui.layer && !ui.lock && str_eq(cur_page()->title, "SYSTEM");
     press(B_SCL);
     lay_combo(B_SCL, white(2));
     key_up(white(2)); btn_up(B_SCL); frame(); frames(400);
     ok &= !ui.layer && !ui.lock && TSEL->p[P_ROOT] == 9 && cur_page()->fam == FAM_SCL;
     bad += check("  unchanged: a tap opens the page, slow taps cycle, a tap then a peek or a combo: no lock", ok);
     ui_power_on();
-    go_page(GR_TRK); frame();
+    go_page(GR_FX); frame();
     press(B_GLO); frames(16);
     press(B_EDIT); frames(16);
     press(B_GLO); frames(400);
-    ok = !ui.lock && cur_page()->graph == GR_TRK;       /* (another button between the taps: two taps) */
+    ok = !ui.lock && str_eq(cur_page()->title, "GLOBAL");   /* (another button between the taps: two taps) */
     ui_power_on();
     go_title("ENV"); frame();
     press(B_FX); press(B_FX); frames(100);
