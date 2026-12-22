@@ -665,6 +665,8 @@ struct FxSlot
   float dimSize = 0.f, dimMix = 0.f;   // HYPER/DIM page 2: the second delay's length and its mix
   uint8_t distFilt = 0, distWhen = 0;  // DISTORTION: FILTER OFF/PRE/POST (distWhen 0/1/2)
   uint8_t revType = 0;                // REVERB: 0 PLATE, 1 HALL
+  bool link = false;                 // DELAY: LINK (the filtered feedback)
+  float dlyFreq = 0.5f, dlyBw = 0.5f; // DELAY: FREQ / BW of the feedback filter
   float fat2 = 0.f, wid = 0.f;        // FX FILTER: FAT (resonance) and STEREO
   float revLow = 0.f, revHigh = 0.f;  // its LOW CUT / HIGH CUT
   float distFreq = 0.5f, distQ = 0.f;  // its FREQ and Q
@@ -803,7 +805,12 @@ struct FxRack
         }
         const uint32_t i = s.pos % 128u, j = (i + 128u - n) % 128u;
         const float y = s.line[0][j];
-        s.line[0][i] = x + y * 0.5f;                    // the feedback
+        /* FREQ / BW: the feedback through a band-pass (a one-pole pair), LINK mixes L and R */
+        const float fcut = 0.02f + 0.5f * s.dlyFreq, fbw = 0.05f + 0.4f * s.dlyBw;
+        s.z1 += (y - s.z1) * fcut;
+        s.z3 += (s.z1 - s.z3) * fbw;
+        const float fb = s.link ? s.z3 : y;
+        s.line[0][i] = x + fb * 0.5f;                   // the feedback
         s.pos++;
         return x + 0.5f * y;
       }

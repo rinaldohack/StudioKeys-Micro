@@ -1261,6 +1261,23 @@ int main()
       const double plain = fxRun(0.f, 0.f);
       check("fx: the FX FILTER's FAT and STEREO change the output", fxRun(0.8f, 0.f) != plain && fxRun(0.f, 0.8f) != plain);
     }
+    {   // the DELAY's LINK / FREQ / BW: the filtered feedback changes the repeats
+      auto dlyRun = [](bool link, float freq) {
+        skwt::FxRack dx;
+        dx.slot[0].module = skwt::FxModule::Delay;
+        dx.slot[0].on = true;
+        dx.slot[0].move = 0.2f;
+        dx.slot[0].link = link;
+        dx.slot[0].dlyFreq = freq;
+        dx.slot[0].dlyBw = 0.3f;
+        double acc = 0;
+        for (int i = 0; i < 512; i++)
+          acc += std::abs(dx.Run(i == 0 ? 1.f : i < 40 ? 0.3f * std::sin((float) i) : 0.f));
+        return acc;
+      };
+      const double raw = dlyRun(false, 0.5f), linked = dlyRun(true, 0.5f), dark = dlyRun(true, 0.1f);
+      check("fx: the DELAY's LINK and FREQ shape the feedback", linked != raw && dark != linked);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
