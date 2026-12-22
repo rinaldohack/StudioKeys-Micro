@@ -131,7 +131,7 @@ static void lcd_init(void) {}
 #include "../firmware/src/menu_items.c"
 #include "../firmware/src/icons.c"
 #include "../firmware/src/ui_graph.c"
-/* Host/web: Live/HUI surfaces are device-only. Stub the entry points ui_* call. */
+/* Host/web: Live/MCU surfaces are device-only. Stub the entry points ui_* call. */
 typedef struct {
     uint8_t face, pad_face, keys_to_daw, bank, playing, recording, metro, dirty;
     uint8_t mute[4], solo[4], arm[4], sel[4], fader[4], clip_led[8];
@@ -186,12 +186,12 @@ void sk_surf_link_sysex(const uint8_t *d, uint32_t n)
         sk_hui_host.fader[strip] = (uint8_t)val;
         sk_hui_host.dirty = 1;
     } else if (cmd == 0x12u && n >= 9u) {
-        /* HUI note on cable 2 — host stub only bumps dirty for hit counting. */
+        /* MCU note on cable 2 — host stub only bumps dirty for hit counting. */
         sk_hui_host.dirty = 1;
     }
 }
 
-/* Inject SMK side keys / faders for the plugin host (Live/HUI holds). */
+/* Inject SMK side keys / faders for the plugin host (Live/MCU holds). */
 #define SK_HOST_SMK_EXTRA 1
 #define SK_HOST_PADS 1               /* the companion's pad grid injects ui_pads.c's edges (sk_host_pad) */
 static volatile int16_t smk_an[8];

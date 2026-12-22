@@ -77,24 +77,24 @@ def parse_surface_h(text: str) -> dict[str, int]:
 
 
 def parse_sk_hui_c(text: str) -> dict[str, int]:
-    """HUI_N_* enums from firmware/src/sk_hui.c."""
+    """MCU_N_* enums from firmware/src/sk_hui.c."""
     out: dict[str, int] = {}
-    for m in re.finditer(r"\b(HUI_N_[A-Z0-9_]+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*,?", text):
+    for m in re.finditer(r"\b(MCU_N_[A-Z0-9_]+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*,?", text):
         out[m.group(1)] = int(m.group(2), 0)
     return out
 
 
-# firmware HUI_N_* → SurfaceCard kHui*
+# firmware MCU_N_* → SurfaceCard kHui*
 HUI_FW_PAIRS = (
-    ("HUI_N_REC0", "kHuiRec0"),
-    ("HUI_N_SOLO0", "kHuiSolo0"),
-    ("HUI_N_MUTE0", "kHuiMute0"),
-    ("HUI_N_SEL0", "kHuiSel0"),
-    ("HUI_N_BANK_L", "kHuiBankL"),
-    ("HUI_N_BANK_R", "kHuiBankR"),
-    ("HUI_N_PLAY", "kHuiPlay"),
-    ("HUI_N_STOP", "kHuiStop"),
-    ("HUI_N_RECORD", "kHuiRecord"),
+    ("MCU_N_REC0", "kHuiRec0"),
+    ("MCU_N_SOLO0", "kHuiSolo0"),
+    ("MCU_N_MUTE0", "kHuiMute0"),
+    ("MCU_N_SEL0", "kHuiSel0"),
+    ("MCU_N_BANK_L", "kHuiBankL"),
+    ("MCU_N_BANK_R", "kHuiBankR"),
+    ("MCU_N_PLAY", "kHuiPlay"),
+    ("MCU_N_STOP", "kHuiStop"),
+    ("MCU_N_RECORD", "kHuiRecord"),
 )
 
 
@@ -150,6 +150,10 @@ def main() -> int:
             fw_hui += 1
             if fw[fw_name] != hh[h_name]:
                 fails.append(f"{fw_name}={fw[fw_name]} != {h_name}={hh[h_name]}")
+            # and straight against midi.py: the firmware enum is the source of truth
+            py_name = fw_name.replace("MCU_N_", "HUI_", 1)
+            if py_name in py and fw[fw_name] != py[py_name]:
+                fails.append(f"{fw_name}={fw[fw_name]} != {py_name}={py[py_name]}")
 
     if fails:
         print("surface map FAIL:")

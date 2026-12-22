@@ -1142,7 +1142,7 @@ static void smk_side_buttons(void)
         else if (!fader_hold && (uint32_t)(fm1_ms - fader_t0) >= 500u) {
             fader_hold = 1;
             smk_remote_chord(2);
-            ui_message(smk_remote == 2u ? "MACKIE HUI" : "SYNTH");
+            ui_message(smk_remote == 2u ? "MACKIE MCU" : "SYNTH");
         }
     } else if (fader_t0) {
         if (!fader_hold && !smk_remote) {

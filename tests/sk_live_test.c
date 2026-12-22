@@ -10,7 +10,7 @@
  *                    SysEx, and what is refused (another manuf id, a short body, another cmd).
  *   FADERS / KNOBS   the analog faders on their mux map (SMK_FADER1..4 = 3, 0, 1, 2) and the 8 knobs as
  *                    CC 21..28, 64 + the steps, clamped to 1..127.
- *   LINK             sk_surf_link_sysex (F0 7D 53 4B 53 ..): a note and a CC out on cable 1, a HUI
+ *   LINK             sk_surf_link_sysex (F0 7D 53 4B 53 ..): a note and a CC out on cable 1, an MCU
  *                    fader bend and note on cable 2, and the Live card LEDs kept in step while Live. */
 #include <stdint.h>
 #include <stdio.h>
@@ -45,7 +45,7 @@ static uint8_t *palette_ice_mark(void) { static uint8_t m; return &m; }
 static void midi_out_event(uint32_t pkt);
 static const char *host_msg;
 static void ui_message(const char *s) { host_msg = s; }
-uint8_t smk_remote;                                       /* ui.c: 0 synth, 1 Live, 2 HUI */
+uint8_t smk_remote;                                       /* ui.c: 0 synth, 1 Live, 2 MCU */
 #include "../firmware/src/sk_live.c"
 #include "../firmware/src/sk_hui.c"
 
@@ -285,10 +285,10 @@ int main(void)
         host_out_n = 0;
         sk_surf_link_sysex(pb, sizeof pb);
         /* val 127 -> 14-bit 0x3F01: low 7 bits 0x01, high 0x7E */
-        bad += (uint32_t)check("link: a HUI fader (strip 2, 127) -> pitch bend on channel 3, cable 2",
+        bad += (uint32_t)check("link: an MCU fader (strip 2, 127) -> pitch bend on channel 3, cable 2",
             host_out_n == 1u && host_out[0] == ((2u << 4) | 14u | (0xE2u << 8) | (0x01u << 16) | (0x7Eu << 24)));
         sk_surf_link_sysex(hn, sizeof hn);
-        bad += (uint32_t)check("link: a HUI note -> cable 2, note 0x2E on",
+        bad += (uint32_t)check("link: an MCU note -> cable 2, note 0x2E on",
             host_out_n == 2u && host_out[1] == ((2u << 4) | 9u | (0x90u << 8) | (0x2Eu << 16) | (127u << 24)));
         smk_remote = 0u;
     }

@@ -15,7 +15,7 @@ enum class Cable : uint8_t
 {
   Performance = 0, // cable 0 / port 1 — notes the DAW records; the synth
   Live = 1,        // cable 1 / port 2 — Ableton Live remote script
-  Hui = 2,         // cable 2 / port 3 — Mackie HUI
+  Hui = 2,         // cable 2 / port 3 — Mackie MCU
   Link = 3,        // cable 3 / port 4 — plugin↔keyboard sync/lock; never notes
   Count = 4
 };
@@ -26,7 +26,7 @@ inline constexpr const char* CableName(Cable c)
   {
     case Cable::Performance: return "Performance";
     case Cable::Live: return "Live";
-    case Cable::Hui: return "HUI";
+    case Cable::Hui: return "MCU";
     case Cable::Link: return "Link";
     default: return "?";
   }

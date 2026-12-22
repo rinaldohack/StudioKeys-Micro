@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) - StudioKEYS changes and the VST3 companion */
 /* Host test of the USB-MIDI cable routing in firmware/src/usb.c, four cables (SK_MIDI_PORTS=4: 0 performance,
- * 1 Live, 2 HUI, 3 the plugin link). usb_desc_test.c already checks the descriptors and the update path through
+ * 1 Live, 2 MCU, 3 the plugin link). usb_desc_test.c already checks the descriptors and the update path through
  * EP1 OUT; sk_surf_test.c already checks the dispatcher that drains the surface ring. Here, what is between
  * them: midi_in_event as ep1_take feeds it the wire packets.
  *   ROUTING  cable 0 -> the MIDI ring (source USB), cables 1 and 2 -> the surface ring, cable 3 notes and

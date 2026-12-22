@@ -34,7 +34,7 @@ static const menu_credit_t MENU_CREDITS[] = {
     {"The DAW I made my food from.", MC_TEXT},
     {"Love you guys.", MC_TEXT},
     {"", MC_TEXT},
-    {"Mackie HUI", MC_TITLE},
+    {"Mackie MCU", MC_TITLE},
     {"Jurgen Mossgraber, DrivenByMoss.", MC_TEXT},
     {"LGPL-3.0.", MC_TEXT},
     {"https://github.com/git-moss/DrivenByMoss", MC_URL},

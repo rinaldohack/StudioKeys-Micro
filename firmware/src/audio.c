@@ -111,13 +111,13 @@ static void skm_diag_read(skm_diag_t *d)
 static int16_t scope_buf[SCOPE_N];
 static volatile uint32_t scope_w;                       /* the ISR advances it, the frame loop reads it */
 
-extern uint8_t smk_out_mute;                            /* ui.c: Live / HUI, unless REMOTE OUT is ON */
+extern uint8_t smk_out_mute;                            /* ui.c: Live / MCU, unless REMOTE OUT is ON */
 uint8_t sk_game_mute(void);                             /* game.c: 1 while an easter egg is open */
 static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c), then Q15 -> 24 bit */
 {
     uint32_t i;
     mix_block(out, n);
-    if (smk_out_mute || sk_game_mute()) {               /* Live / HUI, or an easter egg is open:
+    if (smk_out_mute || sk_game_mute()) {               /* Live / MCU, or an easter egg is open:
                                                          * the jack and the USB tap are silent */
         uint32_t z;
         for (z = 0; z < n * 2u; z++)

@@ -1248,7 +1248,7 @@ static void style_apply(void)
     }
 }
 
-/* Live / HUI cards — real surface state while those cables speak. */
+/* Live / MCU cards — real surface state while those cables speak. */
 static void draw_remote(void)
 {
     char line[40];
@@ -1257,7 +1257,7 @@ static void draw_remote(void)
     if (smk_remote == 2u) {
         const sk_hui_t *h = sk_hui_state();
         uint32_t base = h->nibble ? 4u : 0u;
-        draw_text_box(0, 8, 240, &AF_M, "MACKIE HUI", T_THEME, 1);
+        draw_text_box(0, 8, 240, &AF_M, "MACKIE MCU", T_THEME, 1);
         str_cpy(line, h->nibble ? "faders 5-8" : "faders 1-4", sizeof line);
         str_cpy(line + str_len(line), h->playing ? " PLAY" : h->recording ? " REC" : "",
                 sizeof line - str_len(line));

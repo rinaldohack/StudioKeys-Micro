@@ -45,9 +45,9 @@
 #define SK_USB_VID 0x4353u       /* M-VAVE, the Elite's vendor */
 #define SKM_USB_PID 0x4B4Du  /* Elite product id */
 #define SK_PRODUCT 1
-#define SK_MIDI_PORTS 4          /* cable 0 perf, 1 Live, 2 HUI, 3 plugin link */
+#define SK_MIDI_PORTS 4          /* cable 0 perf, 1 Live, 2 MCU, 3 plugin link */
 #ifndef SKM_VERSION
-#define SKM_VERSION "v1.0.62" /* public release; the editor and the companion VST must match */
+#define SKM_VERSION "v1.0.63" /* public release; the editor and the companion VST must match */
 #endif
 #if SKM_OTA && !SKM_FLASH
 #error "SKM_OTA needs SKM_FLASH"
@@ -101,8 +101,8 @@
 #include "icons.c"               /* parameter icons (SKM_ICONS), used by ui_draw.c */
 #include "ui_graph.c"
 #include "sk_live.c"               /* Ableton Live surface, cable 1 */
-#include "sk_hui.c"                /* Mackie HUI surface, cable 2 */
-#include "sk_surf.c"               /* Live/HUI inbox + link surface SysEx */
+#include "sk_hui.c"                /* Mackie MCU surface, cable 2 */
+#include "sk_surf.c"               /* Live/MCU inbox + link surface SysEx */
 #include "ui_draw.c"
 #include "ui_menu.c"
 #include "ui_diag.c"

@@ -35,7 +35,7 @@ static pthread_mutex_t sk_audio_mtx = PTHREAD_MUTEX_INITIALIZER;
 #ifdef SKM_VERSION
 #undef SKM_VERSION
 #endif
-#define SKM_VERSION "v1.0.62"
+#define SKM_VERSION "v1.0.63"
 
 /* Soft-cap must be visible before voice.c is pulled in via studiokeys_host.c. */
 static int sk_unleashed;
@@ -547,7 +547,7 @@ const char *sk_host_fader_label(uint32_t visual0_3)
     if (smk_remote == 1u)
         return "LIVE";
     if (smk_remote == 2u)
-        return "HUI";
+        return "MCU";
     snprintf(mix[visual0_3], sizeof mix[visual0_3], "T%u LV", (unsigned)vis_trk[visual0_3] + 1u);
     return mix[visual0_3];
 }
@@ -579,7 +579,7 @@ const char *sk_host_fader_value(uint32_t visual0_3)
 }
 
 /* The cap of the same fader: P_LEVEL of the track it shows, 0..1 (0 = no absolute value: the
- * surfaces own the strip in LIVE / HUI). */
+ * surfaces own the strip in LIVE / MCU). */
 int sk_host_fader_norm(uint32_t visual0_3, float *out01)
 {
     static const uint8_t vis_trk[4] = {0, 1, 2, 3};

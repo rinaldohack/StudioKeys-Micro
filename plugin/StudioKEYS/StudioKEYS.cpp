@@ -352,12 +352,12 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
     sk_host_smk_extra(mExtraMask);
     if (down && x == SK_X_RIGHT)
       UpdateSurfaceStatus(mSurf.KeyboardConnected()
-        ? "Hold > for Live…" : "Keyboard not connected — Live/HUI leave on the keyboard's ports.");
+        ? "Hold > for Live…" : "Keyboard not connected — Live/MCU leave on the keyboard's ports.");
     if (down && x == SK_X_BT)
       ShowBtModal();                                  /* P6e: no radio in the companion */
     if (down && x == SK_X_FADER)
       UpdateSurfaceStatus(mSurf.KeyboardConnected()
-        ? "Hold FADER for HUI…" : "Keyboard not connected — Live/HUI leave on the keyboard's ports.");
+        ? "Hold FADER for MCU…" : "Keyboard not connected — Live/MCU leave on the keyboard's ports.");
   };
 
   /* Under screen: 2 columns × 3 rows
@@ -1078,7 +1078,7 @@ void StudioKEYS::UpdateStatusText()
   const int lock = mLock.State();
   const char* lockStr = lock == SK_LOCK_ON ? "Locked" : (lock == SK_LOCK_ASK ? "Sync?" : "Unlocked");
   WDL_String s;
-  static const char* const kSurf[3] = {"synth", "Live", "HUI"};
+  static const char* const kSurf[3] = {"synth", "Live", "MCU"};
   const uint32_t rmd = sk_host_remote_mode();
   const char* surf = rmd < 3u ? kSurf[rmd] : "?";
   if (sk_host_unleashed())

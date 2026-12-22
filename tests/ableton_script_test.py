@@ -45,9 +45,9 @@ def main():
     check("Live: face/pad-face/keys 70/71/72, transport 80..86",
           (m.FACE, m.PADFACE, m.KEYS) == (70, 71, 72) and (m.PLAY, m.STOP, m.REC, m.METRO, m.CAPTURE) == (80, 81, 82, 83, 84))
     check("Live: knobs CC 21.., faders CC 41..", m.CC_KNOB0 == 21 and m.CC_FADER0 == 41)
-    check("HUI: the strip notes and transport match sk_hui.c",
+    check("MCU: the strip notes and transport match sk_hui.c",
           (m.HUI_REC0, m.HUI_SOLO0, m.HUI_MUTE0, m.HUI_SEL0) == (0x00, 0x08, 0x10, 0x18) and
-          (m.HUI_BANK_L, m.HUI_BANK_R, m.HUI_PLAY, m.HUI_STOP, m.HUI_RECORD) == (0x2E, 0x2F, 0x4E, 0x4D, 0x4F))
+          (m.HUI_BANK_L, m.HUI_BANK_R, m.HUI_PLAY, m.HUI_STOP, m.HUI_RECORD) == (0x2E, 0x2F, 0x5E, 0x5D, 0x5F))
     check("the grid is 4 tracks x 2 scenes", m.NUM_TRACKS == 4 and m.NUM_SCENES == 2)
 
     # ---- the mapping table: every element named is an element (the string values of

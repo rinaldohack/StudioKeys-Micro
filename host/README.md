@@ -64,7 +64,7 @@ project slot. On-device firmware handles the same cmds in `firmware/src/sk_link_
 
 ## Surface SysEx on the link (cable 3 / SKS)
 
-Plugin Live/HUI controls also ride cable 3 as `SKS` (`host/sk_sks.h`):
+Plugin Live/MCU controls also ride cable 3 as `SKS` (`host/sk_sks.h`):
 
 ```
 F0  7D  53  4B  53  cmd  a  b  F7

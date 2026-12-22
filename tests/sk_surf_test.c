@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) - StudioKEYS changes and the VST3 companion */
 /* Host test of the surface dispatcher, firmware/src/sk_surf.c with sk_live.c and sk_hui.c:
- *   DISPATCH  the inbox routes cable-1 packets to the Live surface and cable-2 packets to HUI,
+ *   DISPATCH  the inbox routes cable-1 packets to the Live surface and cable-2 packets to MCU,
  *             one state each (a cable-1 SysEx lands in sk_live, never in sk_hui, and back),
  *             and cables 0 / 3 are dropped.
  *   LINK      sk_surf_link_sysex (F0 7D 53 4B 53 cmd … F7): a Live note and CC go out on cable 1
- *             (the Live card LEDs / faders follow only while in Live), a HUI fader bend and note
- *             on cable 2 (the strip follows only while in HUI), and the malformed frames refused. */
+ *             (the Live card LEDs / faders follow only while in Live), an MCU fader bend and note
+ *             on cable 2 (the strip follows only while in MCU), and the malformed frames refused. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -38,7 +38,7 @@ static uint8_t *palette_ice_mark(void) { static uint8_t m; return &m; }
 static void midi_out_event(uint32_t pkt);
 static const char *host_msg;
 static void ui_message(const char *s) { host_msg = s; }
-uint8_t smk_remote;                                       /* ui.c: 0 synth, 1 Live, 2 HUI */
+uint8_t smk_remote;                                       /* ui.c: 0 synth, 1 Live, 2 MCU */
 #include "../firmware/src/sk_live.c"
 #include "../firmware/src/sk_hui.c"
 
@@ -115,11 +115,11 @@ int main(void)
     /* ---- the inbox dispatch --------------------------------------------- */
     clear();
     put(pkt(1u, 9u, 0x90u, 36u, 127u));    /* cable 1: Live pad LED */
-    put(pkt(2u, 14u, 0xE2u, 0u, 64u));     /* cable 2: HUI strip 2 */
+    put(pkt(2u, 14u, 0xE2u, 0u, 64u));     /* cable 2: MCU strip 2 */
     put(pkt(0u, 9u, 0x90u, 37u, 127u));    /* cable 0: dropped */
     put(pkt(3u, 14u, 0xE5u, 0u, 64u));     /* cable 3: dropped */
     frame();
-    bad += (uint32_t)check("dispatch: cable 1 -> Live clip LED 0, cable 2 -> HUI fader 2",
+    bad += (uint32_t)check("dispatch: cable 1 -> Live clip LED 0, cable 2 -> MCU fader 2",
         s->clip_led[0] == 127u && h->fader[2] == 64u);
     bad += (uint32_t)check("dispatch: cables 0 and 3 are dropped",
         s->clip_led[1] == 0u && h->fader[5] == 100u);
@@ -127,9 +127,9 @@ int main(void)
 
     {
         static const uint8_t live[] = {0xF0, 0x7D, 0x53, 0x4B, 0x4D, 0x01, 1, 1, 8, 1, 1, 0, 1, 0xF7};
-        static const uint8_t hui[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0x12, 4, 'K', 'i', 'c', 'k', 0xF7};
+        static const uint8_t hui[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, 0, 'K', 'i', 'c', 'k', 0xF7};
         static const uint8_t live2[] = {0xF0, 0x7D, 0x53, 0x4B, 0x4D, 0x01, 0, 0, 0, 0, 0, 0, 0, 0xF7};
-        static const uint8_t hui2[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0x12, 4, 'L', 'o', 's', 'e', 0xF7};
+        static const uint8_t hui2[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, 0, 'L', 'o', 's', 'e', 0xF7};
         clear();
         sysex(1u, live, sizeof live);
         sysex(2u, hui, sizeof hui);
@@ -137,13 +137,13 @@ int main(void)
         bad += (uint32_t)check("dispatch: a cable-1 SysEx sets Live state (Mixer, bank 8, keys, play)",
             s->face == SKL_FACE_MIXER && s->pad_face == SKL_PAD_DRUMS && s->bank == 8u &&
             s->keys_to_daw && s->playing && s->metro && !s->recording);
-        bad += (uint32_t)check("dispatch: a cable-2 SysEx names HUI strip 1 \"Kick\"",
-            !strcmp(h->name[1], "Kick") && !strcmp(h->name[0], "----"));
-        sysex(2u, live2, sizeof live2);   /* Live framing on cable 2: HUI refuses it */
-        sysex(1u, hui2, sizeof hui2);     /* HUI framing on cable 1: Live refuses it */
+        bad += (uint32_t)check("dispatch: a cable-2 SysEx names MCU strip 0 \"Kick\"",
+            !strcmp(h->name[0], "Kick") && !strcmp(h->name[1], "----"));
+        sysex(2u, live2, sizeof live2);   /* Live framing on cable 2: MCU refuses it */
+        sysex(1u, hui2, sizeof hui2);     /* MCU framing on cable 1: Live refuses it */
         frame();
         bad += (uint32_t)check("dispatch: the other cable's SysEx is refused (state unchanged)",
-            s->face == SKL_FACE_MIXER && s->bank == 8u && !strcmp(h->name[1], "Kick"));
+            s->face == SKL_FACE_MIXER && s->bank == 8u && !strcmp(h->name[0], "Kick"));
     }
 
     /* ---- the plugin link, Live side ------------------------------------- */
@@ -175,22 +175,22 @@ int main(void)
             host_out_n == 4u && host_out[3] == um(1u, 8u, 0x80u, 38u, 0u) && s->clip_led[2] == 0u);
     }
 
-    /* ---- the plugin link, HUI side -------------------------------------- */
+    /* ---- the plugin link, MCU side -------------------------------------- */
     {
         static const uint8_t fader[] = {0xF0, 0x7D, 0x53, 0x4B, 0x53, 0x11, 3, 77, 0xF7};
-        static const uint8_t note[] = {0xF0, 0x7D, 0x53, 0x4B, 0x53, 0x12, 0x4E, 127, 0xF7};
+        static const uint8_t note[] = {0xF0, 0x7D, 0x53, 0x4B, 0x53, 0x12, 0x5E, 127, 0xF7};
 
         clear();
         smk_remote = 0u;
         sk_surf_link_sysex(fader, sizeof fader);
-        bad += (uint32_t)check("link: HUI strip 3 fader 77 -> cable 2 bend E3 33 4C, not in HUI: no state",
+        bad += (uint32_t)check("link: MCU strip 3 fader 77 -> cable 2 bend E3 33 4C, not in MCU: no state",
             host_out_n == 1u && host_out[0] == um(2u, 14u, 0xE3u, 51u, 76u) && h->fader[3] == 100u);
         clear();
         smk_remote = 2u;
         sk_surf_link_sysex(fader, sizeof fader);
         sk_surf_link_sysex(note, sizeof note);
-        bad += (uint32_t)check("link: in HUI, the note 0x4E goes out on cable 2 and the strip updates",
-            host_out_n == 2u && host_out[1] == um(2u, 9u, 0x90u, 0x4Eu, 127u) &&
+        bad += (uint32_t)check("link: in MCU, the note 0x5E goes out on cable 2 and the strip updates",
+            host_out_n == 2u && host_out[1] == um(2u, 9u, 0x90u, 0x5Eu, 127u) &&
             h->fader[3] == 77u);
         smk_remote = 0u;
     }

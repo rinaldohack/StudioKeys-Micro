@@ -1,27 +1,33 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs)
- * StudioKEYS Mackie HUI surface (USB MIDI cable 2).
- * Real HUI notes/CCs/SysEx. Four faders bank by 4 inside the eight-strip
- * window; bank L/R move that window in the DAW. */
+ * StudioKEYS Mackie MCU surface (USB MIDI cable 2), the MCU protocol the owner chose on
+ * 2026-12-22 (it replaced the earlier HUI spec; the entry points keep their sk_hui_ names).
+ * MCU speaks on channel 0: notes for buttons/LEDs, CC 16-23 for the v-pots, CC 60 for the jog,
+ * pitch bend for the faders, and SysEx F0 00 00 66 14 .. for the host handshake and the LCD.
+ * Four faders bank by 4 inside the eight-strip window; bank L/R move that window in the DAW. */
 static void sk_surf_dispatch(void); /* sk_surf.c (included after this file) */
 enum {
-    HUI_N_REC0 = 0x00,
-    HUI_N_SOLO0 = 0x08,
-    HUI_N_MUTE0 = 0x10,
-    HUI_N_SEL0 = 0x18,
-    HUI_N_VPOT0 = 0x20,
-    HUI_N_BANK_L = 0x2E,
-    HUI_N_BANK_R = 0x2F,
-    HUI_N_CH_L = 0x30,
-    HUI_N_CH_R = 0x31,
-    HUI_N_REW = 0x4B,
-    HUI_N_FF = 0x4C,
-    HUI_N_STOP = 0x4D,
-    HUI_N_PLAY = 0x4E,
-    HUI_N_RECORD = 0x4F
+    MCU_N_REC0 = 0x00,
+    MCU_N_SOLO0 = 0x08,
+    MCU_N_MUTE0 = 0x10,
+    MCU_N_SEL0 = 0x18,
+    MCU_N_BANK_L = 0x2E,
+    MCU_N_BANK_R = 0x2F,
+    MCU_N_CH_L = 0x30,
+    MCU_N_CH_R = 0x31,
+    MCU_N_UP = 0x60,
+    MCU_N_DOWN = 0x61,
+    MCU_N_LEFT = 0x62,
+    MCU_N_RIGHT = 0x63,
+    MCU_N_ZOOM = 0x64,
+    MCU_N_REW = 0x5B,
+    MCU_N_FF = 0x5C,
+    MCU_N_STOP = 0x5D,
+    MCU_N_PLAY = 0x5E,
+    MCU_N_RECORD = 0x5F
 };
-enum { HUI_CC_VPOT0 = 0x10, HUI_CC_JOG = 0x0C };
-enum { HUI_X_LEFT = 0, HUI_X_RIGHT = 1, HUI_X_FADER = 2, HUI_X_CHORD = 3, HUI_X_REPEAT = 4 };
+enum { MCU_CC_VPOT0 = 0x10, MCU_CC_JOG = 0x3C };
+enum { MCU_X_LEFT = 0, MCU_X_RIGHT = 1, MCU_X_FADER = 2, MCU_X_CHORD = 3, MCU_X_REPEAT = 4 };
 
 typedef struct {
     uint8_t nibble;              /* 0: strips 0-3 on faders, 1: strips 4-7 */
@@ -72,12 +78,12 @@ static void skh_sysex_raw(const uint8_t *d, uint32_t n)
             if (b2 == 0xF7u && cin == 4u)
                 cin = 7u;
         } else if (left == 2u) {
-            cin = 6u;
+            cin = 6;
             b0 = d[i];
             b1 = d[i + 1];
             i += 2u;
         } else {
-            cin = 5u;
+            cin = 5;
             b0 = d[i++];
         }
         pkt = (2u << 4) | cin | (uint32_t)b0 << 8 | (uint32_t)b1 << 16 | (uint32_t)b2 << 24;
@@ -85,11 +91,41 @@ static void skh_sysex_raw(const uint8_t *d, uint32_t n)
     }
 }
 
-static void skh_ping_reply(void)
+/* F0 00 00 66 14 <cmd> <payload> F7 */
+static void skh_sysex_cmd(uint32_t cmd, const uint8_t *p, uint32_t n)
 {
-    static const uint8_t r[] = {0xF0u, 0x00u, 0x00u, 0x66u, 0x05u, 0x00u, 0x00u, 0x01u, 0xF7u};
-    skh_sysex_raw(r, sizeof r);
+    uint8_t d[40];
+    uint32_t i;
+    if (n + 7u > sizeof d)
+        return;
+    d[0] = 0xF0u;
+    d[1] = 0x00u;
+    d[2] = 0x00u;
+    d[3] = 0x66u;
+    d[4] = 0x14u;
+    d[5] = (uint8_t)cmd;
+    for (i = 0; i < n; i++)
+        d[6u + i] = p[i];
+    d[6u + n] = 0xF7u;
+    skh_sysex_raw(d, n + 7u);
 }
+
+/* The host's connection challenge, answered (the algorithm the MCU protocol documents):
+ * r0 = c0 + (c1 ^ 0x0A) - c3; r1 = (c2 >> 4) ^ (c0 + c3); r2 = c3 - (c2 << 2) ^ (c0 | c1);
+ * r3 = c1 - c2 + (0xF0 ^ (c3 << 4)); every byte 7 bits. */
+static void skh_host_reply(const uint8_t *c)
+{
+    const uint8_t r[4] = {
+        (uint8_t)((c[0] + (c[1] ^ 0x0Au) - c[3]) & 0x7Fu),
+        (uint8_t)(((c[2] >> 4) ^ (c[0] + c[3])) & 0x7Fu),
+        (uint8_t)((c[3] - (c[2] << 2) ^ (c[0] | c[1])) & 0x7Fu),
+        (uint8_t)((c[1] - c[2] + (0xF0u ^ (c[3] << 4))) & 0x7Fu)
+    };
+    skh_sysex_cmd(0x02u, r, 4u);
+}
+
+/* the serial number the host sees in our connection query (7 ASCII bytes) */
+static const uint8_t skh_serial[7] = {'S', 'K', 'M', '3', '7', '0', '1'};
 
 static void skh_hold(uint32_t note, int down, int *was)
 {
@@ -114,39 +150,54 @@ static void sk_hui_reset(void)
 
 static void sk_hui_enter(void) { sk_hui_reset(); }
 
+/* the LCD: command 0x12, an offset then up to 112 chars, 55 per line (0x00-0x37 upper, 0x38-0x6F lower) */
 static void sk_hui_sysex(const uint8_t *d, uint32_t n)
 {
-    if (n < 6u || d[0] != 0xF0u || d[1] || d[2] || d[3] != 0x66u || d[4] != 0x05u)
+    uint32_t i, off, o;
+    if (n < 6u || d[0] != 0xF0u || d[1] || d[2] || d[3] != 0x66u || d[4] != 0x14u)
         return;
-    if (n >= 8u && d[5] == 0x00u && d[6] == 0x00u && d[7] == 0x00u) {
-        skh_ping_reply();
+    if (d[5] == 0x00u) {                              /* device query: our connection query */
+        uint8_t q[11];
+        uint32_t k;
+        for (k = 0; k < 7u; k++)
+            q[k] = skh_serial[k];
+        q[7] = 0x10u;                                /* the challenge: any 4 bytes; the host answers */
+        q[8] = 0x20u;
+        q[9] = 0x30u;
+        q[10] = 0x40u;
+        skh_sysex_cmd(0x01u, q, 11u);
         return;
     }
-    if (n >= 9u && d[5] == 0x12u) {
-        uint32_t off = d[6], i;
-        for (i = 7; i + 1u < n && d[i] != 0xF7u; i++) {
-            uint32_t at = off + (i - 7u), strip = at / 4u, col = at % 4u;
-            char c = (char)d[i];
-            if (c < 32 || c >= 127)
-                c = ' ';
-            if (strip < 8u) {
-                sk_hui.name[strip][col] = c;
-                sk_hui.name[strip][4] = 0;
-            }
+    if (d[5] == 0x02u && n >= 18u) {                  /* host connection reply: 7 serial + 4 challenge */
+        uint8_t c[4];
+        for (i = 0; i < 4u; i++)
+            c[i] = d[13u + i];
+        skh_host_reply(c);
+        return;
+    }
+    if (d[5] == 0x13u) {                              /* firmware version request */
+        static const uint8_t v[5] = {'V', '1', '.', '0', ' '};
+        skh_sysex_cmd(0x14u, v, 5u);
+        return;
+    }
+    if (d[5] != 0x12u || n < 8u)
+        return;
+    off = d[6];
+    o = (off >= 0x38u ? 55u : 0u) + (off >= 0x38u ? off - 0x38u : off);
+    for (i = 7; i + 1u < n && d[i] != 0xF7u; i++, o++) {
+        char c = (char)d[i];
+        uint32_t line = o / 55u, col = o % 55u, strip = col / 7u, ccol = col % 7u;
+        if (c < 32 || c >= 127)
+            c = ' ';
+        if (line == 0u && strip < 8u && ccol < 4u) {
+            sk_hui.name[strip][ccol] = c;
+            sk_hui.name[strip][4] = 0;
+        } else if (line == 1u && col < 11u) {         /* the lower line's left corner: the timecode */
+            sk_hui.tc[col] = c;
+            sk_hui.tc[col + 1u < 12u ? col + 1u : 11u] = 0;
         }
-        sk_hui.dirty = 1;
-        return;
     }
-    if (n >= 8u && d[5] == 0x11u) {
-        uint32_t i, o = 0;
-        for (i = 6; i + 1u < n && d[i] != 0xF7u && o + 1u < sizeof sk_hui.tc; i++) {
-            char c = (char)d[i];
-            if (c >= 32 && c < 127)
-                sk_hui.tc[o++] = c;
-        }
-        sk_hui.tc[o] = 0;
-        sk_hui.dirty = 1;
-    }
+    sk_hui.dirty = 1;
 }
 
 static void sk_hui_usb_msg(uint32_t pkt)
@@ -154,6 +205,7 @@ static void sk_hui_usb_msg(uint32_t pkt)
     uint32_t cin = pkt & 15u, st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
     static uint8_t sx[96];
     static uint32_t sxn;
+    static uint8_t tc_digit[8];
     if (cin >= 4u && cin <= 7u) {
         uint32_t k, nb = cin == 4u || cin == 7u ? 3u : cin == 6u ? 2u : 1u;
         for (k = 0; k < nb; k++) {
@@ -177,6 +229,28 @@ static void sk_hui_usb_msg(uint32_t pkt)
         sk_hui.dirty = 1;
         return;
     }
+    if ((st & 0xF0u) == 0xB0u) {
+        /* the 7-segment assignment/timecode display: CC 64-75, from 0x40, bit 6 the dot */
+        if (d1 >= 0x40u && d1 <= 0x4Bu) {
+            static const char seg[16] = {'0', '1', '2', '3', '4', '5', '6', '7',
+                                        '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
+            uint32_t dig = 7u - (d1 - 0x40u);            /* CC 0x40 is the rightmost FF digit */
+            uint32_t ch = d2 & 0x0Fu;
+            if (dig < 8u && ch < 16u)
+                tc_digit[dig] = (uint8_t)seg[ch];
+            {
+                uint32_t k, o = 0;                       /* HH:MM:SS:FF */
+                for (k = 0; k < 8u; k++) {
+                    sk_hui.tc[o++] = tc_digit[k] ? (char)tc_digit[k] : '0';  /* never written: 0 */
+                    if (k == 1u || k == 3u || k == 5u)
+                        sk_hui.tc[o++] = ':';
+                }
+                sk_hui.tc[o] = 0;
+            }
+            sk_hui.dirty = 1;
+        }
+        return;
+    }
     if ((st & 0xF0u) == 0x90u || (st & 0xF0u) == 0x80u) {
         uint32_t on = (st & 0xF0u) == 0x90u && d2;
         if (d1 < 8u) {
@@ -191,17 +265,17 @@ static void sk_hui_usb_msg(uint32_t pkt)
         } else if (d1 < 0x20u) {
             sk_hui.sel[d1 - 0x18u] = (uint8_t)on;
             sk_hui.dirty = 1;
-        } else if (d1 == HUI_N_PLAY) {
+        } else if (d1 == MCU_N_PLAY) {
             sk_hui.playing = (uint8_t)on;
             sk_hui.dirty = 1;
-        } else if (d1 == HUI_N_RECORD) {
+        } else if (d1 == MCU_N_RECORD) {
             sk_hui.recording = (uint8_t)on;
             sk_hui.dirty = 1;
-        } else if (d1 == HUI_N_BANK_L && on) {
+        } else if (d1 == MCU_N_BANK_L && on) {
             if (sk_hui.bank >= 8u)
                 sk_hui.bank = (uint8_t)(sk_hui.bank - 8u);
             sk_hui.dirty = 1;
-        } else if (d1 == HUI_N_BANK_R && on) {
+        } else if (d1 == MCU_N_BANK_R && on) {
             if (sk_hui.bank < 120u)
                 sk_hui.bank = (uint8_t)(sk_hui.bank + 8u);
             sk_hui.dirty = 1;
@@ -221,38 +295,38 @@ static void sk_hui_poll(uint32_t pressed)
     sk_surf_dispatch();
     base = sk_hui.nibble ? 4u : 0u;
 
-    skh_hold(HUI_N_PLAY, (fm1_in.buttons >> panel.btn[B_PLAY]) & 1u, &was_play);
-    skh_hold(HUI_N_STOP, (fm1_in.buttons >> panel.btn[B_SAVE]) & 1u, &was_stop);
-    skh_hold(HUI_N_RECORD, (fm1_in.buttons >> panel.btn[B_REC]) & 1u, &was_rec);
-    skh_hold(HUI_N_REW, (fm1_in.buttons >> panel.btn[B_OCTDN]) & 1u, &was_rew);
-    skh_hold(HUI_N_FF, (fm1_in.buttons >> panel.btn[B_OCTUP]) & 1u, &was_ff);
+    skh_hold(MCU_N_PLAY, (fm1_in.buttons >> panel.btn[B_PLAY]) & 1u, &was_play);
+    skh_hold(MCU_N_STOP, (fm1_in.buttons >> panel.btn[B_SAVE]) & 1u, &was_stop);
+    skh_hold(MCU_N_RECORD, (fm1_in.buttons >> panel.btn[B_REC]) & 1u, &was_rec);
+    skh_hold(MCU_N_REW, (fm1_in.buttons >> panel.btn[B_OCTDN]) & 1u, &was_rew);
+    skh_hold(MCU_N_FF, (fm1_in.buttons >> panel.btn[B_OCTUP]) & 1u, &was_ff);
 
     down = smk_extra_down();
     xe = smk_extra_edges();
-    skh_hold(HUI_N_BANK_L, (down & (1u << HUI_X_LEFT)) != 0, &was_bank_l);
-    skh_hold(HUI_N_BANK_R, (down & (1u << HUI_X_RIGHT)) != 0, &was_bank_r);
+    skh_hold(MCU_N_BANK_L, (down & (1u << MCU_X_LEFT)) != 0, &was_bank_l);
+    skh_hold(MCU_N_BANK_R, (down & (1u << MCU_X_RIGHT)) != 0, &was_bank_r);
 
-    if (xe & (1u << HUI_X_FADER)) {
+    if (xe & (1u << MCU_X_FADER)) {
         sk_hui.nibble ^= 1u;
         sk_hui.dirty = 1;
         ui_message(sk_hui.nibble ? "STRIPS 5-8" : "STRIPS 1-4");
     }
-    if (xe & (1u << HUI_X_CHORD)) {
-        skh_note(HUI_N_CH_L, 127u);
-        skh_note(HUI_N_CH_L, 0);
+    if (xe & (1u << MCU_X_CHORD)) {
+        skh_note(MCU_N_CH_L, 127u);
+        skh_note(MCU_N_CH_L, 0);
     }
-    if (xe & (1u << HUI_X_REPEAT)) {
-        skh_note(HUI_N_CH_R, 127u);
-        skh_note(HUI_N_CH_R, 0);
+    if (xe & (1u << MCU_X_REPEAT)) {
+        skh_note(MCU_N_CH_R, 127u);
+        skh_note(MCU_N_CH_R, 0);
     }
     (void)pressed;
 
     for (i = 0; i < 4u; i++) {
         uint32_t s = base + i;
-        skh_hold(HUI_N_SEL0 + s, smk_pad_down[i], &was_sel[i]);
-        skh_hold(HUI_N_MUTE0 + s, smk_pad_down[i + 4u], &was_mute[i]);
-        skh_hold(HUI_N_SOLO0 + s, smk_pad_down[i + 8u], &was_solo[i]);
-        skh_hold(HUI_N_REC0 + s, smk_pad_down[i + 12u], &was_recb[i]);
+        skh_hold(MCU_N_SEL0 + s, smk_pad_down[i], &was_sel[i]);
+        skh_hold(MCU_N_MUTE0 + s, smk_pad_down[i + 4u], &was_mute[i]);
+        skh_hold(MCU_N_SOLO0 + s, smk_pad_down[i + 8u], &was_solo[i]);
+        skh_hold(MCU_N_REC0 + s, smk_pad_down[i + 12u], &was_recb[i]);
     }
 
     for (e = 0; e < 8u; e++) {
@@ -268,7 +342,7 @@ static void sk_hui_poll(uint32_t pressed)
                 v = 63u;
             v |= 0x40u;
         }
-        skh_cc(HUI_CC_VPOT0 + e, v);
+        skh_cc(MCU_CC_VPOT0 + e, v);
     }
 
     {
@@ -286,8 +360,8 @@ static void sk_hui_poll(uint32_t pressed)
                     step = 63;
                 if (step < -63)
                     step = -63;
-                v = step >= 0 ? (uint32_t)step : (uint32_t)((-step) | 0x40);
-                skh_cc(HUI_CC_JOG, v);
+                v = step >= 0 ? (uint32_t)step : (uint32_t)((-step) | 0x40u);
+                skh_cc(MCU_CC_JOG, v);
                 jog_prev = (int16_t)raw;
             }
         }

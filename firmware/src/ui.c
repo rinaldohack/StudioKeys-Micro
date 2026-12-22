@@ -57,7 +57,7 @@ static uint32_t up_gen;                      /* bumped on every user bank change
                                                 * (the device follows USB MIDI clock instead of the internal G_BPM) */
 #define PREF_LARGE 32u                         /* MENU > LARGE ON (#15, Discussion #80): big knob labels and values
                                                 * (ui_draw.c large_kind); clear in every older setting = OFF */
-#define rmt_out (favorites.factory[15][27])    /* MENU > REMOTE OUT: 0 mutes the jack and USB while Live or HUI is on */
+#define rmt_out (favorites.factory[15][27])    /* MENU > REMOTE OUT: 0 mutes the jack and USB while Live or MCU is on */
 uint8_t smk_out_mute;                          /* audio.c: that mute, set from the panel each pass */
 #define PREF_SERIAL_ON 64u                     /* MENU > DEBUG PORT ON: the USB text console is presented.
                                                 * Clear (the default, and older saved settings) = audio + MIDI only. */
@@ -1085,8 +1085,8 @@ static uint32_t preset_visible(uint32_t cur, uint32_t total, uint32_t row)
 
 /* Musician banks. Knob Bank (a tap) flips smk_kbank. Physical encoders 0..7 are knobs 1..8,
  * all live; the four cards are slots 0..3 and the home row under them is slots 4..7.
- * smk_remote: 0 synth (USB cable 0), 1 Live (cable 1), 2 HUI (cable 2).
- * Cable 3 is the plugin link and has no panel mode. Live and HUI speak their
+ * smk_remote: 0 synth (USB cable 0), 1 Live (cable 1), 2 MCU (cable 2).
+ * Cable 3 is the plugin link and has no panel mode. Live and MCU speak their
  * protocols in sk_live.c / sk_hui.c when the hold opens that card. */
 uint8_t smk_kbank;
 uint8_t smk_remote = 0;     /* restored from favorites.factory[15][19] at power-on (smk_init) */

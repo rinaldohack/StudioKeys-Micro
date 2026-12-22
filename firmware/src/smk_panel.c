@@ -9,16 +9,16 @@
  * and it does not play the internal engine. USB MIDI IN is a different
  * source and keeps playing in either mode.
  *
- * smk_remote Live/HUI: surface traffic is built in sk_live.c / sk_hui.c.
+ * smk_remote Live/MCU: surface traffic is built in sk_live.c / sk_hui.c.
  * Keys either play the synth or leave on the performance cable (Live
  * key-routing). Pads are not forwarded raw on the surface cables. */
 #include "../hal/fm1_uart.h"   /* TRS MIDI OUT; the RX driver stays off (PH8 is a matrix row) */
-extern uint8_t smk_remote;         /* ui.c: 0 instrument, 1 Live, 2 HUI */
+extern uint8_t smk_remote;         /* ui.c: 0 instrument, 1 Live, 2 MCU */
 extern uint8_t sk_live_keys_daw;   /* sk_live.c: 1 = keys on performance port */
 static uint32_t smk_cc_q[16];
 static volatile uint32_t smk_cc_w, smk_cc_r;
 
-/* Cable 0 is performance. Cable 1 is Live, cable 2 is HUI, cable 3 is the
+/* Cable 0 is performance. Cable 1 is Live, cable 2 is MCU, cable 3 is the
  * plugin link (host SysEx only). The panel leaves on 0 / 1 / 2; link stays quiet. */
 static uint32_t sk_cable(void)
 {
@@ -99,7 +99,7 @@ static void smk_panel_poll(void)
             continue;
         }
         if (smk_remote == 2u) {
-            /* HUI: pads/faders/knobs are sk_hui_poll; keys keep the synth. */
+            /* MCU: pads/faders/knobs are sk_hui_poll; keys keep the synth. */
             if (sk_is_pad(st, d1))
                 continue;
             if (sk_is_key(st, d1) || kind == 0xE0u || (kind == 0xB0u && (d1 == 1u || d1 == 64u))) {

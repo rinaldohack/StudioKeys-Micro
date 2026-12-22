@@ -24,7 +24,7 @@ inline const char* ModeName(Mode m)
   switch (m)
   {
     case Mode::Live: return "Ableton Live";
-    case Mode::Hui: return "Mackie HUI";
+    case Mode::Hui: return "Mackie MCU";
     default: return "Synth";
   }
 }
@@ -47,7 +47,7 @@ enum {
   kCcFader0 = 41
 };
 
-/* HUI notes (cable 2) — sk_hui.c */
+/* MCU notes (cable 2) — sk_hui.c */
 enum {
   kHuiRec0 = 0x00,
   kHuiSolo0 = 0x08,
@@ -55,9 +55,9 @@ enum {
   kHuiSel0 = 0x18,
   kHuiBankL = 0x2E,
   kHuiBankR = 0x2F,
-  kHuiPlay = 0x4E,
-  kHuiStop = 0x4D,
-  kHuiRecord = 0x4F
+  kHuiPlay = 0x5E,
+  kHuiStop = 0x5D,
+  kHuiRecord = 0x5F
 };
 
 class SurfaceBridge
@@ -109,7 +109,7 @@ public:
   {
     if (!mKb)
     {
-      refuse = "Keyboard not connected — Live/HUI leave on the keyboard's ports.";
+      refuse = "Keyboard not connected — Live/MCU leave on the keyboard's ports.";
       return true;
     }
     refuse.clear();

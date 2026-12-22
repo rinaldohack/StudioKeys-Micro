@@ -233,7 +233,7 @@ static void fm1_uart1_tx_midi(uint32_t pkt);       /* hal/fm1_uart.h, TRS MIDI O
 static void ble_midi_tx(uint32_t pkt);             /* ble_midi.c: queues here, notifies in the stack's task */
 #endif
 
-/* Producers: the panel and engine in ALNK0, and the Live / HUI surfaces in the
+/* Producers: the panel and engine in ALNK0, and the Live / MCU surfaces in the
  * main loop (ui_input). The guard serializes mo_w and the TRS TX ring (fm1_tx_w,
  * written by fm1_uart1_tx_midi below) against the ALNK0 nest; the consumers
  * (usb_poll, fm1_uart1_tx_pump) run where no main-loop producer can interleave. */
@@ -341,7 +341,7 @@ static void midi_out_event(uint32_t pkt)
 #endif
 #if SK_MIDI_PORTS == 4
 /* Four embedded cables on one endpoint pair. Cable 0 is performance, 1 Live,
- * 2 HUI, 3 the plugin link (SysEx only). Jack strings are 3, 4, 5, 6. */
+ * 2 MCU, 3 the plugin link (SysEx only). Jack strings are 3, 4, 5, 6. */
 #define D_MIDI(m)                                                                                    \
     9, 4, (m), 0, 2, 1, 3, 0, 0,                                                                     \
     7, 0x24, 1, 0x00, 0x01, 0x5D, 0x00,                                                              \
@@ -360,7 +360,7 @@ static void midi_out_event(uint32_t pkt)
 #define MIDI_BLOCK 102
 #elif SK_MIDI_PORTS == 3
 /* Three embedded cables on one endpoint pair. Cable 0 is the instrument and the editor,
- * cable 1 is reserved for Ableton Live, cable 2 for Mackie HUI. Jack strings are 3, 4, 5. */
+ * cable 1 is reserved for Ableton Live, cable 2 for Mackie MCU. Jack strings are 3, 4, 5. */
 #define D_MIDI(m)                                                                                    \
     9, 4, (m), 0, 2, 1, 3, 0, 0,                                                                     \
     7, 0x24, 1, 0x00, 0x01, 0x4E, 0x00,                                                              \
@@ -486,7 +486,7 @@ static const uint8_t STR3[] = {22, 3, 'S', 0, 't', 0, 'u', 0, 'd', 0, 'i', 0, 'o
 static const uint8_t STR4[] = {32, 3, 'S', 0, 't', 0, 'u', 0, 'd', 0, 'i', 0, 'o', 0, 'K', 0, 'E', 0, 'Y', 0, 'S', 0, ' ', 0,
                                'L', 0, 'i', 0, 'v', 0, 'e', 0};
 static const uint8_t STR5[] = {30, 3, 'S', 0, 't', 0, 'u', 0, 'd', 0, 'i', 0, 'o', 0, 'K', 0, 'E', 0, 'Y', 0, 'S', 0, ' ', 0,
-                               'H', 0, 'U', 0, 'I', 0};
+                               'M', 0, 'C', 0, 'U', 0};
 #if SK_MIDI_PORTS == 4
 static const uint8_t STR6[] = {32, 3, 'S', 0, 't', 0, 'u', 0, 'd', 0, 'i', 0, 'o', 0, 'K', 0, 'E', 0, 'Y', 0, 'S', 0, ' ', 0,
                                'L', 0, 'i', 0, 'n', 0, 'k', 0};
@@ -1026,7 +1026,7 @@ static void sysex_byte(uint8_t b)
     }
 }
 
-/* Live (cable 1) and HUI (cable 2) feedback from the DAW — drained by sk_surf_dispatch. */
+/* Live (cable 1) and MCU (cable 2) feedback from the DAW — drained by sk_surf_dispatch. */
 #define USB_SURF_Q 64u
 static uint32_t usb_surf_q[USB_SURF_Q];
 static volatile uint32_t usb_surf_w, usb_surf_r;
@@ -1057,7 +1057,7 @@ static void midi_in_event(uint32_t pkt)                 /* one USB-MIDI event pa
     uint32_t cin = pkt & 15u, st = (pkt >> 8) & 0xFFu;
     uint32_t cable = (pkt >> 4) & 15u;
     if (cable == 1u || cable == 2u) {
-        usb_surf_push(pkt);                             /* Live / HUI surface feedback */
+        usb_surf_push(pkt);                             /* Live / MCU surface feedback */
         return;
     }
 #if SK_MIDI_PORTS >= 4

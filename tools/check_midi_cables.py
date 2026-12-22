@@ -27,7 +27,7 @@ def main() -> int:
     if "return c != Cable::Link" not in t and "c != Cable::Link" not in t:
         print("Link must reject notes", file=sys.stderr)
         return 1
-    print("midi cables ok Performance/Live/HUI/Link")
+    print("midi cables ok Performance/Live/MCU/Link")
     return 0
 
 

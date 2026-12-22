@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) - StudioKEYS changes and the VST3 companion */
-/* Host test of the Mackie HUI surface, firmware/src/sk_hui.c with sk_surf.c: the reset, cable-2 DAW
- * input (faders, rec / solo / mute / sel, transport, the bank window), the outbound panel map (pads,
- * transport, bank keys, v-pots, jog, the four analog faders, the FADER key flipping the 4-strip
- * window), the LCD name / timecode SysEx and the ping, what is ignored, and the plugin link. */
+/* Host test of the Mackie MCU surface, firmware/src/sk_hui.c with sk_surf.c: the reset, cable-2 DAW
+ * input (faders, rec / solo / mute / sel, transport, the bank window, the 7-segment timecode), the
+ * outbound panel map (pads, transport, bank keys, v-pots, jog, the four analog faders, the FADER key
+ * flipping the 4-strip window), the SysEx (device query, host connection reply, version request,
+ * LCD text) and what is ignored. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,7 +36,7 @@ static uint8_t *palette_ice_mark(void) { static uint8_t m; return &m; }
 static void midi_out_event(uint32_t pkt);
 static const char *host_msg;
 static void ui_message(const char *s) { host_msg = s; }
-uint8_t smk_remote;                                       /* ui.c: 0 synth, 1 Live, 2 HUI */
+uint8_t smk_remote;                                       /* ui.c: 0 synth, 1 Live, 2 MCU */
 #include "../firmware/src/sk_live.c"
 #include "../firmware/src/sk_hui.c"
 
@@ -121,16 +122,26 @@ int main(void)
     put(pkt2(9u, 0x90u, 0x08u, 1u));          /* solo 0 */
     put(pkt2(9u, 0x90u, 0x10u, 1u));          /* mute 0 */
     put(pkt2(9u, 0x90u, 0x18u, 1u));          /* sel 0 */
-    put(pkt2(9u, 0x90u, 0x4Eu, 1u));          /* play */
-    put(pkt2(9u, 0x90u, 0x4Fu, 1u));          /* record */
+    put(pkt2(9u, 0x90u, 0x5Eu, 1u));          /* play */
+    put(pkt2(9u, 0x90u, 0x5Fu, 1u));          /* record */
     frame(0);
     bad += (uint32_t)check("DAW in: the pitch bends set faders 0 / 5 (64, 127)",
         h->fader[0] == 64u && h->fader[5] == 127u);
     bad += (uint32_t)check("DAW in: rec / solo / mute / sel 0, play and record armed",
         h->rec[0] && h->solo[0] && h->mute[0] && h->sel[0] && h->playing && h->recording);
-    put(pkt2(8u, 0x80u, 0x4Eu, 0u));          /* play released */
+    put(pkt2(8u, 0x80u, 0x5Eu, 0u));          /* play released */
     frame(0);
     bad += (uint32_t)check("DAW in: a note-off releases play", !h->playing);
+
+    /* the 7-segment timecode: CC 0x40 is the rightmost digit, CC 0x47 the leftmost of HH:MM:SS:FF */
+    clear();
+    put(pkt2(11u, 0xB0u, 0x40u, '1' & 0x0F));  /* FF ones */
+    put(pkt2(11u, 0xB0u, 0x41u, '2'));         /* FF tens */
+    put(pkt2(11u, 0xB0u, 0x42u, '3'));         /* SS ones */
+    put(pkt2(11u, 0xB0u, 0x47u, '9'));         /* HH tens */
+    frame(0);
+    bad += (uint32_t)check("DAW in: the timecode digits assemble as HH:MM:SS:FF",
+        !strcmp(h->tc, "90:00:03:21"));   /* 9 0 : 0 0 : 0 3 : 2 1 */
 
     /* the bank window: steps of 8, clamped at both ends */
     put(pkt2(9u, 0x90u, 0x2Eu, 1u));          /* bank L at 0: stays */
@@ -165,12 +176,12 @@ int main(void)
     clear();
     frame(1u << panel.btn[B_PLAY]);
     frame(0);
-    bad += (uint32_t)check("transport: PLAY -> note 0x4E on, then off",
-        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x4Eu, 127u) &&
-        host_out[1] == um(8u, 0x80u, 0x4Eu, 0u));
+    bad += (uint32_t)check("transport: PLAY -> note 0x5E on, then off",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x5Eu, 127u) &&
+        host_out[1] == um(8u, 0x80u, 0x5Eu, 0u));
 
     clear();
-    sk_host_extra = 1u << HUI_X_LEFT;         /* the < extra key: bank L */
+    sk_host_extra = 1u << MCU_X_LEFT;         /* the < extra key: bank L */
     frame(0);
     sk_host_extra = 0;
     frame(0);
@@ -179,7 +190,7 @@ int main(void)
         host_out[1] == um(8u, 0x80u, 0x2Eu, 0u));
 
     host_enc[0] = 10;                        /* v-pot 0: CC 0x10 = 10 */
-    host_enc[7] = -5;                        /* v-pot 7: CC 0x17 = 64 + 5 */
+    host_enc[7] = -5;                        /* v-pot 7: CC 0x17 = 0x40 + 5 */
     clear();
     frame(0);
     bad += (uint32_t)check("v-pots: CC 16 = steps, CC 23 = 64 + steps when turned down",
@@ -202,12 +213,12 @@ int main(void)
     smk_an[4] = 120;                          /* +20 -> 2 steps */
     clear();
     frame(0);
-    bad += (uint32_t)check("jog: CC 0x0C = 2 after 20 raw counts", host_out_n == 1u &&
-        host_out[0] == um(11u, 0xB0u, 0x0Cu, 2u));
+    bad += (uint32_t)check("jog: CC 0x3C = 2 after 20 raw counts", host_out_n == 1u &&
+        host_out[0] == um(11u, 0xB0u, 0x3Cu, 2u));
 
     /* the FADER key flips the 4-strip window */
     clear();
-    sk_host_extra = 1u << HUI_X_FADER;
+    sk_host_extra = 1u << MCU_X_FADER;
     frame(0);
     sk_host_extra = 0;
     frame(0);
@@ -226,50 +237,61 @@ int main(void)
     bad += (uint32_t)check("faders follow the window: mux 3 -> strip 4",
         host_out_n == 1u && host_out[0] == um(14u, 0xE4u, 0u, 100u));
 
-    /* ---- LCD: the name and timecode SysEx --------------------------------- */
+    /* ---- SysEx: the handshake and the LCD --------------------------------- */
     {
-        static const uint8_t nm[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0x12, 4, 'K', 'i', 'c', 'k', 0xF7};
+        static const uint8_t dq[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x00, 0xF7};
+        clear();
+        sysex2(dq, sizeof dq);
+        frame(0);
+        /* the reply: F0 00 00 66 14 01 <7 serial> <4 challenge> F7 = 16 bytes */
+        bad += (uint32_t)check("device query: answered with our connection query (serial + challenge)",
+            host_out_n == 6u && host_out[0] == um(4u, 0xF0u, 0x00u, 0x00u) &&
+            host_out[1] == um(4u, 0x66u, 0x14u, 0x01u) &&
+            host_out[2] == um(4u, 'S', 'K', 'M') && host_out[3] == um(4u, '3', '7', '0') &&
+            host_out[4] == um(4u, '1', 0x10u, 0x20u) && host_out[5] == um(7u, 0x30u, 0x40u, 0xF7u));
+    }
+    {
+        /* host connection reply: the challenge 0x10 0x20 0x30 0x40 -> the documented response */
+        static const uint8_t cr[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x02, 'A', 'B', 'C', 'D', 'E', 'F', 'G',
+                                    0x10, 0x20, 0x30, 0x40, 0xF7};
+        const uint8_t c0 = 0x10, c1 = 0x20, c2 = 0x30, c3 = 0x40;
+        const uint8_t r0 = (uint8_t)((c0 + (c1 ^ 0x0A) - c3) & 0x7F);
+        const uint8_t r1 = (uint8_t)(((c2 >> 4) ^ (c0 + c3)) & 0x7F);
+        const uint8_t r2 = (uint8_t)((c3 - (c2 << 2) ^ (c0 | c1)) & 0x7F);
+        const uint8_t r3 = (uint8_t)((c1 - c2 + (0xF0 ^ (c3 << 4))) & 0x7F);
+        clear();
+        sysex2(cr, sizeof cr);
+        frame(0);
+        bad += (uint32_t)check("host reply: the challenge is answered with the documented response",
+            host_out_n == 4u && host_out[0] == um(4u, 0xF0u, 0x00u, 0x00u) &&
+            host_out[1] == um(4u, 0x66u, 0x14u, 0x02u) && host_out[2] == um(4u, r0, r1, r2) &&
+            host_out[3] == um(6u, r3, 0xF7u, 0u));
+    }
+    {
+        static const uint8_t ver[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x13, 0x00, 0xF7};
+        clear();
+        sysex2(ver, sizeof ver);
+        frame(0);
+        bad += (uint32_t)check("version request: answered F0 00 00 66 14 14 V 1 . 0 F7",
+            host_out_n == 4u && host_out[1] == um(4u, 0x66u, 0x14u, 0x14u) &&
+            host_out[2] == um(4u, 'V', '1', '.') && host_out[3] == um(7u, '0', 0x20u, 0xF7u));
+    }
+    {
+        static const uint8_t nm[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, 0x00, 'K', 'i', 'c', 'k', 0xF7};
         sysex2(nm, sizeof nm);
         frame(0);
-        bad += (uint32_t)check("LCD name: offset 4 -> strip 1 \"Kick\"", !strcmp(h->name[1], "Kick"));
+        bad += (uint32_t)check("LCD: offset 0 -> strip 0 \"Kick\"", !strcmp(h->name[0], "Kick"));
     }
     {
-        static const uint8_t tc[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0x11, '0', '1', ':', '0', '2', 0xF7};
-        sysex2(tc, sizeof tc);
-        frame(0);
-        bad += (uint32_t)check("LCD timecode: \"01:02\"", !strcmp(h->tc, "01:02"));
-    }
-    {
-        static const uint8_t ping[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0x00, 0x00, 0x00, 0xF7};
-        clear();
-        sysex2(ping, sizeof ping);
-        frame(0);
-        bad += (uint32_t)check("ping: answered F0 00 00 66 05 00 00 01 F7 in three packets",
-            host_out_n == 3u && host_out[0] == um(4u, 0xF0u, 0x00u, 0x00u) &&
-            host_out[1] == um(4u, 0x66u, 0x05u, 0x00u) &&
-            host_out[2] == um(7u, 0x00u, 0x01u, 0xF7u));
-    }
-    {
-        static const uint8_t other[] = {0xF0, 0x00, 0x00, 0x67, 0x05, 0x12, 4, 'X', 'X', 'X', 'X', 0xF7};
-        static const uint8_t cut[] = {0xF0, 0x00, 0x00, 0x66, 0x05, 0xF7};
+        static const uint8_t other[] = {0xF0, 0x00, 0x00, 0x67, 0x14, 0x12, 4, 'X', 'X', 'X', 'X', 0xF7};
+        static const uint8_t cut[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0xF7};
         sysex2(other, sizeof other);
         sysex2(cut, sizeof cut);
         frame(0);
         bad += (uint32_t)check("SysEx: another manufacturer id or a short body is ignored",
-            !strcmp(h->name[1], "Kick"));
+            !strcmp(h->name[0], "Kick"));
     }
 
-    /* ---- the plugin link -------------------------------------------------- */
-    {
-        static const uint8_t pb[] = {0xF0, 0x7D, 0x53, 0x4B, 0x53, 0x11, 6, 127, 0xF7};
-        clear();
-        smk_remote = 2u;
-        sk_surf_link_sysex(pb, sizeof pb);
-        bad += (uint32_t)check("link: HUI fader (strip 6, 127) -> cable 2 bend, and the strip follows",
-            host_out_n == 1u && host_out[0] == um(14u, 0xE6u, 0x01u, 0x7Eu) && h->fader[6] == 127u);
-        smk_remote = 0u;
-    }
-
-    printf("%s\n", bad ? "HUI SURFACE TEST FAILED" : "hui surface test passed");
+    printf("%s\n", bad ? "MCU SURFACE TEST FAILED" : "mcu surface test passed");
     return (int)bad;
 }

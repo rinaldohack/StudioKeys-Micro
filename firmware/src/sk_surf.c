@@ -18,7 +18,7 @@ static void sk_surf_dispatch(void)
 }
 
 /* Plugin surface on link: F0 7D 53 4B 53 cmd … F7 (SurfaceCard.h).
- * Keyboard shows/applies and forwards on Live (cable 1) or HUI (cable 2). */
+ * Keyboard shows/applies and forwards on Live (cable 1) or MCU (cable 2). */
 void sk_surf_link_sysex(const uint8_t *d, uint32_t n)
 {
     uint8_t cmd;
@@ -46,7 +46,7 @@ void sk_surf_link_sysex(const uint8_t *d, uint32_t n)
             sk_live.dirty = 1;
         }
     } else if (cmd == 0x11u && n >= 9u) {
-        /* HUI strip fader: strip 0..7, value 0..127 → pitch-bend on ch strip */
+        /* MCU strip fader: strip 0..7, value 0..127 → pitch-bend on ch strip */
         uint32_t strip = d[6] & 7u, val = d[7] & 127u;
         uint32_t v14 = val * 127u;
         if (v14 > 0x3FFFu)
@@ -58,7 +58,7 @@ void sk_surf_link_sysex(const uint8_t *d, uint32_t n)
             sk_hui.dirty = 1;
         }
     } else if (cmd == 0x12u && n >= 9u) {
-        /* HUI note → cable 2 (bank / transport / mute / solo / …) */
+        /* MCU note → cable 2 (bank / transport / mute / solo / …) */
         uint32_t note = d[6] & 127u, vel = d[7] & 127u;
         uint32_t st = vel ? 0x90u : 0x80u;
         midi_out_event((2u << 4) | (st >> 4) | (st << 8) | (note << 16) | (vel << 24));

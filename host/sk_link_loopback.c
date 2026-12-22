@@ -101,7 +101,7 @@ int main(void)
   push_frame(sks, sizeof sks);
 
   sks[5] = SK_SKS_HUI_NOTE;
-  sks[6] = 0x4E; /* HUI play */
+  sks[6] = 0x5E; /* MCU play */
   sks[7] = 127;
   push_frame(sks, sizeof sks);
 

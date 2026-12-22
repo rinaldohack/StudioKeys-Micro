@@ -139,7 +139,7 @@ static void ui_hints(ui_hint_t h[NB])
     }
     h[B_RIGHT].hold = smk_remote ? "SYNTH" : "LIVE";
     h[B_FADER].act = "FADERS";
-    h[B_FADER].hold = smk_remote ? "SYNTH" : "HUI";
+    h[B_FADER].hold = smk_remote ? "SYNTH" : "MCU";
     h[B_CHRD].act = "CHORD+";
     h[B_REPEAT].act = TSEL->p[P_AMODE] != 6 ? "REPEAT ON" : "REPEAT OFF";
     h[B_BT].act = "BLUETOOTH";

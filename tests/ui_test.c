@@ -6067,7 +6067,7 @@ static int test_ctrl_mode(void)
             ok = 1;
     bad += check("CTRL: ARP sends CC 51 (released)", ok);
 
-    sk_host_extra = 1u << SMK_X_FADER;                 /* FADER BANK tapped: bank B (held is HUI) */
+    sk_host_extra = 1u << SMK_X_FADER;                 /* FADER BANK tapped: bank B (held is MCU) */
     frame();
     sk_host_extra = 0;
     frame();
@@ -6107,9 +6107,9 @@ static int test_button_hints(void)
          str_eq(h[B_PLAY].act, "PLAY") && str_eq(h[B_REC].act, "REC") && str_eq(h[B_SEQ].hold, "SONG");
     bad += check("HINTS: PARA names the next EDIT page and holds SET; PLAY / REC / SEQ", ok);
     ok = str_eq(h[B_LEFT].act, "TRACK-") && str_eq(h[B_RIGHT].act, "TRACK+") &&
-         str_eq(h[B_RIGHT].hold, "LIVE") && str_eq(h[B_FADER].hold, "HUI") &&
+         str_eq(h[B_RIGHT].hold, "LIVE") && str_eq(h[B_FADER].hold, "MCU") &&
          str_eq(h[B_REPEAT].act, "REPEAT ON") && str_eq(h[B_BT].hold, "CTRL");
-    bad += check("HINTS: < > TRACK, LIVE / HUI, NOTE REPEAT and BT's hold", ok);
+    bad += check("HINTS: < > TRACK, LIVE / MCU, NOTE REPEAT and BT's hold", ok);
 
     go_page(GR_FX);
     frame();
