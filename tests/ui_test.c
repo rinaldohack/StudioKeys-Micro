@@ -6026,6 +6026,30 @@ static int test_wt_loaded(void)
         bad += check("WT warp: amt 0 is the plain phase, each warp reshapes, MIRROR runs back, REVERSE flips",
                      ident && shaped && mir && rev);
     }
+    {   /* the LFO's shapes (E11's high bits): SINE / TRI / S&H / SAW at the same phase differ,
+         * and each stays in -4096..4096 over a whole cycle */
+        int32_t at[4];
+        int sh;
+        int bounded = 1, distinct = 1;
+        for (sh = 0; sh < 4; sh++) {
+            voice_t lv;
+            int k, lo = 0, up = 0;
+            memset(&lv, 0, sizeof lv);
+            lv.s[2] = 0x40000000;                         /* a quarter cycle: not the zero crossing every shape shares */
+            at[sh] = wt_lfo(&lv, 0, (uint32_t)sh);        /* rate 0: the phase stays put */
+            for (k = 0; k < 1024; k++) {                /* rate 1<<22: a cycle in 1024 samples, S&H's 64 steps all seen */
+                const int32_t y = wt_lfo(&lv, 1u << 22, (uint32_t)sh);
+                bounded &= y >= -4096 && y <= 4096;
+                lo |= y < 0;
+                up |= y > 0;
+            }
+            distinct &= lo && up;                         /* each shape moves both ways over a cycle */
+        }
+        for (sh = 1; sh < 4; sh++)
+            distinct &= at[sh] != at[0];
+        bad += check("WT LFO: SINE / TRI / S&H / SAW differ at the same phase, each bounded and bipolar",
+                     distinct && bounded);
+    }
     {   /* band-limiting: wt_sample plays harmonics 1..nh only, and nh follows the pitch */
         static const int16_t lv[8] = {127, 100, 90, 80, 70, 60, 50, 40};
         const uint32_t ph = 0x12345678u;

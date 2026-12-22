@@ -152,20 +152,33 @@ static void wt_block(track_t *t)
     wt_scan();
 }
 
-/* the engine's own LFO: 64 steps of S&H a cycle, the phase's top 6 bits picking the step.
- * Per voice (v->s[2] the phase, s[3] the step, s[4] its held value): voices free-run apart */
-static inline int32_t wt_lfo(voice_t *v, uint32_t rate_q16)   /* one sample: -4096..4096, flat within a step */
+/* the engine's own LFO, one sample in -4096..4096. Per voice (v->s[2] the phase, s[3] the step,
+ * s[4] its held value): voices free-run apart. The shape is E11's high bits (the FMODE list uses
+ * 0..4, i.e. bits 0-2): 0 S&H (a new hashed value each of 64 steps a cycle; the default, so no
+ * preset's sound changed), 1 SINE, 2 TRIANGLE, 3 SAW falling */
+static inline int32_t wt_lfo(voice_t *v, uint32_t rate_q16, uint32_t shape)
 {
     uint32_t st;
     v->s[2] += (int32_t)rate_q16;
-    st = (uint32_t)v->s[2] >> 26;
-    if ((int32_t)st != v->s[3]) {
-        v->s[3] = (int32_t)st;
-        uint32_t h = st * 2654435761u + 1u;                /* a hash of the step: the S&H value */
-        h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 13;
-        v->s[4] = (int32_t)(h & 0x1FFFu) - 4096;
+    st = (uint32_t)v->s[2];
+    switch (shape & 3u) {
+    case 1: return osc_sine(st) >> 3;                     /* SINE (the table is +-32767) */
+    case 2: {                                            /* TRIANGLE, in phase with the sine */
+        const int32_t q = (int32_t)(st >> 16);            /* 0..65535 */
+        const int32_t w = q < 16384 ? q : q < 49152 ? 32768 - q : q - 65536;
+        return w / 4;                                    /* -4096..4096 */
     }
-    return v->s[4];
+    case 3: return 4096 - (int32_t)(st >> 19);            /* SAW falling: 4096 down to -4095 */
+    default:                                             /* S&H, flat within a step */
+        st >>= 26;
+        if ((int32_t)st != v->s[3]) {
+            v->s[3] = (int32_t)st;
+            uint32_t h = st * 2654435761u + 1u;           /* a hash of the step: the S&H value */
+            h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 13;
+            v->s[4] = (int32_t)(h & 0x1FFFu) - 4096;
+        }
+        return v->s[4];
+    }
 }
 
 static void wt_note_on(track_t *t, voice_t *v)
@@ -222,7 +235,7 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         }
         /* the LFO's depth has no slot of its own (E10 is the warp): the top of E9's speed range
          * turns the modulation on, deep - so a preset at a low speed does not wobble */
-        int32_t cutl = clamp(cut + ((wt_lfo(v, lfo_rate) * (p[P_E9] > 96 ? 90 : 0)) >> 7), 0, 127 << 8);
+        int32_t cutl = clamp(cut + ((wt_lfo(v, lfo_rate, (uint32_t)p[P_E11] >> 3) * (p[P_E9] > 96 ? 90 : 0)) >> 7), 0, 127 << 8);
         tsvf_coef(&fc, cutl, (int32_t)p[P_E6]);
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
         {   /* the filter's mode (E11): one SVF, its taps */
