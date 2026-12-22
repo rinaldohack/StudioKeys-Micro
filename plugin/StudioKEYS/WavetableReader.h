@@ -706,6 +706,8 @@ struct Voice
   float fine = 0.f;                 // FINE, in cents
   bool phaseRand = false;            // PHASE RAND (page 4): a random start phase each note
   float pan = 0.f;                 // PAN: -1 left .. +1 right
+  bool filterA = true, filterB = true, filterNoise = true;   // FILTER page 3: A, B, N through it
+  bool filterSub = false;          // S: the sub through it too (off: the sub joins after)
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
   int subOct = 0;                  // SUB OCT (-4..+4): the sub's pitch, octaves from OSC A
@@ -828,24 +830,32 @@ struct Voice
       frame += mframe;                               // its frame position, shared by both oscs
       if (frame < 0) frame = 0;
       a.frame = b.frame = posBase + frame;            // WT POS, then the matrix on top
-      float x = (a.Tick(ta, aInc * pmul * koct, warp, warpAmt, 1.f, 0.f) +
-                 b.Tick(tb, bInc * pmul * koct, warp, warpAmt, 1.f, 0.f)) * oscLevel;
-      {   /* the sub at SUB OCT / SUB PITCH from OSC A, and the noise */
-        const double subInc = aInc * ksub;
+      /* FILTER page 3 (A / B / N / S): each source goes through the shared filter or around it;
+       * both oscs always tick (their phase must run) and only their routing changes */
+      const float xa = a.Tick(ta, aInc * pmul * koct, warp, warpAmt, 1.f, 0.f);
+      const float xb = b.Tick(tb, bInc * pmul * koct, warp, warpAmt, 1.f, 0.f);
+      float xs, xn;
+      {
+        const double subInc = aInc * ksub;            /* the sub at SUB OCT / SUB PITCH from OSC A */
         subPhase = subPhase + (float) subInc >= 1 ? subPhase + (float) subInc - 1 : subPhase + (float) subInc;
-        x += subLevel * SubAt(subShape, subPhase, subNoise);
+        xs = subLevel * SubAt(subShape, subPhase, subNoise);
+        xn = 0;
         if (noiseLevel > 0) {
           const float wn = (float)(int32_t) (rnd.Next() * 4096.f);      /* the voice's LCG, -4096..4096 */
           noiseZ += (wn - noiseZ) * (0.02f + 0.5f * noiseColor);        /* COLOR: the one-pole's cutoff */
-          x += noiseLevel * noiseZ;
+          xn = noiseLevel * noiseZ;
         }
       }
+      const float inF = ((filterA ? xa : 0.f) + (filterB ? xb : 0.f)) * oscLevel +
+                        (filterSub ? xs : 0.f) + (filterNoise ? xn : 0.f);
+      const float around = ((filterA ? 0.f : xa) + (filterB ? 0.f : xb)) * oscLevel;   /* past the filter */
       float lp, bp, hp;
-      shared.Run(x, cut, res, lp, bp, hp);
+      shared.Run(inF, cut, res, lp, bp, hp);
+      const float sig = lp + around + (filterSub ? 0.f : xs) + (filterNoise ? 0.f : xn);
       const float env = amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);
-      out[i] = lp * env * gl;
+      out[i] = sig * env * gl;
       if (outR)
-        outR[i] = lp * env * gr;
+        outR[i] = sig * env * gr;
     }
   }
   float* outR = nullptr;             // optional right channel: PAN gives the pair; null keeps mono

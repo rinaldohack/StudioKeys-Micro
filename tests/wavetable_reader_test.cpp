@@ -354,6 +354,19 @@ int main()
       for (int i = 0; i < 256; i++) d |= s0[i] != s1[i];
       check("voice: SUB OCT moves the sub's pitch", d);
     }
+    {   // FILTER page 3: B routed around the filter changes the block (its signal skips the LP)
+      static float fa[256], fb2[256];
+      skwt::Voice fv;
+      fv.NoteOn();
+      fv.Render(pl, pl, fa, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.2f, 0.5f);
+      fv = skwt::Voice();
+      fv.filterB = false;                            // OSC B joins after the filter
+      fv.NoteOn();
+      fv.Render(pl, pl, fb2, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.2f, 0.5f);
+      bool d = false;
+      for (int i = 0; i < 256; i++) d |= fa[i] != fb2[i];
+      check("voice: the filter's A/B/N/S routing changes the block", d);
+    }
   }
 
   {   // the LFO modes: FREE keeps running, RETRIG restarts with a note, ENVELOPE runs once
