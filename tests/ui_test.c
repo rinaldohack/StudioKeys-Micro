@@ -5983,6 +5983,25 @@ static int test_wt_loaded(void)
                     distinct = 0;
         bad += check("WT filter: LP / BP / HP / NOTCH / PEAK all render distinctly", distinct);
     }
+    {   /* version 2: 16-bit little-endian frames, read on the 8-bit scale (int16 >> 8) */
+        uint32_t i2;
+        for (i2 = 0; i2 < 2048; i2++) {
+            const int16_t s16 = (int16_t)(i2 < 1024u ? 1000 : -1000);
+            slot[512 + i2 * 2u] = (uint8_t)(s16 & 0xFF);
+            slot[512 + i2 * 2u + 1u] = (uint8_t)((uint16_t)s16 >> 8);
+        }
+        slot[4] = 2; slot[5] = 1;                        /* version 2, one frame */
+        smp_user_gen++;
+        wt_scan();
+        bad += check("WT loaded: a version-2 header is read (16-bit frames)", wt_frames && wt_nf == 1u && wt_w == 2u);
+        v->s[0] = v->s[1] = 0;
+        wt_render(t, v, out, 64, &m);
+        bad += check("WT loaded: 16-bit values land on the 8-bit scale (+1000 >> 8 = 3)",
+                     out[0] > 0 && out[0] < 2000);
+        slot[4] = 1; slot[5] = 2;                        /* back to the 8-bit test table */
+        smp_user_gen++;
+        wt_scan();
+    }
     slot[0] = 'X';                                     /* a bad header: back to the harmonic table */
     smp_user_gen++;
     wt_scan();

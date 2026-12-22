@@ -90,23 +90,26 @@ static inline int32_t wt_sample(uint32_t ph, const int16_t *lv, uint32_t nh)
  * upload); the check runs from the part's block hook. */
 #define WT_MAGIC 0x54575346u                         /* "FSWT" */
 #define WT_DATA 512u                                 /* the frames' first byte: the upload's write window */
-#define WT_MAXF 16u
+#define WT_MAXF 16u                                  /* version 1: 8-bit frames */
+#define WT_MAXF16 8u                                 /* version 2: 16-bit frames (2048 x 2 B each) */
 static const uint8_t *wt_frames;                     /* 0: no loaded table (the harmonic presets play) */
-static uint32_t wt_nf, wt_gen;
+static uint32_t wt_nf, wt_gen, wt_w;                 /* wt_w: bytes per sample (1 or 2) */
 
 static void wt_scan(void)
 {
     const uint8_t *h = SMP_USER_XIP(0);
-    uint32_t nf;
+    uint32_t nf, maxf;
     if (wt_gen == smp_user_gen)
         return;
     wt_gen = smp_user_gen;
     wt_frames = 0;
     wt_nf = 0;
-    if (h[0] != 'F' || h[1] != 'S' || h[2] != 'W' || h[3] != 'T' || h[4] != 1u)
+    if (h[0] != 'F' || h[1] != 'S' || h[2] != 'W' || h[3] != 'T' || (h[4] != 1u && h[4] != 2u))
         return;
+    wt_w = h[4] == 2u ? 2u : 1u;
+    maxf = wt_w == 2u ? WT_MAXF16 : WT_MAXF;
     nf = h[5];
-    if (!nf || nf > WT_MAXF || (uint32_t)nf * 2048u > SMP_USER_SIZE - WT_DATA)
+    if (!nf || nf > maxf || (uint32_t)nf * 2048u * wt_w > SMP_USER_SIZE - WT_DATA)
         return;
     wt_frames = h + WT_DATA;
     wt_nf = nf;
@@ -117,6 +120,17 @@ static void wt_scan(void)
 /* `span`: the samples a cycle lasts (from the pitch). A high note averages that many
  * neighbouring samples (a box low-pass over one cycle: the frame is periodic, so it is exact
  * at the seam) instead of reading one - the cheap anti-alias of a full-rate table. 1 = one read */
+/* sample index o of the loaded table: 8-bit signed, or 16-bit little-endian (version 2), both on
+ * the int8 scale (a 16-bit sample is int16 >> 8) so wt_loaded's shift stays */
+static inline int32_t wt_rd(uint32_t o)
+{
+    if (wt_w == 2u) {
+        const uint8_t *b = wt_frames + o * 2u;
+        return (int32_t)(int16_t)(uint16_t)(b[0] | ((uint16_t)b[1] << 8)) >> 8;
+    }
+    return (int32_t)(int8_t)wt_frames[o];
+}
+
 static inline int32_t wt_loaded(float pos, float frame, uint32_t span)
 {
     uint32_t f0, f1, i, j, k, n = span < 1u ? 1u : span > 8u ? 8u : span;   /* the cost cap */
@@ -136,10 +150,10 @@ static inline int32_t wt_loaded(float pos, float frame, uint32_t span)
     }
     for (k = 0; k < n; k++) {                     /* the average over the span */
         const uint32_t ii = (i + k) & 2047u, jj = (j + k) & 2047u;
-        const int32_t s0 = (int32_t)(int8_t)wt_frames[f0 * 2048u + ii];
-        const int32_t s1 = (int32_t)(int8_t)wt_frames[f1 * 2048u + ii];
-        acc0 += s0 + (int32_t)((float)((int32_t)(int8_t)wt_frames[f0 * 2048u + jj] - s0) * a);
-        acc1 += s1 + (int32_t)((float)((int32_t)(int8_t)wt_frames[f1 * 2048u + jj] - s1) * a);
+        const uint32_t o0 = f0 * 2048u, o1 = f1 * 2048u;
+        const int32_t s0 = wt_rd(o0 + ii), s1 = wt_rd(o1 + ii);
+        acc0 += s0 + (int32_t)((float)(wt_rd(o0 + jj) - s0) * a);
+        acc1 += s1 + (int32_t)((float)(wt_rd(o1 + jj) - s1) * a);
     }
     acc0 /= (int32_t)n;
     acc1 /= (int32_t)n;
