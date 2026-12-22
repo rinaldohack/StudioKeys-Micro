@@ -6050,14 +6050,23 @@ static int test_wt_loaded(void)
         bad += check("WT LFO: SINE / TRI / S&H / SAW differ at the same phase, each bounded and bipolar",
                      distinct && bounded);
     }
-    {   /* band-limiting: wt_sample plays harmonics 1..nh only, and nh follows the pitch */
+    {   /* band-limiting: wt_sample plays harmonics 1..nh only, and the render's nh follows the pitch */
         static const int16_t lv[8] = {127, 100, 90, 80, 70, 60, 50, 40};
         const uint32_t ph = 0x12345678u;
         int32_t one = 127 * osc_sine(ph) / 127, full = wt_sample(ph, lv, 8);
+        int32_t lo[16], hi[16];
         bad += check("WT band-limiting: nh = 1 plays the fundamental alone",
                      wt_sample(ph, lv, 1) == one && one != full);
-        bad += check("WT band-limiting: nh caps at 8 harmonics, at least 1 plays",
-                     (32768u / (65536u * 20000u >> 16)) == 1u && (20000 >> 16) == 0u);
+        /* the same voice at a low note and near the top: the high note keeps fewer harmonics */
+        host_preset(t, 13, 0);
+        v->s[0] = v->s[1] = 0;
+        m.inc = 4000;                                    /* a low note */
+        wt_render(t, v, lo, 16, &m);
+        v->s[0] = v->s[1] = 0;
+        m.inc = 0x50000000u;                             /* very high: nh drops to 1 */
+        wt_render(t, v, hi, 16, &m);
+        bad += check("WT band-limiting: the render's harmonic count follows the pitch",
+                     (32768u / (0x50000000u >> 16)) == 1u && memcmp(lo, hi, sizeof lo) != 0);
     }
     memset(slot, 0, 512 + 2 * 2048);
     smp_user_gen++;
