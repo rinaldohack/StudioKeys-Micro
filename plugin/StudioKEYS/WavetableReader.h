@@ -1109,7 +1109,7 @@ struct Voice
         const float sigR = sig + ((xaR + xbR) - (xa + xb)) * oscLevel * filterMix;
         const float kR = cin + stereo * 0.25f;        // STEREO: the right cutoff opens a little
         float lR, bR, hR;
-        sharedR.Run(din, kR < 0 ? 0 : kR > 1 ? 1 : kR, rres, lR, bR, hR);
+        sharedR.Run(din, kR < 0 ? 0 : kR > 1 ? 1 : kR, fres < 0 ? 0 : fres > 1 ? 1 : fres, lR, bR, hR);   // the same resonance + FAT as the left
         outR[i] = (sigR + (lR - lp) * filterMix) * env * gr;
       }
     }
