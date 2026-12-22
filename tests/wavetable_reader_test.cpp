@@ -484,6 +484,16 @@ int main()
         mvv.slots[1].src = skwt::Source::Macro2; mvv.slots[1].dst = skwt::Dst::Warp;
         mvv.slots[2].src = skwt::Source::Macro1; mvv.slots[2].dst = skwt::Dst::Pitch;
         mvv.ScanMacroTargets();
+        {   // LFO DEST / AMOUNT: none first, the assign takes a free slot, a second edit reuses it
+          skwt::Voice lv;
+          const int none = lv.LfoDest(1);
+          const int k1 = lv.LfoAssign(1, skwt::Dst::Warp, 0.4f);
+          const int back = lv.LfoDest(1);
+          const int k2 = lv.LfoAssign(1, skwt::Dst::Res, 0.2f);
+          check("lfo dest: none reports -1, an assign takes a free slot and later edits reuse it",
+                none == -1 && k1 >= 0 && back == k1 && k2 == k1 &&
+                lv.slots[k1].dst == skwt::Dst::Res && lv.slots[k1].amount == 0.2f);
+        }
         check("macro targets: the slots a macro feeds are listed per macro",
               mvv.nMacroTargets[1] == 2u && mvv.macroTargets[1][0] == skwt::Dst::Cutoff &&
               mvv.macroTargets[1][1] == skwt::Dst::Warp && mvv.nMacroTargets[0] == 1u &&

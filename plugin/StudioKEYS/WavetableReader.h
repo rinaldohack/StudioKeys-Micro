@@ -836,6 +836,38 @@ struct Voice
       macroTargets[mk][nMacroTargets[mk]++] = sl.dst;
     }
   }
+  /** LFO page 1's DEST shortcut: the first matrix slot LFO lf feeds, or -1 (the page reads it). */
+  int LfoDest(uint32_t lf) const
+  {
+    if (lf >= 4u)
+      return -1;
+    const Source s = (Source) ((int) Source::Lfo1 + (int) lf);
+    for (uint32_t k = 0; k < kMatrixSlots; k++)
+      if (slots[k].src == s && slots[k].amount != 0.f)
+        return (int) k;
+    return -1;
+  }
+  /** LFO page 1's DEST / AMOUNT set: edits the slot LFO lf feeds, or takes a free one (a slot with
+   *  no effect, amount 0) when it feeds none - the guide's "SHRUB grabs a free slot for it".
+   *  Returns the slot index, -1 when every slot is in use. */
+  int LfoAssign(uint32_t lf, Dst dst, float amount)
+  {
+    if (lf >= 4u)
+      return -1;
+    int k = LfoDest(lf);
+    if (k < 0)
+      for (uint32_t f = 0; f < kMatrixSlots; f++)
+        if (slots[f].amount == 0.f) {
+          k = (int) f;
+          slots[f].src = (Source) ((int) Source::Lfo1 + (int) lf);
+          break;
+        }
+    if (k < 0)
+      return -1;
+    slots[k].dst = dst;
+    slots[k].amount = amount;
+    return k;
+  }
   int note = 60;
   // the voice-control steps (the guide: up to 8 steps of PAN, TUNE and MOD, the last the matrix's
   // VOICE MOD source, -64..+64): the note takes the next step
