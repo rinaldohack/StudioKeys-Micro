@@ -408,6 +408,24 @@ int main()
           e.done && e.phase == 1.0 && !r.done);
     for (int i = 0; i < 40; i++) r.Tick(44100.f);
     check("  RETRIG wraps back around", r.phase < 1.0);
+    {   // SMOOTH and DEPTH (page 4): depth scales the output, smooth shrinks the step-to-step change
+      skwt::Lfo raw, sm, dp;
+      raw.rate = sm.rate = dp.rate = 200.f;
+      sm.smooth = 0.999f;                            // a heavy one-pole: the step changes shrink a lot
+      dp.depth = 0.5f;
+      double rawJump = 0, smJump = 0;
+      float rawPrev = 0, smPrev = 0;
+      bool dpHalf = true;
+      for (int i = 0; i < 200; i++) {
+        const float a = raw.Tick(44100.f), b = sm.Tick(44100.f), c = dp.Tick(44100.f);   // all three together: same phase
+        if (i == 0) { rawPrev = a; smPrev = b; }
+        rawJump += std::abs(a - rawPrev);
+        smJump += std::abs(b - smPrev);
+        rawPrev = a; smPrev = b;
+        dpHalf &= std::abs(c * 2.f - a) < 1e-5f;       // depth 0.5 is half the raw shape at the same phase
+      }
+      check("lfo: SMOOTH flattens the steps, DEPTH scales the output", smJump < rawJump * 0.5 && dpHalf);
+    }
   }
 
   {   // the LFO's shape: SKEW moves the peak, START/PEAK/END its levels, RANDOM steps or glides

@@ -442,6 +442,9 @@ struct Lfo
   float skew = 0.5f;             // the peak's place in the cycle (0.5 = a plain sine)
   float start = 0.f, peak = 1.f, end = 0.f;   // the levels at phase 0, at the peak and at the cycle's end
   float rnd = 0, rndNext = 0;     // RANDOM: this cycle's value and the next one's
+  float smooth = 0.f;            // SMOOTH (page 4): the one-pole time constant on the output, 0 = none
+  float depth = 1.f;             // DEPTH (page 4): the output's scale
+  float sm = 0.f;                // the smooth filter's state
   uint32_t seed = 1;
   float NextRand() { seed = seed * 1664525u + 1013904223u; return ((seed >> 8) & 0xFFFFu) / 32768.f - 1.f; }
   void NoteOn()
@@ -466,11 +469,14 @@ struct Lfo
   {
     float v;
     if (random != Off)
-    {
       v = random == Sh ? rnd : rnd + (rndNext - rnd) * (float) phase;   // held, or the glide to the next
-    }
     else
       v = Shape((float) phase);
+    if (smooth > 0) {                               // SMOOTH: a one-pole over the output
+      sm += (v - sm) * (1.f - smooth);
+      v = sm;
+    }
+    v *= depth;                                     // DEPTH
     if (!(mode == Envelope && done))
       phase += (double) rate / sr;
     if (phase >= 1)
