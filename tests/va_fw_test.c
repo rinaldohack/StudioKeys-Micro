@@ -132,5 +132,15 @@ int main(int argc, char **argv)
         fprintf(stderr, "patch read-back %s\n", ok ? "ok" : "WRONG");
         if (!ok) fail = 1;
     }
+    {   /* the budget hook (voice.c): sy_bud is set while the firmware's voice pot is under its
+         * full value and cleared once it creeps back (SKM_INFECT sets SY_UNI_CAP, so it exists) */
+        int ok;
+        voice_budget_shed();
+        ok = sy_bud == 1;
+        for (i = 0; i < 64u; i++) voice_budget_rest();
+        ok = ok && sy_bud == 0;
+        fprintf(stderr, "sy_bud follows the pot %s\n", ok ? "ok" : "WRONG");
+        if (!ok) fail = 1;
+    }
     return fail;
 }
