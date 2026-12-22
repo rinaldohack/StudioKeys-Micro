@@ -857,6 +857,83 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
       skphase::AttachPhaseDesk(attach, putParam, phaseArea, mintStyle, kParamAttack, kParamDecay,
                                kParamSustain, kParamRelease);
     }
+    else if (eng && std::strcmp(eng->name, "WTABLE") == 0)
+    {
+      attach(new ITextControl(heroBody.GetFromTop(18.f), "WTABLE — WAVETABLE SYNTHESIZER · WARPS · SUB/NOISE · FSWT IMPORT",
+        IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
+      mWtDesk.onTab = [this](int tab) {
+        mWtDesk.tab = tab;
+        mRebuildPending.store(true);
+      };
+      mWtDesk.onSynthTable = [this](int kind) {
+        if (kind == 3)
+        {
+          mWtDesk.table = {};
+          mWtDesk.tableName = "HARMONIC (built-in)";
+          sk_host_sample_slot_clear(0);
+          mWtDesk.status = "Cleared slot 0 — using built-in harmonic mode.";
+          mRebuildPending.store(true);
+          return;
+        }
+        skwt::Table tbl;
+        if (kind == 0)
+        {
+          static const float kH[8] = {1.f, 0.5f, 0.33f, 0.25f, 0.2f, 0.16f, 0.14f, 0.12f};
+          tbl = skwt::AdditiveTable(kH, 8);
+          mWtDesk.tableName = "ADDITIVE SAW";
+        }
+        else
+        {
+          tbl = skwt::RuleTable(kind == 1 ? 30u : 90u, 8u);
+          mWtDesk.tableName = kind == 1 ? "RULE 30 (8F)" : "RULE 90 (8F)";
+        }
+        std::vector<uint8_t> fswt;
+        if (skwtable::PackFswt(tbl, fswt, true) &&
+            sk_host_load_wt_fswt(fswt.data(), (uint32_t) fswt.size()) == 0)
+        {
+          mWtDesk.table = std::move(tbl);
+          mWtDesk.status = "Loaded " + mWtDesk.tableName + " into FSWT slot 0.";
+        }
+        else
+        {
+          mWtDesk.status = "Failed to load table into FSWT slot 0.";
+        }
+        mRebuildPending.store(true);
+      };
+      mWtDesk.onImportWav = [this]() {
+        IGraphics* gr = GetUI();
+        if (!gr) return;
+        WDL_String path, dir;
+        gr->PromptForFile(path, dir, EFileAction::Open, "wav");
+        if (!path.GetLength()) return;
+        skwt::Table tbl;
+        std::string err;
+        if (!skwt::Load(path.Get(), tbl, err) || tbl.frames.empty())
+        {
+          mWtDesk.status = err.empty() ? "WAV import failed." : err;
+          mRebuildPending.store(true);
+          return;
+        }
+        std::vector<uint8_t> fswt;
+        if (skwtable::PackFswt(tbl, fswt, true) &&
+            sk_host_load_wt_fswt(fswt.data(), (uint32_t) fswt.size()) == 0)
+        {
+          const char* p = path.Get();
+          const char* slash = std::strrchr(p, '/');
+          mWtDesk.tableName = slash ? (slash + 1) : p;
+          mWtDesk.table = std::move(tbl);
+          mWtDesk.status = "Imported " + mWtDesk.tableName + " (" +
+                           std::to_string(fswt[6]) + "F FSWT v2) to slot 0.";
+        }
+        else
+        {
+          mWtDesk.status = "Failed to pack/load FSWT v2 image.";
+        }
+        mRebuildPending.store(true);
+      };
+      skwtable::AttachWavetableDesk(attach, heroBody.GetReducedFromTop(22.f).GetPadded(-2.f),
+                                    mintStyle, mWtDesk, kParamAttack, kParamDecay, kParamSustain, kParamRelease);
+    }
    else if (eng)
     {
       /* P7: every engine has its own desk - a titled header with the engine's own subtitle,

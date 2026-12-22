@@ -683,6 +683,11 @@ uint32_t sk_host_pe0_id(void)
   return 83;
 }
 
+int sk_host_load_wt_fswt(const uint8_t *data, uint32_t len)
+{
+  (void) data; (void) len; return -1;
+}
+
 int sk_host_format_param(uint32_t id, int32_t val, char *buf, uint32_t cap)
 {
   if (!buf || !cap) return 0;

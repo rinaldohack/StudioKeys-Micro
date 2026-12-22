@@ -38,6 +38,7 @@ set(STUDIOKEYS_SOURCES
   SampleSlotBay.h
   SkWav.h
   WavetableReader.h
+  WavetableDesk.h
   SurfaceCard.h
   UsbMidiLink.h
   BayDrag.h

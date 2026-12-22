@@ -31,6 +31,7 @@
 #include "PhysDesk.h"
 #include "NoiseDesk.h"
 #include "PhaseDesk.h"
+#include "WavetableDesk.h"
 
 #include <array>
 #include <atomic>
@@ -274,6 +275,7 @@ private:
   /* The ANALOG desk's 256-byte Virus patch and page: owned here so a desk rebuild (page change,
    * engine switch) does not lose an edit. Only the UI thread touches it. */
   skvirus::DeskState mVirusDesk;
+  skwtable::DeskState mWtDesk;
   /* Audio thread asked for a locked-session autosave; OnIdle() runs it (it does
    * a 1 MiB CRC + flash write and must never run on the audio thread). */
   std::atomic<bool> mAutosavePending {false};

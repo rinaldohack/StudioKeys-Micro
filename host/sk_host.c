@@ -1275,6 +1275,35 @@ int sk_host_sample_slot_clear(uint32_t k)
     return 0;
 }
 
+int sk_host_load_wt_fswt(const uint8_t *data, uint32_t len)
+{
+    uint32_t w, maxf, nf, need, i;
+    if (!data || len < 512u || len > SMP_USER_SIZE)
+        return -1;
+    if (data[0] != 'F' || data[1] != 'S' || data[2] != 'W' || data[3] != 'T')
+        return -2;
+    if ((data[4] != 1u && data[4] != 2u) || data[5] != 0u)
+        return -2;
+    w = data[4] == 2u ? 2u : 1u;
+    maxf = w == 2u ? 8u : 16u;
+    nf = data[6];
+    if (!nf || nf > maxf)
+        return -3;
+    need = 512u + nf * 2048u * w;
+    if (need > len || need > SMP_USER_SIZE)
+        return -3;
+    pthread_mutex_lock(&sk_audio_mtx);
+    usr_nz[0] = 0;
+    for (i = 0; i < 16u; i++)
+        usr_zone[0][i].n = 0;
+    memset(nor + SMP_USER_BASE, 0xFF, SMP_USER_SIZE);
+    memcpy(nor + SMP_USER_BASE, data, need);
+    smp_user_gen++;
+    wt_scan();
+    pthread_mutex_unlock(&sk_audio_mtx);
+    return (wt_frames && wt_nf == nf && wt_w == w) ? 0 : -4;
+}
+
 int sk_host_sample_slot_used(uint32_t k) { return k < SK_HOST_SAMPLE_SLOTS ? usr_nz[k] != 0 : 0; }
 
 const char *sk_host_sample_slot_name(uint32_t k)

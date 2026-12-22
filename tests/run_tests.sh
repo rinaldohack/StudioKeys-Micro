@@ -353,6 +353,9 @@ run "Ableton Live script: MIDI constants vs the firmware map, mapping table vs i
 if c++ --version >/dev/null 2>&1; then
     c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -o "$OUT/wavetable_reader_test" tests/wavetable_reader_test.cpp
     run "WAVETABLE reader: Serum-style WAV frames, the 64 cap, clm size" "$OUT/wavetable_reader_test"
+    $CC -O1 -ffp-contract=off -w -DVOICE_POOL=128 -Ibuild/gen -Ifirmware/src -Ihost -c host/sk_host.c -o "$OUT/sk_host_wt.o"
+    c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -Ihost -o "$OUT/wt_fswt_bridge_test" tests/wt_fswt_bridge_test.cpp "$OUT/sk_host_wt.o" -lm
+    run "WT FSWT bridge: skwt::Load -> FSWT v2 -> sk_host_load_wt_fswt -> eng_wt" "$OUT/wt_fswt_bridge_test"
 fi
 
 # P11: the companion's .skp program file (export -> import) round-trips every engine.
