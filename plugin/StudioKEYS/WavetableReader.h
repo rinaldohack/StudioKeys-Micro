@@ -352,7 +352,7 @@ enum class Source : uint8_t
 };
 inline constexpr uint32_t kMatrixSlots = 16u;
 /** What a slot drives. The guide's full list is larger; these are the ones the voice applies. */
-enum class Dst : uint8_t { Cutoff, Pitch, Level, Frame, Count };
+enum class Dst : uint8_t { Cutoff, Pitch, Level, Frame, Warp, Res, Sub, Noise, Count };
 struct ModSlot
 {
   Source src = Source::Lfo1, aux = Source::Count;   // Count: no aux
@@ -884,13 +884,17 @@ struct Voice
       mv.v[(size_t) Source::Bend] = bend;
       for (int k = 0; k < 4; k++)
         mv.v[(size_t) Source::Macro1 + (size_t)k] = macros[k];
-      float mod = 0, mpitch = 0, mlevel = 0, mframe = 0;
+      float mod = 0, mpitch = 0, mlevel = 0, mframe = 0, mwarp = 0, mres = 0, msub = 0, mnoise = 0;
       for (const ModSlot& s : slots) {
         const float c = ModRun(s, mv);
         switch (s.dst) {
           case Dst::Pitch: mpitch += c; break;
           case Dst::Level: mlevel += c; break;
           case Dst::Frame: mframe += c; break;
+          case Dst::Warp: mwarp += c; break;
+          case Dst::Res: mres += c; break;
+          case Dst::Sub: msub += c; break;
+          case Dst::Noise: mnoise += c; break;
           default: mod += c;
         }
       }
@@ -901,13 +905,15 @@ struct Voice
       a.frame = b.frame = posBase + frame;            // WT POS, then the matrix on top
       /* FILTER page 3 (A / B / N / S): each source goes through the shared filter or around it;
        * both oscs always tick (their phase must run) and only their routing changes */
-      const float xa = a.Tick(ta, aInc * pmul * koct, warp, warpAmt, 1.f, 0.f);
-      const float xb = b.Tick(tb, bInc * pmul * koct, warp, warpAmt, 1.f, 0.f);
+      const float wsum = warpAmt + mwarp;             // WARP dest
+      const float wAmt = wsum < 0 ? 0 : wsum > 1 ? 1 : wsum;
+      const float xa = a.Tick(ta, aInc * pmul * koct, warp, wAmt, 1.f, 0.f);
+      const float xb = b.Tick(tb, bInc * pmul * koct, warp, wAmt, 1.f, 0.f);
       float xs, xn;
       {
         const double subInc = aInc * ksub;            /* the sub at SUB OCT / SUB PITCH from OSC A */
         subPhase = subPhase + (float) subInc >= 1 ? subPhase + (float) subInc - 1 : subPhase + (float) subInc;
-        xs = subLevel * SubAt(subShape, subPhase, subNoise);
+        xs = (subLevel + msub) * SubAt(subShape, subPhase, subNoise);   // the SUB dest moves its level
         xn = 0;
         if (noiseLevel > 0) {
           const float wn = (float)(int32_t) (rnd.Next() * 4096.f);      /* the voice's LCG, -4096..4096 */
@@ -946,7 +952,7 @@ struct Voice
             noiseZ += (wn - noiseZ) * cutf;
             nv = noiseZ;
           }
-          xn = noiseLevel * nv;
+          xn = (noiseLevel + mnoise) * nv;          // the NOISE dest moves its level
         }
       }
       const float inF = ((filterA ? xa : 0.f) + (filterB ? xb : 0.f)) * oscLevel +
@@ -958,7 +964,8 @@ struct Voice
       const float din = drive > 0 ? std::tanh(drv * inF) / drv : inF;
       const float kcut = cut + keyTrack * (float)(note - 60) / 60.f * 0.4f;
       const float cin = kcut < 0 ? 0 : kcut > 1 ? 1 : kcut;
-      shared.Run(din, cin, res, lp, bp, hp);
+      const float rres = res + mres < 0 ? 0 : res + mres > 1 ? 1 : res + mres;   // the RES dest
+      shared.Run(din, cin, rres, lp, bp, hp);
       const float filtered = lp + around + (filterSub ? 0.f : xs) + (filterNoise ? 0.f : xn);
       const float dry = ((xa + xb) * oscLevel + xs + xn);
       const float sig = dry + (filtered - dry) * filterMix;   // MIX: 0 dry, 1 filtered

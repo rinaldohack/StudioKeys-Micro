@@ -412,6 +412,28 @@ int main()
       }
       check("voice: DRIVE, MIX and KEY TRK each change the block", dd && md && kd);
     }
+    {   // the matrix's newer destinations: WARP, RES, SUB, NOISE each move the block
+      static float ref[256], md[256];
+      skwt::Voice rv;
+      rv.warp = skwt::Remap::Reverse; rv.subLevel = 0.3f; rv.noiseLevel = 0.3f;
+      rv.NoteOn();
+      rv.Render(pl, pl, ref, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.5f, 0.3f);
+      const skwt::Dst ds[4] = {skwt::Dst::Warp, skwt::Dst::Res, skwt::Dst::Sub, skwt::Dst::Noise};
+      bool all = true;
+      for (int k = 0; k < 4; k++) {
+        skwt::Voice mv2;
+        mv2.warp = skwt::Remap::Reverse; mv2.subLevel = 0.3f; mv2.noiseLevel = 0.3f;
+        mv2.slots[0].src = skwt::Source::Fixed;
+        mv2.slots[0].dst = ds[k];
+        mv2.slots[0].amount = 0.5f;
+        mv2.NoteOn();
+        mv2.Render(pl, pl, md, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.5f, 0.3f);
+        bool d = false;
+        for (int i = 0; i < 256; i++) d |= md[i] != ref[i];
+        all &= d;
+      }
+      check("voice: the matrix's WARP / RES / SUB / NOISE destinations each move the block", all);
+    }
   }
 
   {   // the LFO modes: FREE keeps running, RETRIG restarts with a note, ENVELOPE runs once
