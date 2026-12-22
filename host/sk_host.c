@@ -232,7 +232,7 @@ int sk_host_restore(const uint8_t *src, uint32_t n)
      * plus the boot path's flash reads, no synthesis), so it holds the render off by at most one
      * block — unlike the per-drag-tick lock that had to go lock-free (sk_host.c:1374).
      * A reboot alone restores the flash objects and the mixer parts but leaves the *live* tracks at
-     * their power-on defaults (mixer_keep.c), so the DAW's project also has to be loaded back onto
+     * their power-on defaults (patch_keep.c), so the DAW's project also has to be loaded back onto
      * the live tracks — what sk_host_snap_load does, off the same restored NOR. */
     pthread_mutex_lock(&sk_audio_mtx);
     memcpy(web_nor(), src, n);
@@ -378,7 +378,6 @@ static uint32_t page_knobs(void)
 
 static int sk_knob_desc(uint32_t slot, const param_desc_t **dout, int16_t **vout)
 {
-    const page_t *pg;
     int16_t *vp = 0;
     const param_desc_t *d = 0;
     uint32_t knobs = 8u;
@@ -405,19 +404,7 @@ static int sk_knob_desc(uint32_t slot, const param_desc_t **dout, int16_t **vout
         d = track_desc(TSEL, id);
         vp = &TSEL->p[id];
     } else if (slot < knobs) {
-        pg = cur_page();
-        if (pg->scope == SC_TRK) {
-            /* MIXER (params.c PAGES "MIXER", scope SC_TRK): page_desc has no fixed ids for it —
-             * the cards are the selected track's LEVEL PAN REV DLY (ui_input.c tracks_edit).
-             * Without this the companion fell back to the physical knob names (SELECT, ALGO, …)
-             * even though the values it wrote were the right ones. */
-            static const uint8_t mix[4] = {P_LEVEL, P_PAN, P_REV, P_DLY};
-            uint32_t id = mix[slot & 3u];
-            d = track_desc(TSEL, id);
-            vp = &TSEL->p[id];
-        } else {
-            d = page_desc(pg, slot, &vp);
-        }
+        d = page_desc(cur_page(), slot, &vp);
     } else {
         return 0;
     }
@@ -565,7 +552,7 @@ const char *sk_host_fader_value(uint32_t visual0_3)
         return "—";
     if (smk_remote)
         return "—";
-    tr = vis_trk[visual0_3];
+    tr = 0;
     d = track_desc(&trk[tr], P_LEVEL);
     if (!d)
         return "—";
@@ -582,16 +569,15 @@ const char *sk_host_fader_value(uint32_t visual0_3)
  * surfaces own the strip in LIVE / MCU). */
 int sk_host_fader_norm(uint32_t visual0_3, float *out01)
 {
-    static const uint8_t vis_trk[4] = {0, 1, 2, 3};
     const param_desc_t *d;
     int32_t span;
     if (!out01 || visual0_3 >= 4u || smk_remote)
         return 0;
-    d = track_desc(&trk[vis_trk[visual0_3]], P_LEVEL);
+    d = track_desc(&trk[0], P_LEVEL);
     if (!d || d->max <= d->min)
         return 0;
     span = (int32_t)d->max - (int32_t)d->min;
-    *out01 = (float)((int32_t)trk[vis_trk[visual0_3]].p[P_LEVEL] - (int32_t)d->min) / (float)span;
+    *out01 = (float)((int32_t)trk[0].p[P_LEVEL] - (int32_t)d->min) / (float)span;
     if (*out01 < 0.f)
         *out01 = 0.f;
     if (*out01 > 1.f)
@@ -635,7 +621,6 @@ typedef struct {
     uint8_t eng, preset, user, fm6_slot;
     int16_t p[P_COUNT];
     uint8_t fm6[FP_SIZE];
-    motion_store_t motion;
 } sk_undo_step_t;
 
 static sk_undo_step_t sk_undo_stack[SK_UNDO_DEPTH];
@@ -667,7 +652,6 @@ static void sk_undo_capture(sk_undo_step_t *s, track_t *t)
     memcpy(s->p, t->p, sizeof s->p);
     memcpy(s->fm6, fm6_patch[k], FP_SIZE);
     s->fm6_slot = fm6_slot[k];
-    motion_snapshot_track(t, &s->motion);
 }
 
 /* the same sound: only what an undo would touch decides (the mix may differ and stay) */
@@ -681,9 +665,6 @@ static int sk_undo_same(const sk_undo_step_t *a, const sk_undo_step_t *b)
         if (!param_kept(i) && a->p[i] != b->p[i])
             return 0;
     if (memcmp(a->fm6, b->fm6, FP_SIZE))
-        return 0;
-    if (a->motion.count != b->motion.count || a->motion.on != b->motion.on ||
-        memcmp(a->motion.event, b->motion.event, a->motion.count * sizeof a->motion.event[0]))
         return 0;
     return 1;
 }
@@ -708,9 +689,6 @@ static int sk_undo_apply(const sk_undo_step_t *to, const sk_undo_step_t *from)
         ui.force = 1;
     }
     t = &trk[tr];
-    motion_restore(t);
-    if (motion_replace_track(t, &to->motion) != 0)
-        return 0;                                      /* AUTOMATION FULL: leave the sound as it is */
     sk_undo_busy = 1;
     t->eng_req = to->eng;
     t->preset = to->preset;
@@ -850,7 +828,6 @@ void sk_host_set_param(uint32_t id, int32_t v)
             fm6_adopt(tr);
         }
     }
-    motion_capture(TSEL, id, (int16_t)v);            /* P16: as the firmware's knob path (REC / AUTO REC) */
     ui.force = 1;
     /* Locked: emit EVENT on the link outbox (skip when applying a peer tick). */
     if (sk_lock == SK_LOCK_ON && !sk_evt_apply) {
@@ -897,25 +874,15 @@ int32_t sk_host_get_gparam(uint32_t id)
  * and can edit it. split_set() releases sounding notes, since their routing just changed. */
 void sk_host_split_get(int32_t *note, int32_t *lo, int32_t *hi)
 {
-    if (note)
-        *note = split_note;
-    if (lo)
-        *lo = split_lo;
-    if (hi)
-        *hi = split_hi;
+    if (note) *note = 0;
+    if (lo) *lo = 0;
+    if (hi) *hi = 0;
 }
 
 int sk_host_split_set(int32_t note, int32_t lo, int32_t hi)
 {
-    uint32_t n = note <= 0 || note > 127 ? 0u : (uint32_t)note;
-    uint32_t l = (uint32_t)clamp(lo, 0, (int32_t)NTRK - 1);
-    uint32_t h = (uint32_t)clamp(hi, 0, (int32_t)NTRK - 1);
-    if (n == split_note && l == split_lo && h == split_hi)
-        return 1;
-    split_set(n, l, h);
-    ui.force = 1;
-    settings_save();                                  /* the setting lives in the settings record */
-    return 1;
+    (void)note; (void)lo; (void)hi;
+    return 0;
 }
 
 static void sk_emit_meta_event(uint32_t id, int32_t v)
@@ -1566,7 +1533,7 @@ uint32_t sk_host_page_params(uint32_t page, uint32_t out_ids[8])
         uint32_t id = page_id(&PAGES[page], i);      /* WHEEL's EDIT pages reorder theirs (params.c) */
         if (id == 0xFFu)
             continue;
-        if (PAGES[page].scope == SC_STEP || PAGES[page].scope == SC_TRK)
+        if (PAGES[page].scope == SC_STEP)
             continue; /* not direct track params */
         out_ids[n++] = id;
     }
@@ -1599,25 +1566,13 @@ uint32_t sk_host_page_fam(uint32_t page)
  * inspector). slot 0..7, offset 0..: 1 = track param P_*, 2 = global param G_*. */
 int sk_host_page_slot(uint32_t page, uint32_t slot0_7, struct sk_host_page_slot *out)
 {
-    /* MIXER (SC_TRK): the four strips' ids are column numbers in PAGES[]; the real
-     * params are LEVEL PAN REV DLY (ui_input.c tracks_edit). */
-    static const uint8_t kMix[4] = {P_LEVEL, P_PAN, P_REV, P_DLY};
     const param_desc_t *d = 0;
     int16_t *vp = 0;
     int32_t val = 0;
     if (!out || page >= NPAGES || slot0_7 >= 8u)
         return 0;
     memset(out, 0, sizeof *out);
-    if (PAGES[page].scope == SC_TRK) {
-        if (slot0_7 >= 4u)
-            return 0;
-        d = track_desc(TSEL, kMix[slot0_7]);
-        if (!d)
-            return 0;
-        out->kind = 1;
-        out->id = kMix[slot0_7];
-        val = TSEL->p[kMix[slot0_7]];
-    } else if (PAGES[page].scope == SC_STEP) {
+    if (PAGES[page].scope == SC_STEP) {
         return 0;                                /* step data: the grid owns it, not a knob */
     } else {
         uint32_t pid = page_id(&PAGES[page], slot0_7);
@@ -2330,97 +2285,38 @@ void sk_host_set_trk_param(uint32_t tr0_3, uint32_t id, int32_t v)
     ui.force = 1;
 }
 
-/* ---- P16: per-step automation of a track (the firmware's motion pool) ---- */
-uint32_t sk_host_motion_count(uint32_t tr0_3)
-{
-    return motion_count(&trk[tr0_3 % NTRK]);
-}
-
-int sk_host_motion_on(uint32_t tr0_3)
-{
-    return motion_enabled(&trk[tr0_3 % NTRK]);
-}
-
-void sk_host_motion_set_on(uint32_t tr0_3, int on)
-{
-    motion_set_enabled(&trk[tr0_3 % NTRK], on != 0);
-    ui.force = 1;
-}
-
-int sk_host_motion_armed(uint32_t tr0_3)
-{
-    return motion_armed(&trk[tr0_3 % NTRK]);
-}
-
-void sk_host_motion_set_armed(uint32_t tr0_3, int on)
-{
-    motion_arm_set(&trk[tr0_3 % NTRK], on != 0);
-    ui.force = 1;
-}
-
+/* ---- P16: retired in single-patch mode; stubs kept until Commit 3C removes MotionWindow ---- */
+uint32_t sk_host_motion_count(uint32_t tr0_3) { (void)tr0_3; return 0; }
+int sk_host_motion_on(uint32_t tr0_3) { (void)tr0_3; return 0; }
+void sk_host_motion_set_on(uint32_t tr0_3, int on) { (void)tr0_3; (void)on; }
+int sk_host_motion_armed(uint32_t tr0_3) { (void)tr0_3; return 0; }
+void sk_host_motion_set_armed(uint32_t tr0_3, int on) { (void)tr0_3; (void)on; }
 int sk_host_motion_event(uint32_t tr0_3, uint32_t i, uint32_t *step, uint32_t *param, int32_t *value)
 {
-    uint32_t tr = tr0_3 % NTRK, n = 0;
-    for (uint32_t k = 0; k < motion.count; ++k) {
-        const motion_event_t *e = &motion.event[k];
-        if ((e->place >> 6) != tr)
-            continue;
-        if (n++ != i)
-            continue;
-        if (step) *step = e->place & 0x3Fu;
-        if (param) *param = e->param;
-        if (value) *value = e->value;
-        return 1;
-    }
+    (void)tr0_3; (void)i; (void)step; (void)param; (void)value;
     return 0;
 }
-
 int sk_host_motion_set_event(uint32_t tr0_3, uint32_t step, uint32_t param, int32_t value)
 {
-    int rc = motion_set_event(&trk[tr0_3 % NTRK], step, param, (int16_t)value);
-    ui.force = 1;
-    return rc;                                        /* 0 ok, 1 refused (range / not automatable), 2 full */
+    (void)tr0_3; (void)step; (void)param; (void)value;
+    return 1;
 }
-
 int sk_host_motion_remove_event(uint32_t tr0_3, uint32_t step, uint32_t param)
 {
-    uint32_t tr = tr0_3 % NTRK, k;
-    for (k = 0; k < motion.count; ++k)
-        if (motion.event[k].place == (uint8_t)((tr << 6) | (step & 0x3Fu)) && motion.event[k].param == param) {
-            motion_delete_event(&trk[tr], step, param);
-            ui.force = 1;
-            return 0;
-        }
+    (void)tr0_3; (void)step; (void)param;
     return 1;
 }
-
-void sk_host_motion_clear(uint32_t tr0_3)
-{
-    motion_clear(&trk[tr0_3 % NTRK]);
-    ui.force = 1;
-}
-
+void sk_host_motion_clear(uint32_t tr0_3) { (void)tr0_3; }
 int sk_host_motion_label(uint32_t tr0_3, uint32_t id, char *buf, uint32_t cap)
 {
-    track_t *t = &trk[tr0_3 % NTRK];
-    const param_desc_t *d = track_desc(t, id);
-    if (!buf || !cap)
-        return 0;
-    buf[0] = 0;
-    if (!d || id >= P_COUNT)
-        return 0;
-    snprintf(buf, cap, "%s", d->label);
-    return 1;
+    (void)tr0_3; (void)id;
+    if (buf && cap) buf[0] = 0;
+    return 0;
 }
-
 int sk_host_motion_range(uint32_t tr0_3, uint32_t id, int *lo, int *hi)
 {
-    const param_desc_t *d = track_desc(&trk[tr0_3 % NTRK], id);
-    if (!d || id >= P_COUNT || id >= P_E0 + 8u)
-        return 0;
-    if (lo) *lo = d->min;
-    if (hi) *hi = d->max;
-    return 1;
+    (void)tr0_3; (void)id; (void)lo; (void)hi;
+    return 0;
 }
 
 const char *sk_host_trk_name(uint32_t tr0_3){
@@ -2578,7 +2474,7 @@ int sk_host_engine_factory_apply(uint32_t rank, uint32_t i)
         select_engine(ei);
     apply_preset(k);
     preset_hinted();
-    mixer_keep_save();
+    patch_keep_save();
     return 1;
 }
 
@@ -2597,7 +2493,7 @@ int sk_host_engine_init(uint32_t rank)
     else
         set_engine(ei);
     preset_hinted();
-    mixer_keep_save();
+    patch_keep_save();
     return 1;
 }
 
@@ -2637,7 +2533,7 @@ int sk_host_user_apply(uint32_t slot)
     sk_host_undo_mark();                            /* P18: the sound before the load */
     up_load(slot);
     preset_hinted();
-    mixer_keep_save();
+    patch_keep_save();
     return 1;
 }
 
@@ -2724,7 +2620,7 @@ int sk_host_user_save(uint32_t slot)
 {
     if (slot >= UP_SLOTS)
         return 0;
-    if (song.playing || chain_busy() || transport_req == 1u)
+    if (song.playing || transport_req == 1u)
         return 0;
     return up_store(slot, 0) != 2; /* 2 = hard error */
 }
@@ -2750,7 +2646,7 @@ int sk_host_user_save_values(uint32_t slot, const char *engine, const int16_t *v
     uint32_t i, eng = NENGINES;
     if (slot >= UP_SLOTS || !values || np < 8u || np > P_COUNT)
         return 0;
-    if (song.playing || chain_busy() || transport_req == 1u)
+    if (song.playing || transport_req == 1u)
         return 0;
     for (i = 0; i < NENGINES; i++)
         if (engine && strcmp(ENGINES[i]->name, engine) == 0) {
@@ -2783,7 +2679,7 @@ int sk_host_user_erase(uint32_t slot)
 {
     if (slot >= UP_SLOTS || !up_used(slot))
         return 0;
-    if (song.playing || chain_busy() || transport_req == 1u)
+    if (song.playing || transport_req == 1u)
         return 0;
     return up_put(slot, 0) != 2;
 }
@@ -2792,7 +2688,7 @@ int sk_host_user_rename(uint32_t slot, const char *name)
 {
     if (slot >= UP_SLOTS || !up_used(slot))
         return 0;
-    if (song.playing || chain_busy() || transport_req == 1u)
+    if (song.playing || transport_req == 1u)
         return 0;
     return up_rename(slot, name) != 2;
 }
@@ -2818,7 +2714,7 @@ int sk_host_load_fm6_packed(const uint8_t *packed, uint32_t n)
     TSEL->user = 0;
     patch_kill_now(TSEL);
     preset_hinted();
-    mixer_keep_save();
+    patch_keep_save();
     ui.force = 1;
     return 1;
 }
@@ -2840,7 +2736,7 @@ int sk_host_load_analog_values(const int16_t *values, uint32_t n)
     TSEL->user = 0;
     patch_kill_now(TSEL);
     preset_hinted();
-    mixer_keep_save();
+    patch_keep_save();
     ui.force = 1;
     return 1;
 }
@@ -2859,7 +2755,7 @@ int sk_host_infekt_load_patch(const uint8_t *patch, uint32_t n)
     TSEL->user = 0;
     patch_kill_now(TSEL);
     preset_hinted();
-    mixer_keep_save();
+    patch_keep_save();
     ui.force = 1;
     return 1;
 #else
@@ -2890,7 +2786,7 @@ int sk_host_user_save_sound(uint32_t slot, int kind, const uint8_t *packed, cons
     int rc;
     if (slot >= UP_SLOTS)
         return 0;
-    if (song.playing || chain_busy() || transport_req == 1u)
+    if (song.playing || transport_req == 1u)
         return 0;
 
     if (kind == 1)

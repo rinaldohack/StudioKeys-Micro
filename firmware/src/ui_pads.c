@@ -328,10 +328,6 @@ static const pad_action_t *pad_engine_map(const engine_t *e)
 static const pad_action_t *pad_map(void)
 {
     const engine_t *e = ENGINES[TSEL->eng_req % NENGINES];
-    if (!ui.home && cur_page()->graph == GR_SPLIT)    /* P13: the key split's own picks */
-        return PAD_SPLIT_PAGE;
-    if (!ui.home && cur_page()->graph == GR_MOTION)   /* P16: playback, AUTO REC, clear */
-        return PAD_MOTION;
     if (!ui.home && cur_page()->graph == GR_ARP)      /* P17: the arp's modes, rate, octave, gate, hold */
         return PAD_ARP;
     if (!ui.home && cur_page()->graph == GR_SCALE)    /* P17: root / scale / transpose + the key lock */
@@ -371,29 +367,21 @@ static int pad_active(const pad_action_t *a)
     case PAD_FX_DIST: case PAD_FX_CHOR: case PAD_FX_DLY: case PAD_FX_REV:
         return t->p[a->param] > 0;
     case PAD_LANE:
-        return (step_lanes(&seq_steps(t)[ui.cursor]) >> (a->param % NLANE)) & 1u;
     case PAD_HIT:
-        return 0;
     case PAD_STEP:
-        return step_on(&seq_steps(t)[ui.bank * 16u + a->param]);
+        return 0;
     case PAD_TOGGLE:
         return t->p[a->param] != 0;
     case PAD_FREEZE:
         return 0;
     case PAD_SPLIT:
-        return split_note != 0;
     case PAD_SPL_LO:
-        return split_note != 0 && split_lo == a->param;
     case PAD_SPL_HI:
-        return split_note != 0 && split_hi == a->param;
     case PAD_SPL_NOTE:
-        return split_note == a->param;
     case PAD_MOTION_ON:
-        return motion_enabled(t);
     case PAD_AUTOREC:
-        return motion_armed(t);
     case PAD_MOTION_CLR:
-        return motion_count(t) != 0;
+        return 0;
     case PAD_QNT:                                    /* P17: the key lock picked outright */
         return t->p[P_QUANT] == a->param;
     case PAD_CHRD:                                   /* P17: the chord type picked outright */
@@ -461,8 +449,8 @@ static uint32_t pad_colour(const pad_action_t *a)
     }
     if (a->act == PAD_EDITJUMP)
         return up_used(TSEL->user ? TSEL->user - 1u : 0u) ? PC_BLU : PC_DIM;
-    if (a->act == PAD_AUTOREC)                     /* P16: armed blinks red, off stays red */
-        return motion_armed(TSEL) ? (((fm1_ms / 250u) & 1u) ? PC_RED : PC_OFF) : PC_RED;
+    if (a->act == PAD_AUTOREC)
+        return PC_DIM;
     if (a->act == PAD_LESLIE) {                    /* P5: red off, amber chorale, green tremolo */
         int32_t r = TSEL->p[P_E11];
         return r == 1 ? PC_AMB : r ? PC_GRN : PC_RED;
@@ -637,11 +625,10 @@ static void pad_perf_cancel(void)
     }
 }
 
-/* P17: a pad writes a track parameter the way its knob does, so the automation capture sees it */
+/* Write a single-patch parameter. */
 static void pad_param_write(uint32_t id, int32_t v)
 {
     TSEL->p[id] = (int16_t)v;
-    motion_capture(TSEL, id, (int16_t)v);
 }
 
 /* P5e: ride a drawbar from the pad (a drag in the companion, a hold's ramp on the device). The write
@@ -690,15 +677,7 @@ static void pad_do(const pad_action_t *a)
     uint32_t pad = pad_do_idx;
     switch (a->act) {
     case PAD_STEP:
-        if (grid_on())
-            grid_hit(TSEL, ui.bank * 16u + a->param, ui.lane, 2);
-        break;
     case PAD_LANE:
-        if (grid_on()) {
-            ui.lane = (uint8_t)(a->param % NLANE);
-            ui.force = 1;
-        }
-        pad_strike(pad, TSEL, DRUM_LANE_NOTE[a->param % NLANE]);
         break;
     case PAD_HIT:
         pad_strike(pad, TSEL, a->param);
@@ -810,47 +789,20 @@ static void pad_do(const pad_action_t *a)
     case PAD_EDITJUMP:
         page_tap(B_EDIT);                        /* P5d: the selected sound's engine page (the PARA walk) */
         break;
-    case PAD_SPLIT:                              /* P13 */
-        split_pad_toggle();
-        ui_message(split_note ? "SPLIT ON" : "SPLIT OFF");
-        ui.force = 1;
-        break;
+    case PAD_SPLIT:
     case PAD_SPL_LO:
-        split_pad_track(0u, (uint32_t)a->param);
-        ui_message(a->full);
-        ui.force = 1;
-        break;
     case PAD_SPL_HI:
-        split_pad_track(1u, (uint32_t)a->param);
-        ui_message(a->full);
-        ui.force = 1;
-        break;
     case PAD_SPL_NOTE:
-        split_pad_note((uint32_t)a->param);
-        ui_message(a->full);
-        ui.force = 1;
-        break;
-    case PAD_MOTION_ON:                          /* P16: playback of the captured events */
-        if (chain_busy()) { ui_message("STOP TO EDIT"); break; }
-        motion_set_enabled(TSEL, !motion_enabled(TSEL));
-        ui_message(motion_enabled(TSEL) ? "MOTION PLAY" : "MOTION PLAY OFF");
-        ui.force = 1;
-        break;
-    case PAD_AUTOREC:                            /* P16: knob moves -> steps, notes untouched */
-        motion_arm_set(TSEL, !motion_armed(TSEL));
-        if (motion_armed(TSEL))
-            ui_message(song.playing ? "AUTO REC ON" : "AUTO REC: PLAY");
-        else
-            ui_message("AUTO REC OFF");
-        ui.force = 1;
-        break;
+    case PAD_MOTION_ON:
+    case PAD_AUTOREC:
     case PAD_MOTION_CLR:
-        if (chain_busy()) { ui_message("STOP TO EDIT"); break; }
-        if (!motion_count(TSEL)) { ui_message("NOTHING TO CLEAR"); break; }
-        confirm_open(CF_CLEAR_MOTION, song.sel);
         break;
-    case PAD_FREEZE: case PAD_PANIC: case PAD_PGDN:
-    case PAD_PGUP:
+    case PAD_FREEZE: case PAD_PGDN: case PAD_PGUP:
+        break;
+    case PAD_PANIC:
+        patch_kill_now(TSEL);
+        ui_message("PANIC");
+        ui.force = 1;
         break;
     default:
         break;

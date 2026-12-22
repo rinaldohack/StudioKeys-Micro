@@ -153,35 +153,26 @@ static uint32_t ed_eng(const track_t *t) { return t->eng_req % NENGINES; }
  * go out only into a half-empty SysEx ring, so they never wait. */
 #define ED_PUSH_MAX 4u                                   /* frames per pass */
 #define ED_NV (P_COUNT + G_COUNT)
-/* v4: the parameters of the tracks that are not selected which TRACK_CHANGED follows (the mixer) */
+/* v4: single-patch mode — no background multi-track mix pushes */
 static const uint8_t ED_TIDS[3] = {P_LEVEL, P_PAN, P_MUTE};
 #define ED_NT (NTRK * 3u)
 static struct {
     uint8_t on, eng, preset, sel;
-    uint8_t v4;                                          /* WATCH bit 1: TRACK_CHANGED pushes too */
+    uint8_t v4;
     uint32_t pos, last_ms, run_ms, resets;
     int16_t v[ED_NV];                                    /* TSEL->p[], then song.g[] */
     uint16_t t[ED_NV];                                   /* ms (low 16 bits) of the last push */
-    uint32_t st[NSTEP];                                  /* step signatures */
-    int16_t tv[ED_NT];                                   /* v4: trk[k].p[ED_TIDS[j]] at k * 3 + j */
+    int16_t tv[ED_NT];
     uint16_t tt[ED_NT];
     uint32_t tpos;
 } ed_w;
 
 static int16_t *ed_val(uint32_t i) { return i < P_COUNT ? &TSEL->p[i] : &song.g[i - P_COUNT]; }
-static uint32_t ed_step_sig(const step_t *s)
-{
-    return ((uint32_t)s->note[0] | (uint32_t)s->note[1] << 7 | (uint32_t)s->note[2] << 14 | (uint32_t)s->note[3] << 21) ^
-           ((uint32_t)s->n << 28) ^ ((uint32_t)s->time * 0x9E3779B1u) ^ ((uint32_t)s->flags * 0x85EBCA6Bu) ^
-           ((uint32_t)s->vel * 0xC2B2AE35u) ^ ((uint32_t)(s->hit | s->acc << 8) * 0x27D4EB2Fu) ^ ((uint32_t)s->probability * 0x165667B1u);
-}
 static void ed_shadow(void)                              /* the editor is in sync */
 {
     uint32_t i;
     for (i = 0; i < ED_NV; i++)
         ed_w.v[i] = *ed_val(i);
-    for (i = 0; i < NSTEP; i++)
-        ed_w.st[i] = ed_step_sig(&seq_steps(TSEL)[i]);
     for (i = 0; i < ED_NT; i++)
         ed_w.tv[i] = trk[i / 3u].p[ED_TIDS[i % 3u]];
     ed_w.eng = (uint8_t)ed_eng(TSEL);
@@ -246,19 +237,6 @@ static void ed_sync(void)                                /* main loop */
         ed_send();
         return;
     }
-    for (i = 0; i < NSTEP && n < ED_PUSH_MAX; i++) {
-        uint32_t h = ed_step_sig(&seq_steps(TSEL)[i]);
-        if (h == ed_w.st[i])
-            continue;
-        if (!ed_room())
-            return;
-        ed_w.st[i] = h;
-        ed_begin(ED_STEP_CHANGED);
-        ed_b(i);
-        ed_b(song.sel);
-        ed_send();
-        n++;
-    }
     for (i = 0; i < ED_NV && n < ED_PUSH_MAX; i++) {    /* round robin: nothing starves */
         uint32_t k = (ed_w.pos + i) % ED_NV;
         int16_t v = *ed_val(k);
@@ -312,54 +290,24 @@ static const param_desc_t *ed_desc(uint32_t scope, uint32_t id, int16_t **vp)
     return 0;
 }
 
-/* a step as STEP_SET / TRACK_STEP send it (na bytes): n, 4 notes, time, flags, vel, then (v5) the lane hits
- * and their accents: hit & 127, acc & 127, bit 7 of each (bit 0 hit, bit 1 acc), (v7) the chance, (RATCH, INFO
- * 52 01) the hits 1..4; each value made valid. 8 bytes (an editor of before the grid): the hits stay; without
- * the chance or the ratchet the step keeps its own (flags carry accent and slide only) */
-static void ed_step_put(step_t *st, const uint8_t *a, uint32_t na)
+/* Sequencer retired in single-patch mode: step replies are zeroed 13-byte frames. */
+static void ed_step_reply_empty(void)
 {
     uint32_t i;
-    st->n = (uint8_t)(a[0] > 4u ? 4u : a[0]);
-    for (i = 0; i < 4u; i++)
-        st->note[i] = a[1 + i] & 0x7Fu;
-    st->time = (uint8_t)(a[5] > ST_REST ? ST_REST : a[5]);
-    st->flags = (uint8_t)((a[6] & (SF_ACCENT | SF_SLIDE)) | (st->flags & SF_RATCH));
-    st->vel = a[7] & 0x7Fu;
-    if (na >= 11u) {
-        st->hit = (uint8_t)((a[8] & 0x7Fu) | (a[10] & 1u) << 7);
-        st->acc = (uint8_t)(((a[9] & 0x7Fu) | (a[10] & 2u) << 6) & st->hit);
-    }
-    if (na >= 12u) step_set_chance(st, a[11] <= 100u ? a[11] : 100u);
-    if (na >= 13u) step_set_ratchet(st, a[12]);
-    ui.force = 1;
-}
-static void ed_step_reply(const step_t *st)              /* the same 13 bytes */
-{
-    uint32_t i;
-    ed_b(st->n);
-    for (i = 0; i < 4u; i++)
-        ed_b(st->note[i]);
-    ed_b(st->time);
-    ed_b(st->flags & (SF_ACCENT | SF_SLIDE));
-    ed_b(st->vel);
-    ed_b(st->hit & 0x7Fu);
-    ed_b(st->acc & 0x7Fu);
-    ed_b((uint32_t)(st->hit >> 7) | (uint32_t)(st->acc >> 7) << 1);
-    ed_b(step_chance(st));
-    ed_b(step_ratchet(st));
+    for (i = 0; i < 13u; i++)
+        ed_b(0);
 }
 
-/* a flash write from the editor while the transport runs: stop it first (the erase silences the audio and
- * stalls the sequencer; the device's own SAVE refuses with "STOP TO SAVE", the editor's confirmed save stops) */
+/* a flash write from the editor while the transport runs: stop it first */
 static int ed_flash_stop(void)
 {
     uint32_t t0 = fm1_ms;
     if (!transport_busy())
         return 0;
     transport_req = 2;
-    while ((song.playing || chain_busy()) && fm1_ms - t0 < 100u)          /* the audio ISR stops it at its next block */
+    while (song.playing && fm1_ms - t0 < 100u)          /* the audio ISR stops it at its next block */
         fm1_wdt_feed();
-    return song.playing || chain_busy();
+    return song.playing;
 }
 
 #include "editor_preferences.c"
@@ -368,15 +316,9 @@ static int ed_flash_stop(void)
 #include "editor_menu.c"
 #include "editor_va.c"
 
-static void ed_motion_reply(uint32_t k, uint32_t rc)
+static void ed_motion_reply_empty(uint32_t k, uint32_t rc)
 {
-    track_t *t = &trk[k];
-    ed_b(k); ed_b(rc); ed_b(motion_enabled(t)); ed_b(motion_count(t)); ed_b(MOTION_MAX);
-    for (uint32_t i = 0; i < motion.count; i++) {
-        const motion_event_t *e = &motion.event[i];
-        if ((e->place >> 6) != k) continue;
-        ed_b(e->place & 63u); ed_b(e->param); ed_v(e->value);
-    }
+    ed_b(k); ed_b(rc); ed_b(0); ed_b(0); ed_b(0);
 }
 static int ed_args_ok(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
@@ -433,17 +375,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
     if (ed_va_args(cmd, na)) { ed_va_handle(cmd, a); ed_send(); return; }
     switch (cmd) {
     case ED_MOTION: {
-        track_t *t = &trk[a[0]]; uint32_t rc = 0;
-        if (na > 1u && chain_busy()) rc = 3;
-        else if (na > 1u) {
-            if (a[1] == 1u) motion_set_enabled(t, a[2]);
-            else if (a[1] == 2u) { load_begin(t, UNDO_PAT); motion_clear(t); load_end(t); }
-            else if (a[1] == 3u) rc = motion_set_event(t, a[2], a[3], (int16_t)ed_rv(a + 4));
-            else if (a[1] == 4u && a[2] < NSTEP && motion_param(a[3])) motion_delete_event(t, a[2], a[3]);
-            else rc = 1;
-            ui.force = 1;
-        }
-        ed_motion_reply(a[0], rc);
+        ed_motion_reply_empty(a[0], na > 1u ? 1u : 0u);
         break;
     }
     case ED_INFO:
@@ -455,10 +387,10 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         ed_b(P_E0);
         for (i = 0; i < NENGINES; i++)
             ed_str(ENGINES[i]->name, 8);
-        ed_b(NTRK);                                       /* v3 */
-        ed_b(CHAIN_ROWS);                                  /* v6 */
+        ed_b(NTRK);                                       /* v3: single-patch (1) */
+        ed_b(0);                                          /* v6: song chain retired */
         ed_b(0x55); ed_b(1); ed_b(ed_ui_caps());             /* tagged preferences v1: commands 34..38 */
-        ed_b(0x4d); ed_b(1); ed_b(MOTION_MAX); ed_b(1); /* motion + chance v1 */
+        ed_b(0x4d); ed_b(1); ed_b(0); ed_b(0);            /* motion + chance retired */
         ed_b(0x42); ed_b(1); ed_b(3); /* bounded full-backup read + restore */
         ed_b(0x46); ed_b(1); ed_b(FM6_NFACTORY); ed_b(0);   /* FM6 patches: cmds 68..71 (no bank since 1.0.3) */
         ed_b(0x53); ed_b(1); ed_b(3);   /* live sync: bit 0 WATCH while on keeps the shadow, bit 1 no RELOAD echo */
@@ -471,20 +403,17 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
     case ED_SET:
         if (na < 2u || !(d = ed_desc(a[0], a[1], &vp)))
             return;
-        if (cmd == ED_SET && na >= 4u && !(chain_busy() && !a[0] && a[1] >= P_SLEN && a[1] <= P_SGATE)) {
-            if (a[0] == 1 && a[1] == G_ENGSEL) {          /* engine change: the safe path (1 without SKM_FM4:
-                                                           * DIGITAL's first preset, as FM6) */
+        if (cmd == ED_SET && na >= 4u) {
+            if (a[0] == 1 && a[1] == G_ENGSEL) {          /* engine change: the safe path */
                 ed_load_t b;
                 ed_load_before(&b);
                 set_engine((uint32_t)clamp(ed_rv(a + 2), 0, NENGINES - 1));
                 ed_load_after(&b);
-                mixer_keep_save();
+                patch_keep_save();
             } else if (d->max > d->min) {
                 *vp = (int16_t)enum_orig(d, clamp(ed_rv(a + 2), d->min, d->max));
-                if (a[0] == 0) {
-                    (void)motion_capture(TSEL, a[1], *vp);
+                if (a[0] == 0)
                     load_extend(TSEL);                      /* (ui.c undo: an audition's values after G_ENGSEL) */
-                }
             }
             ui.force = 1;
             ed_w.v[a[0] ? P_COUNT + a[1] : a[1]] = *vp;   /* the editor's own change: no push */
@@ -499,7 +428,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         ed_b(ed_eng(TSEL));
         ed_b(TSEL->preset);
         for (i = 0; i < P_COUNT; i++)
-            ed_v(motion_base_value(TSEL, i));
+            ed_v(TSEL->p[i]);
         for (i = 0; i < G_COUNT; i++)
             ed_v(song.g[i]);
         break;
@@ -520,16 +449,10 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         break;
     case ED_STEP_GET:
     case ED_STEP_SET: {
-        step_t *st;
         if (na < 1u || a[0] >= NSTEP)
             return;
-        st = &TSEL->step[a[0]];
-        if (cmd == ED_STEP_SET && na >= 9u && !chain_busy()) {
-            ed_step_put(st, a + 1, na - 1u);
-        }
-        ed_w.st[a[0]] = ed_step_sig(&seq_steps(TSEL)[a[0]]);
         ed_b(a[0]);
-        ed_step_reply(&seq_steps(TSEL)[a[0]]);
+        ed_step_reply_empty();
         break;
     }
     case ED_PRESET: {                                      /* engine, preset */
@@ -548,7 +471,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
             apply_preset(a[1]);
         }
         ed_load_after(&b);
-        mixer_keep_save();
+        patch_keep_save();
         ui.force = 1;
         ed_b(ed_eng(TSEL));
         ed_b(TSEL->preset);
@@ -766,7 +689,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
             ed_b(trk[i].preset);
             ed_v(trk[i].p[P_LEVEL]);
             ed_b(trk[i].p[P_MUTE] != 0);
-            ed_b((song.rec >> i) & 1u);
+            ed_b(0);                                      /* armed: retired */
         }
         break;
     case ED_TRACK_MIX: {                                   /* track [, level v14, mute] -> track, level, mute */
@@ -795,20 +718,14 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         ed_b(ed_eng(&trk[a[0]]));
         ed_b(trk[a[0]].preset);
         for (i = 0; i < P_COUNT; i++)
-            ed_v(motion_base_value(&trk[a[0]], i));
+            ed_v(trk[a[0]].p[i]);
         break;
-    case ED_TRACK_STEP: {                                  /* track, index [, step] -> track, index, step (as STEP_GET) */
-        step_t *st;
+    case ED_TRACK_STEP: {                                  /* retired: zeroed 13-byte step reply */
         if (na < 2u || a[0] >= NTRK || a[1] >= NSTEP)
             return;
-        st = &trk[a[0]].step[a[1]];
-        if (na >= 10u && !chain_busy())
-            ed_step_put(st, a + 2, na - 2u);
-        if (a[0] == song.sel)
-            ed_w.st[a[1]] = ed_step_sig(&seq_steps(&trk[a[0]])[a[1]]);
         ed_b(a[0]);
         ed_b(a[1]);
-        ed_step_reply(&seq_steps(&trk[a[0]])[a[1]]);
+        ed_step_reply_empty();
         break;
     }
     case ED_TRACK_PARAM: {                                 /* track, id [, v14] -> track, id, v14 */
@@ -817,10 +734,9 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
             return;
         t = &trk[a[0]];
         d = ed_tdesc(t, a[1]);
-        if (na >= 4u && !(chain_busy() && a[1] >= P_SLEN && a[1] <= P_SGATE)) {
+        if (na >= 4u) {
             if (d->max > d->min)                           /* as SET: clamped; a fixed value stays */
                 t->p[a[1]] = (int16_t)enum_orig(d, clamp(ed_rv(a + 2), d->min, d->max));
-            (void)motion_capture(t, a[1], t->p[a[1]]);
             ed_known(a[0], a[1]);
             ui.force = 1;
         }
@@ -830,30 +746,12 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         break;
     }
     case ED_SONG: {
-        uint32_t rc = 0, op;
-        chain_config_t c;
+        uint32_t op;
         if (!na || a[0] > 3u) return;
         op = a[0];
-        if (op == 1u) {
-            chain_defaults(&c);
-            if (na < 2u || a[1] > CHAIN_ROWS || na != 2u + 2u * a[1]) rc = 1;
-            else {
-                c.count = a[1];
-                for (i = 0; i < c.count; i++) {
-                    c.row[i].slot = a[2u + 2u * i];
-                    c.row[i].repeat = a[3u + 2u * i];
-                }
-                if (!chain_valid(&c)) rc = 1;
-                else if (chain_busy()) rc = 2;
-                else { chain_config = c; ui.song_row = 0; ui.force = 1; }
-            }
-        } else if (op == 2u) rc = chain_prepare();
-        else if (op == 3u) transport_req = 2;
-        ed_b(op); ed_b(rc); ed_b(chain_config.count);
-        ed_b(chain.running); ed_b(chain.row); ed_b(chain.remaining);
-        for (i = 0; i < chain_config.count; i++) {
-            ed_b(chain_config.row[i].slot); ed_b(chain_config.row[i].repeat);
-        }
+        if (op == 3u) transport_req = 2;
+        ed_b(op); ed_b(op == 1u || op == 2u ? 1u : 0u);
+        ed_b(0); ed_b(0); ed_b(0); ed_b(0);
         break;
     }
     default:

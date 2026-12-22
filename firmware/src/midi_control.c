@@ -105,8 +105,7 @@ static void midi_release(uint32_t ch, uint32_t note)
         }
         for (i = 0; i < n; i++)
             if (!midi_local_held(&trk[id - 1u], nn[i]))
-                /* P13: a split key that played another track ends there too (its note). */
-                input_off(split_target(&trk[id - 1u], nn[i]), nn[i]);  /* input_off also checks other MIDI owners */
+                input_off(&trk[id - 1u], nn[i]);  /* input_off also checks other MIDI owners */
     }
 }
 
@@ -123,8 +122,6 @@ static void midi_play(track_t *t, uint32_t ch, uint32_t note, uint32_t vel)
 {
     uint8_t nn[CHORD_MAX];
     uint32_t n, i, f = 0, src = note;
-    if (midi_kb_ch(ch))
-        t = split_target(t, note);                 /* P13: the key's zone picks the track, as a live key does */
     n = chord_build(t, note, nn);
     if (n > 1u || nn[0] != note)
         for (f = 0; f < MCHORD_N && mchord[f].id; f++)
@@ -166,7 +163,6 @@ static void midi_note_event(uint32_t ch, uint32_t note, uint32_t vel)
                 return;                            /* a note no key plays (QNT WHITE's black keys) */
             midi_kb_map[note] = (uint8_t)m;
             snd = m;
-            t = split_target(t, m);                /* P13: the key's zone picks the track, as a live key does */
         }
         midi_expression(t, c);
         if (t != TSEL)
@@ -217,8 +213,8 @@ static void midi_silence_track(uint32_t track)
     track_t *t = &trk[track];
     uint32_t i;
     trk_all_off(t);
-    t->nheld = t->arp_phys = t->arp_note = t->rh_n = 0;
-    t->seq_n = t->seq_hold = t->slide_glide = 0;
+    t->nheld = t->arp_phys = t->arp_note = 0;
+    t->slide_glide = 0;
     for (i = 0; i < VOICE_POOL; i++)
         if (vpool[i].part == (uint8_t)track && vpool[i].active)
             voice_kill(&vpool[i]);            /* one-block fade, regardless of RELEASE */
@@ -259,7 +255,7 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         for (i = 0; i < NTRK; i++)
             if ((mask & (1u << i)) && !midi_track_held(i)) {
                 trk_all_off(&trk[i]);
-                trk[i].nheld = trk[i].arp_phys = trk[i].arp_note = trk[i].rh_n = 0;
+                trk[i].nheld = trk[i].arp_phys = trk[i].arp_note = 0;
             }
         break;
     case 121:                                      /* Reset All Controllers, keep bend sensitivity */

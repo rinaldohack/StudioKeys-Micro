@@ -130,7 +130,7 @@ $CC -o "$OUT/flash_map_test" tests/flash_map_test.c
 run "flash map (sector budget, BTIF / USRTRIM clear, record fit)" "$OUT/flash_map_test"
 
 $CC -o "$OUT/upreset_test" tests/upreset_test.c
-run "user presets (UP_PUT parser, bank round trip, versions, PHYS DRUM and SAMPLE PERC -> DRUM, grid records, DIGITAL kept)" "$OUT/upreset_test"
+run "user presets (UP_PUT parser, bank round trip, versions, PHYS DRUM and SAMPLE PERC -> SAMPLE, grid records, DIGITAL kept)" "$OUT/upreset_test"
 
 $CC -o "$OUT/input_test" tests/input_test.c
 run "keys and buttons: fast press, long release, bouncy contacts (one note each), glitches, encoders" "$OUT/input_test"

@@ -193,9 +193,9 @@ int main(void)
         }
     }
 
-    /* PHYS MODEL DRUM (before 1.0) -> the DRUM engine: from flash (a record of an older layout too), by UP_PUT */
+    /* PHYS MODEL DRUM (before 1.0) -> SAMPLE set 0: from flash (a record of an older layout too), by UP_PUT */
     {
-        static const int16_t OLD[8] = {4, 70, 80, 60, 50, 110, 100, 70}, NEW[8] = {2, 70, 80, 60, 50, 110, 1, 0};
+        static const int16_t OLD[8] = {4, 70, 80, 60, 50, 110, 100, 70};
         up_rec_t d = r, m = r, o = r;
         uint32_t k;
         d.engine = ENGI_PHYS;
@@ -231,10 +231,9 @@ int main(void)
         bad += check("UP_PUT of PHYS DRUM -> SAMPLE set 0", ok);
     }
 
-    /* SAMPLE SET 4 (PERC, the GM kit, retired after 1.0.2) -> the DRUM engine with its default kit: from flash (an
-     * older layout too), by UP_PUT; the rest of the sound and the pattern as stored; another SET stays SAMPLE */
+    /* SAMPLE SET 4 (PERC, the GM kit, retired after 1.0.2) -> SAMPLE set 0: from flash (an older layout too),
+     * by UP_PUT; the rest of the sound and the pattern as stored; another SET stays SAMPLE */
     {
-        static const int16_t KIT[8] = DRUM_KIT_E;
         up_rec_t d = r, m = r, o = r, before;
         uint32_t k;
         d.engine = m.engine = o.engine = ENGI_SAMPLE;
@@ -390,22 +389,6 @@ int main(void)
         ok &= v[i] == (int16_t)i;
     bad += check("np == P_COUNT: as stored", ok);
 
-    {   /* steps -> pattern (UP_STORE) */
-        step_t st[NSTEP];
-        memset(st, 0, sizeof st);
-        for (i = 0; i < 16u; i++)
-            st[i].time = ST_REST;
-        st[0] = (step_t){{60, 64, 67, 0}, 3, ST_NOTE, SF_ACCENT | SF_SLIDE, 100};
-        st[1] = (step_t){{0}, 0, ST_TIE, 0, 0};
-        st[2] = (step_t){{50}, 0, ST_NOTE, SF_ACCENT, 0};   /* n = 0: empty */
-        st[20] = (step_t){{70}, 1, ST_NOTE, 0, 90};         /* beyond 16: not stored */
-        up_pat_from(&r, st);
-        bad += check("steps -> pattern", r.note[0] == 60 && r.flags[0] == 3 && r.note[1] == 0 && r.flags[1] == 4 &&
-                                             r.note[2] == 0 && r.flags[2] == 0 && !up_pat_empty(&r));
-        memset(st, 0, sizeof st);
-        up_pat_from(&r, st);
-        bad += check("empty sequencer -> empty pattern", up_pat_empty(&r));
-    }
     {   /* the InfeKt patch store (up_va.c, Stage 4c): 256 bytes round-trip through 7-bit packing, a tag
          * ties an entry to its record, and a changed record or an empty slot reads as none */
         uint8_t pat[256], back[256];

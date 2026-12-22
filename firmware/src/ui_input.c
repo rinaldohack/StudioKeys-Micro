@@ -49,7 +49,7 @@ static void led_clear(uint8_t *nl, uint32_t id)
 }
 
 static const uint8_t FAM_BTN[FAM_COUNT] = {B_HOME, B_EDIT, B_EDIT, B_FX, B_SCL, B_EDIT, B_GLO, B_SAVE,
-                                           B_ARP, B_SEQ, B_GLO};   /* GLO: mixer + global settings; REC is transport.
+                                           B_ARP, B_SEQ};   /* GLO: the global settings; REC is transport.
                                                                    * P6b: ENV and LFO are not printed buttons any
                                                                    * more: their pages stay reachable and their LED
                                                                    * lands on PARA (the family navigation) */
@@ -88,39 +88,8 @@ static uint32_t oct_leds(void)
     return (song.octave < 0 ? 1u : 0u) | (song.octave > 0 ? 2u : 0u);
 }
 
-/* the key LEDs on the grid, bit k = key k: the white keys show where the selected lane hits on the page
- * shown (its accents while ACC is held), the step playing inverted (a light walks over them); the black keys
- * the lane selected, ACC while held, the page keys while there is more than one page */
-static uint32_t grid_leds(void)
-{
-    const track_t *t = TSEL;
-    uint32_t k, m = 0, len = (uint32_t)t->p[P_SLEN], b = 1u << ui.lane, acc = (uint32_t)black_held(GK_ACC);
-    uint32_t ph = song.playing && t->seq_idx < len && t->seq_idx / 16u == ui.bank ? t->seq_idx % 16u : 0xFFu;
-    for (k = 0; k < 27u; k++) {
-        uint32_t p = key_place(k), on;
-        if (!key_black(k)) {
-            uint32_t i = ui.bank * 16u + p;
-            on = i < len && ((acc ? step_accents(&seq_steps(t)[i]) : step_lanes(&seq_steps(t)[i])) & b) != 0u;
-            on ^= (uint32_t)(p == ph);
-        } else {
-            on = p < NLANE ? p == ui.lane : p == GK_ACC ? acc : len > 16u;
-        }
-        m |= on << k;
-    }
-    return m;
-}
-
-/* the DRUM grid's keys that do something, bit k = key k (they glow with the idle LEDs, ui_leds): the page's steps
- * within LEN, the lane keys, ACC, the page keys while there is more than one page */
-static uint32_t grid_glow(void)
-{
-    uint32_t k, m = 0, len = (uint32_t)TSEL->p[P_SLEN];
-    for (k = 0; k < 27u; k++) {
-        uint32_t p = key_place(k);
-        m |= (uint32_t)(!key_black(k) ? ui.bank * 16u + p < len : p < NLANE || p == GK_ACC || len > 16u) << k;
-    }
-    return m;
-}
+static uint32_t grid_leds(void) { return 0; }
+static uint32_t grid_glow(void) { return 0; }
 
 /* an ARP playing on any part flashes the ARP button on the beat, the bar's first beat longer: 1 lit, 0 dark,
  * 2 no ARP playing */
@@ -151,56 +120,21 @@ static uint32_t midi_leds(const track_t *t)
     return m;
 }
 
-/* the keys of the notes the selected track's sequencer and ARP sound now (#38), bit k = key k: where the keys
- * play that note (kb_map: the octave, TRN, QNT, an engine's own map), the lowest key that gives it (QNT SNAP
- * rounds the keys above down onto it); a note no key plays is not shown. A snapshot of the ISR's seq_notes /
- * arp_note: no state of its own, nothing to do while nothing sounds */
 static uint32_t play_leds(void)
 {
     const track_t *t = TSEL;
-    uint8_t s[4 + NLANE + 1];
-    uint32_t n = t->seq_n < 4u + NLANE ? t->seq_n : 4u + NLANE, i, k, note, used = 0, m = 0, hit;
-    for (i = 0; i < n; i++)
-        s[i] = t->seq_notes[i];
-    if (t->arp_note)
-        s[n++] = t->arp_note;
-    for (k = 0; n && k < 27u; k++) {
-        note = kb_map(t, k);
-        for (i = 0, hit = 0; i < n; i++)
-            if (s[i] == note && !((used >> i) & 1u)) {
-                used |= 1u << i;
-                hit = 1;
+    uint32_t k, m = 0;
+    if (t->arp_note) {
+        for (k = 0; k < 27u; k++)
+            if (kb_map(t, k) == t->arp_note) {
+                m |= 1u << k;
+                break;
             }
-        m |= hit << k;
     }
     return m | midi_leds(t);
 }
 
-/* Discussion #89: on SEQ > STEP (the piano roll; the DRUM grid has its own map) while stopped, the keys of the
- * notes stored in the cursor step, bit k = key k: as play_leds, where the keys play that note now (kb_map: the
- * octave, TRN, QNT), the lowest key that gives it; a note no key plays is not shown, nor a REST step's. Playing,
- * the keys show what plays (play_leds) instead. Read from the step: no state of its own */
-static uint32_t step_leds(void)
-{
-    const track_t *t = TSEL;
-    const step_t *st;
-    uint32_t i, k, note, used = 0, m = 0;
-    if (ui.home || ui.menu || ui.confirm || !song.seq_mode || cur_page()->graph != GR_ROLL || song.playing ||
-        chain_busy() || ui.cursor >= NSTEP)
-        return 0;
-    st = &t->step[ui.cursor];
-    if (!st->n || st->time == ST_REST)
-        return 0;
-    for (k = 0; k < 27u; k++) {
-        note = kb_map(t, k);
-        for (i = 0; i < st->n && i < 4u; i++)
-            if (st->note[i] == note && !((used >> i) & 1u)) {
-                used |= 1u << i;
-                m |= 1u << k;
-            }
-    }
-    return m;
-}
+static uint32_t step_leds(void) { return 0; }
 
 /* 1: the keys show a map of their own (NAME, a layer's map: SCL's scale, FX; the DRUM grid), lit or
  * dark; 0: the keys held and the notes playing, over the idle glow */
@@ -252,7 +186,7 @@ static void ui_leds(void)
         led_put(nl, panel.btn[B_FX], 1);                /* FX LATCH: lit while an effect or a macro is on */
     if (ui.layer)                                       /* the layer's button breathes while its map is up */
         led_put(nb, panel.btn[layer_btn()], 1);
-    led_put(nl, panel.btn[B_REC], song.rec != 0u);
+    led_put(nl, panel.btn[B_REC], 0);
     k = oct_leds();
     led_put(nl, panel.btn[B_OCTDN], (int)(k & 1u));
     led_put(nl, panel.btn[B_OCTUP], (int)((k >> 1) & 1u));
@@ -322,62 +256,12 @@ static int32_t accel(uint32_t role, int32_t s, int32_t range)
     return s * (int32_t)m;
 }
 
-/* MIXER page: the four cards are LEVEL, PAN, REV, DLY. Mute is a button: hold Globe and tap the track key.
- * The track itself is the < and > keys. */
-static void tracks_edit(uint32_t slot, int32_t steps)
-{
-    track_t *t = TSEL;
-    int16_t *vp;
-    const param_desc_t *d;
-    switch (slot) {
-    case 0:
-        vp = &t->p[P_LEVEL];
-        d = &TP[P_LEVEL];
-        break;
-    case 2:
-        vp = &t->p[P_REV];
-        d = &TP[P_REV];
-        break;
-    case 3:
-        vp = &t->p[P_DLY];
-        d = &TP[P_DLY];
-        break;
-    default:
-        vp = &t->p[P_PAN];
-        d = &TP[P_PAN];
-        break;
-    }
-    *vp = (int16_t)clamp(*vp + accel(EN_K1 + slot, steps, d->max - d->min), d->min, d->max);
-    motion_capture(t, (uint32_t)(vp - t->p), *vp);
-}
-
-/* REC tap on every page: arm / disarm live recording on the selected
- * track without navigating; arming while stopped starts the transport too. On STEP, keys then record live (at the
- * play head) instead of writing the cursor step */
 static void rec_tap(void)
 {
-    uint8_t bit = (uint8_t)(1u << song.sel);
-    if (!ui.home && cur_page()->graph == GR_SONG && !(song.rec & bit)) {
-        ui_message("[SEQ] TO RECORD");
-        return;
-    }
-    song.rec ^= bit;
-    ui.force = 1;                                     /* also refresh the status on MENU / ABOUT */
-    if ((song.rec & bit) && !song.playing) {
-        transport_req = 1;
-        if (metro_countin_on())                      /* P14: the take starts after a bar of clicks */
-            count_in_req = 1;
-    }
-    if ((song.rec & bit) && count_in_req)
-        ui_message("COUNT-IN 1 BAR");
-    else if ((song.rec & bit) && grid_on())
-        ui_message("LANE KEYS RECORD");               /* (the white keys stay the steps) */
-    else if ((song.rec & bit) && !ui.home && cur_page()->graph == GR_ROLL)
-        ui_message("KEYS RECORD LIVE");               /* (seq_entry pauses while armed and playing) */
+    /* Finalized as Tap Tempo in Commit 3C. */
 }
 
-/* live recording into the selected track now: the STEP page's key entry pauses meanwhile */
-static int live_rec_sel(void) { return ((song.rec >> song.sel) & 1u) && (song.playing || transport_req == 1u); }
+static int live_rec_sel(void) { return 0; }
 
 /* the OCT- / OCT+ dialog (ui_draw.c draws it); trk: the track or the slot it is about */
 static void confirm_open(uint32_t kind, uint32_t trk)
@@ -388,112 +272,12 @@ static void confirm_open(uint32_t kind, uint32_t trk)
     ui.force = 1;
 }
 
-/* Discussion #91: REC held 0.7 s on the SEQ pages that show the pattern (STEP, the DRUM grid, PATTERN, CHANCE) asks
- * "CLEAR Tn SEQUENCE?", TOOLS' clear (OCT+ clears, OCT- cancels, SAVE held undoes it). REC arms / disarms when let go
- * (btn_hold: a tap), so a hold never toggles the arming: it fired, its release is no tap. Elsewhere REC has no hold:
- * a long press is a tap when let go, as before (0.9's hold cleared on every page; 1.0 removed it) */
-static int rec_hold_page(void)
-{
-    const page_t *pg;
-    if (ui.home || ui.menu || ui.confirm || ui.layer || name_on())
-        return 0;
-    pg = cur_page();
-    return pg->fam == FAM_SEQ && (pg->graph == GR_ROLL || pg->graph == GR_STEPS || pg->graph == GR_CHANCE);
-}
-
-static void rec_hold_clear(void)
-{
-    if (seq_is_empty(TSEL) && !motion_count(TSEL))
-        ui_message("NOTHING TO CLEAR");
-    else
-        confirm_open(CF_CLEAR_SEQ, song.sel);
-}
-
-/* the grid's page down (-1) / up (+1): the cursor to the same place on it (at most the last step) */
-static void page_go(int32_t d)
-{
-    uint32_t len = (uint32_t)TSEL->p[P_SLEN], pages = (len + 15u) / 16u, b;
-    if (pages < 2u)
-        return;
-    b = (ui.bank + pages + (uint32_t)d) % pages;
-    cursor_set((int32_t)(b * 16u + ui.cursor % 16u < len ? b * 16u + ui.cursor % 16u : len - 1u));
-}
-
-/* the grid's knobs: 1 STEP (the cursor), 2 LANE, 3 HIT and 4 ACC of the lane at the cursor (right on, left off) */
-static void grid_edit(uint32_t slot, int32_t steps)
-{
-    if (slot == 0u)
-        cursor_set(ui.cursor + steps);
-    else if (slot == 1u)
-        ui.lane = (uint8_t)clamp((int32_t)ui.lane + (steps > 0 ? 1 : -1), 0, NLANE - 1);
-    else if (slot == 2u)
-        grid_hit(TSEL, ui.cursor, ui.lane, steps > 0);
-    else
-        grid_acc(TSEL, ui.cursor, ui.lane, steps > 0);
-}
-
-/* the keys on the grid (presses): a white key toggles the selected lane at its step of the page (its accent
- * while ACC is held) and puts the cursor there; a lane key selects the lane (seq.c plays it); the page keys */
-static void grid_keys(uint32_t pressed)
-{
-    uint32_t k, len = (uint32_t)TSEL->p[P_SLEN];
-    for (k = 0; k < 27u; k++) {
-        uint32_t p = key_place(k);
-        if (!((pressed >> k) & 1u))
-            continue;
-        if (!key_black(k)) {
-            uint32_t i = ui.bank * 16u + p;
-            if (chain_busy()) { ui_message("STOP TO EDIT"); continue; }
-            if (i >= len)
-                continue;                               /* past LEN: no step there */
-            if (black_held(GK_ACC))
-                grid_acc(TSEL, i, ui.lane, 2);
-            else
-                grid_hit(TSEL, i, ui.lane, 2);
-            cursor_set((int32_t)i);
-        } else if (p < NLANE) {
-            ui.lane = (uint8_t)p;
-        } else if (p != GK_ACC) {
-            page_go(p == GK_PGUP ? 1 : -1);
-        }
-    }
-}
-
-static void step_edit(uint32_t slot, int32_t steps)
-{
-    step_t *st = &TSEL->step[ui.cursor];
-    uint32_t i;
-    if (drum_track(TSEL)) {
-        grid_edit(slot, steps);
-        return;
-    }
-    switch (slot) {
-    case 0:                                               /* STEP: the cursor */
-        cursor_set(ui.cursor + steps);
-        break;
-    case 1:                                               /* NOTE: transpose the step */
-        if (!st->n) {
-            st->note[0] = last_note;
-            st->n = 1;
-            st->time = ST_NOTE;
-            break;
-        }
-        for (i = 0; i < st->n; i++)
-            st->note[i] = (uint8_t)clamp(st->note[i] + steps, 1, 127);
-        st->time = ST_NOTE;
-        last_note = st->note[0];
-        break;
-    case 2:
-        st->time = (uint8_t)clamp((int32_t)st->time + (steps > 0 ? 1 : -1), ST_NOTE, ST_REST);
-        break;
-    default: {                                            /* FLAG: - / ACC / SLD / A+S */
-        uint32_t f = (st->flags & SF_ACCENT ? 1u : 0u) | (st->flags & SF_SLIDE ? 2u : 0u);
-        f = (uint32_t)clamp((int32_t)f + (steps > 0 ? 1 : -1), 0, 3);
-        st->flags = (uint8_t)((st->flags & ~(SF_ACCENT | SF_SLIDE)) | (f & 1u ? SF_ACCENT : 0u) | (f & 2u ? SF_SLIDE : 0u));
-        break;
-    }
-    }
-}
+static int rec_hold_page(void) { return 0; }
+static void rec_hold_clear(void) {}
+static void page_go(int32_t d) { (void)d; }
+static void grid_edit(uint32_t slot, int32_t steps) { (void)slot; (void)steps; }
+static void grid_keys(uint32_t pressed) { (void)pressed; }
+static void step_edit(uint32_t slot, int32_t steps) { (void)slot; (void)steps; }
 
 static int32_t smk_home_accel(uint32_t enc, int32_t s, int32_t range);   /* (below): per-knob accel, 0..7 */
 
@@ -503,73 +287,12 @@ static void edit_param(uint32_t slot, int32_t steps)
     const page_t *pg = cur_page();
     const param_desc_t *d;
     int32_t v;
-    if (pg->graph == GR_CHANCE) {
-        if (slot == 0u) cursor_set(ui.cursor + steps);
-        else if (slot == 1u || slot == 2u) {
-            if (chain_busy()) { ui_message("STOP TO EDIT"); return; }
-            step_t *st = &TSEL->step[ui.cursor];
-            if (slot == 1u)
-                step_set_chance(st, (uint32_t)clamp((int32_t)step_chance(st) + steps, 0, 100));
-            else                                      /* RATCH x1..x4 */
-                step_set_ratchet(st, (uint32_t)clamp((int32_t)step_ratchet(st) + steps, 1, 4));
-        }
-        return;
-    }
-    if (pg->graph == GR_SPLIT) {                          /* P13: 1 ON/OFF, 2 NOTE, 3 LOW, 4 HIGH (seq.c) */
-        split_knob(slot, steps);
-        ui.force = 1;
-        return;
-    }
-    if (pg->graph == GR_MOTION) {
-        if (chain_busy()) { ui_message("STOP TO EDIT"); return; }
-        if (slot == 0u) motion_set_enabled(TSEL, steps > 0);
-        else if (slot == 2u) {                            /* P16: AUTO REC */
-            motion_arm_set(TSEL, steps > 0);
-            ui_message(motion_armed(TSEL) ? (song.playing ? "AUTO REC ON" : "AUTO REC: PLAY") : "AUTO REC OFF");
-            ui.force = 1;
-        }
-        else if (slot == 3u) ui.act = steps > 0 ? 4u : 0u;
-        return;
-    }
-    if (pg->graph == GR_SONG) {
-        if (slot == 0u) {
-            ui.song_row = (uint8_t)clamp((int32_t)ui.song_row + steps, 0,
-                chain_config.count < CHAIN_ROWS ? chain_config.count : CHAIN_ROWS - 1u);
-            return;
-        }
-        if (chain_busy()) { ui_message("STOP TO EDIT"); return; }
-        if (slot == 3u) return;               /* PLAY is a button; no duplicate row-count knob */
-        if (ui.song_row >= chain_config.count) {
-            chain_row_t *r = &chain_config.row[ui.song_row];
-            r->slot = ui.song_row ? chain_config.row[ui.song_row - 1u].slot : 0u;
-            r->repeat = 1;
-            chain_config.count = ui.song_row + 1u;
-            if (slot == 1u) return;
-        }
-        if (slot == 1u)
-            chain_config.row[ui.song_row].slot = (uint8_t)clamp((int32_t)chain_config.row[ui.song_row].slot + steps, 0, 3);
-        if (slot == 2u)
-            chain_config.row[ui.song_row].repeat = (uint8_t)clamp((int32_t)chain_config.row[ui.song_row].repeat + steps, 1, 16);
-        return;
-    }
-    if (chain_busy() && (pg->scope == SC_STEP || pg->graph == GR_STEPS ||
-        0)) {
-        ui_message("STOP TO EDIT"); return;
-    }
-    if (pg->scope == SC_STEP) {
-        step_edit(slot, steps);
-        return;
-    }
-    if (pg->scope == SC_TRK) {
-        tracks_edit(slot, steps);
-        return;
-    }
     if (pg->graph == GR_BROWSE) {                         /* KNOB 1: one preset, KNOB 2: the next / previous engine */
         if (slot == 0u) {
             preset_step(steps);
         } else if (slot == 1u) {
             select_engine(eng_step(TSEL->eng_req, steps));
-            mixer_keep_save();
+            patch_keep_save();
         } else if (slot == 2u) {
             preset_mark(steps > 0);
         } else if (slot == 3u && favorites.filter != (uint32_t)(steps > 0)) {
@@ -580,18 +303,12 @@ static void edit_param(uint32_t slot, int32_t steps)
         return;
     }
     if ((act_cols() >> slot) & 1u) {                      /* an action's knob picks it (right) or drops it (left); */
-        if (pg->graph != GR_PATS)                         /* OCT+ does it (act_do) */
-            ui.act = steps > 0 ? (uint8_t)(slot + 1u) : ui.act == slot + 1u ? 0u : ui.act;
+        ui.act = steps > 0 ? (uint8_t)(slot + 1u) : ui.act == slot + 1u ? 0u : ui.act;
         return;
     }
     if (pg->graph == GR_USER) {                           /* KNOB 1 the slot */
         if (slot == 0u)
             ui.uslot = (uint8_t)clamp((int32_t)ui.uslot + steps, 0, UP_SLOTS - 1);
-        return;
-    }
-    if (pg->graph == GR_PATS) {                          /* KNOB 1 the pattern */
-        if (slot == 0u)
-            ui.ppick = (uint8_t)clamp((int32_t)pat_pick() + steps, 0, (int32_t)pat_count() - 1);
         return;
     }
     if (pg->graph == GR_MOD && slot == 0u) {             /* MOD: KNOB 1 the slot, 2..4 its SRC DST AMT */
@@ -615,7 +332,6 @@ static void edit_param(uint32_t slot, int32_t steps)
     v = param_turn(d, *vp, slot < 4u ? accel(slot, steps, d->fmt == F_ENUM ? 0 : d->max - d->min)
                                      : smk_home_accel(slot, steps, d->fmt == F_ENUM ? 0 : d->max - d->min));
     *vp = (int16_t)v;
-    if (pg->scope != SC_GLOBAL) motion_capture(TSEL, (uint32_t)(vp - TSEL->p), *vp);
 }
 
 /* OCT+ on an action page: the picked action. A load stays picked (browse and load again); the others
@@ -625,32 +341,8 @@ static void act_do(void)
     uint32_t c = act_col(), id, k = (uint32_t)song.g[G_SLOT] - 1u;
     if (!c--)
         return;
-    if (cur_page()->graph == GR_MOTION) {
-        if (chain_busy()) { ui_message("STOP TO EDIT"); return; }
-        confirm_open(CF_CLEAR_MOTION, song.sel);
-        return;
-    }
     if (cur_page()->graph == GR_TOOLS) {
-        if (chain_busy()) { ui_message("STOP TO EDIT"); return; }
-        if (!act_ready()) {                               /* nothing there to clear or delete */
-            ui_message(c == 2u ? "NOTHING TO DELETE" : "NOTHING TO CLEAR");
-            return;
-        }
-        confirm_open(c == 0u ? CF_CLEAR_SEQ : c == 1u ? CF_INIT_SOUND :
-                     c == 2u ? CF_DEL_ROW : CF_CLEAR_SONG, c == 2u ? ui.song_row : song.sel);
-        return;
-    }
-    if (cur_page()->graph == GR_SONG) {
-        if (song.playing || chain_busy()) transport_req = 2;
-        else chain_play_ui();
-        return;
-    }
-    if (cur_page()->graph == GR_PATS) {
-        if (chain_busy()) { ui_message("STOP TO EDIT"); return; }
-        if (pat_needs_confirm(TSEL))                      /* the user's steps: the dialog */
-            confirm_open(CF_LOAD_PAT, song.sel);
-        else                                              /* empty, or a pattern loaded and untouched */
-            pat_load_ui(TSEL, pat_pick());
+        confirm_open(CF_INIT_SOUND, song.sel);
         return;
     }
     if (cur_page()->graph == GR_USER) {                   /* 1 LOAD, 2 ERASE, 3 SAVE (the NAME screen first) */
@@ -683,10 +375,7 @@ static void act_do(void)
         else
             name_open(NK_PROJ_SAVE, k);
         break;
-    case G_CLRSEQ:
-        if (chain_busy()) { ui_message("STOP TO EDIT"); break; }
-        confirm_open(CF_CLEAR_SEQ, song.sel);
-        break;
+    case G_INFO:                                          /* DIAGNOSTICS: its own read-only page (ui_diag.c) */
     case G_INFO:                                          /* DIAGNOSTICS: its own read-only page (ui_diag.c) */
         ui.menu = 3;
         ui.force = 1;
@@ -719,66 +408,18 @@ static uint32_t oct_taps(uint32_t pressed, int here)
     return tap;
 }
 
-/* SEQ step entry, acid style: the keys pressed together (POLY: up to 4 notes, MONO:
- * the last one) become the cursor step; releasing all keys moves on. With CHRD on a key
- * writes what it sounds, as live recording does: POLY its chord, MONO the chord's root */
-static void seq_entry(uint32_t pressed)
-{
-    track_t *t = TSEL;
-    step_t *st = &t->step[ui.cursor];
-    uint32_t k;
-    for (k = 0; k < 27u; k++) {
-        uint8_t ch[CHORD_MAX];
-        int32_t r;
-        uint16_t mask;
-        uint32_t note, n, i, j;
-        if (!((pressed >> k) & 1u))
-            continue;
-        note = kb_map(t, k);
-        if (note == KB_SILENT)
-            continue;
-        if (!ui.entry_open) {
-            ui.entry_open = 1;
-            st->n = 0;
-            st->time = ST_NOTE;
-        }
-        n = chord_make(t, note, ch, &r, &mask);        /* (CHRD OFF, a kit: the note alone; MONO: the root) */
-        if (t->p[P_VOICE] && !ENGINES[t->engine]->oneshot) {   /* (drums: hits stack as a chord) */
-            st->note[0] = ch[0];
-            st->n = 1;
-        } else {
-            for (i = 0; i < n && st->n < 4u; i++) {
-                for (j = 0; j < st->n && st->note[j] != ch[i]; j++)
-                    ;
-                if (j == st->n)
-                    st->note[st->n++] = ch[i];
-            }
-        }
-        last_note = (uint8_t)note;
-    }
-    if (ui.entry_open && !(fm1_in.notes & ~kb_layer))
-        cursor_set(ui.cursor + 1);
-}
+static void seq_entry(uint32_t pressed) { (void)pressed; }
 
-/* Discussions #92 / #94: the PRESETS knob by page (the menu, a dialog, NAME and the layers: ui_input before this).
- *   SEQ pages that show the steps (STEP and the DRUM grid, PATTERN, CHANCE, MOTION): the step cursor, as STEP's KNOB 1
- *     (a sound load there would drop the track's motion: never)
- *   the list / action pages USER, PROJECT, PHRASES, SONG: the selection, as their KNOB 1; TOOLS: nothing
- *   HOME, PRESETS and every other page (EDIT, ENV, LFO, FX, SCL, ARP, MIXER, GLOBAL, ...): the selected track's
- *     sound, one list over every engine, then the used user presets (preset_step). A sound load keeps the steps
- *     (SAVE held undoes it). Up to 1.0.3 it did that on HOME and PRESETS only */
 static void presets_turn(int32_t s)
 {
     const page_t *pg = cur_page();
     uint32_t g = pg->graph;
     if (ui.home || g == GR_BROWSE) {
         preset_step(s);
-    } else if (g == GR_ROLL || g == GR_CHANCE || g == GR_USER || g == GR_SLOTS || g == GR_PATS || g == GR_SONG) {
-        edit_param(0, s);                                 /* KNOB 1's (STEP: STOP TO EDIT while a song plays) */
+    } else if (g == GR_USER || g == GR_SLOTS) {
+        edit_param(0, s);
         ui.hot_col = 0;
         ui.hot_t = 40;
-    } else if (pg->fam == FAM_SEQ && (g == GR_STEPS || g == GR_MOTION)) {
-        cursor_set(ui.cursor + s);                        /* (PATTERN draws it; MOTION: STEP shows it) */
     } else if (g != GR_TOOLS) {
         preset_step(s);
     }
@@ -828,15 +469,8 @@ static int page_tap(uint32_t b)
 {
     uint32_t f;
     if (b == B_GLO) {
-        open_global();                                  /* MIXER -> GLOBAL -> SYSTEM -> MIXER */
+        open_global();                                  /* GLOBAL <-> SYSTEM */
         return 0;
-    }
-    if (b == B_EDIT && song.seq_mode && !ui.home && cur_page()->graph == GR_ROLL) {   /* STEP: EDIT clears the step */
-        if (chain_busy()) { ui_message("STOP TO EDIT"); return 1; }
-        step_clear(&TSEL->step[ui.cursor]);
-        cursor_set(ui.cursor + 1);
-        ui_message("STEP CLEARED");
-        return 1;
     }
     if (b == B_EDIT && !ui.home && (cur_page()->graph == GR_USER || cur_page()->graph == GR_SLOTS)) {
         name_rename();                                  /* SAVE > USER / PROJECT: EDIT renames the slot */
@@ -913,7 +547,6 @@ static void ui_notices(void)
 {
     static uint32_t midi_t, midi_last;
     sample_notice();
-    if (motion_full) { motion_full = 0; ui_message("AUTOMATION FULL"); }
     if (midi_hint) {                                    /* MIDI notes into a track that is not selected */
         uint32_t h = midi_hint;
         midi_hint = 0;
@@ -1104,6 +737,7 @@ static void smk_faders(void)
     uint32_t i;
     if (smk_ctrl)
         return;
+    /* Single-patch mode: fader 0 controls patch LEVEL (Commit 3C adds TONE & SPACE / ADSR bank toggle). */
     for (i = 0; i < 4u; i++) {
         int raw = smk_an[addr[i]];
         int d;
@@ -1117,8 +751,8 @@ static void smk_faders(void)
         if (d < 12)
             continue;
         held[i] = (int16_t)raw;
-        /* P3: the four faders are fixed to T1..T4 LEVEL in synth mode. */
-        smk_set_raw(&trk[i], P_LEVEL, raw);
+        if (i == 0u)
+            smk_set_raw(&trk[0], P_LEVEL, raw);
     }
 }
 
@@ -1333,7 +967,7 @@ static void ui_input(void)
             smk_kb_chord = 0;
         home = BT_NONE;
     }
-    uint32_t rec = btn_hold(&ui.rec_t0, B_REC, now, rec_hold_page());   /* (#91: held on SEQ: the clear) */
+    uint32_t rec = btn_hold(&ui.rec_t0, B_REC, now, rec_hold_page());
     uint32_t seq = btn_hold(&ui.seq_t0, B_SEQ, now, !ui.menu && !ui.confirm);
     uint32_t save = btn_hold(&ui.save_t0, B_SAVE, now, !ui.menu && !ui.confirm);   /* held: UNDO (ui.c undo_swap) */
     uint32_t oct;
@@ -1419,11 +1053,7 @@ static void ui_input(void)
         }
     }
     if (ui.menu || ui.confirm || name_on()) {
-        /* REC does nothing in the menu, a dialog or NAME (no transport start there) */
-    } else if (chain_busy() && rec == BT_HOLD) {
-        ui_message("STOP TO EDIT");
-    } else if (chain_busy() && rec != BT_NONE) {
-        ui_message("STOP TO RECORD");
+        /* REC does nothing in the menu, a dialog or NAME */
     } else if (rec == BT_HOLD) {
         rec_hold_clear();
     } else if (rec == BT_TAP) {
@@ -1443,16 +1073,13 @@ static void ui_input(void)
     if (name_on() && !ui.confirm) {                     /* NAME: the keys type, KNOB 1 / 2, OCT+ / OCT- (ui_name.c); */
         if (ui.save_t0)                                 /* SAVE does nothing */
             ui.save_t0 |= 2u;
-        if (((pressed >> panel.btn[B_PLAY]) & 1u) && (song.playing || chain_busy()))
-            transport_req = 2;                          /* PLAY stops a transport started meanwhile (MIDI Start, the
-                                                         * editor) so the name can be saved; it never starts one */
+        if (((pressed >> panel.btn[B_PLAY]) & 1u) && song.playing)
+            transport_req = 2;                          /* PLAY stops a transport started meanwhile */
         ui.pg_down = 0;
         name_input(notes, oct);
         return;
     }
-    if (save == BT_HOLD && chain_busy())
-        ui_message("STOP TO UNDO");
-    else if (save == BT_HOLD && !ui.home && cur_page()->fam == FAM_SAVE)
+    if (save == BT_HOLD && !ui.home && cur_page()->fam == FAM_SAVE)
         undo_swap();                                    /* on the SAVE pages PATCH held is still the undo */
     else if (save == BT_HOLD)                           /* P5d: everywhere else it jumps to Performance */
         open_perf();
@@ -1469,43 +1096,16 @@ static void ui_input(void)
                 name_open(NK_USER_SAVE, ui.confirm_trk);
             } else if (kind == CF_ERASE_USER) {
                 up_ui(1u, ui.confirm_trk);
-            } else if (kind == CF_LOAD_PAT) {
-                pat_load_ui(&trk[ui.confirm_trk % NTRK], pat_pick());
-                str_cpy(ui.msg2, "[PATCH] HOLD TO UNDO", sizeof ui.msg2);
-            } else if (kind == CF_CLEAR_MOTION) {
-                track_t *t = &trk[ui.confirm_trk % NTRK];
-                if (!chain_busy()) { load_begin(t, UNDO_PAT); motion_clear(t); load_end(t); ui_message("AUTOMATION CLEARED"); }
-            } else if (kind == CF_DEL_ROW) {
-                uint32_t r = ui.confirm_trk;
-                if (!chain_busy() && r < chain_config.count) {
-                    for (; r + 1u < chain_config.count; r++) chain_config.row[r] = chain_config.row[r + 1u];
-                    chain_config.count--;
-                    if (ui.song_row > chain_config.count) ui.song_row = chain_config.count;
-                    ui_message("ROW DELETED");
-                }
-            } else if (kind == CF_CLEAR_SONG) {
-                if (!chain_busy()) { chain_defaults(&chain_config); ui.song_row = 0; ui_message("SONG CLEARED"); }
             } else if (kind == CF_INIT_SOUND) {
-                if (!chain_busy()) { set_engine(TSEL->eng_req); ui_message("SOUND INIT"); }
+                set_engine(TSEL->eng_req);
+                ui_message("SOUND INIT");
             } else if (kind == CF_TEST) {
-                sk_test_start();                        /* MENU > TEST: the device's QA screen (no return) or
-                                                         * the companion's roast; nothing else runs */
+                sk_test_start();
             } else if (kind == CF_UBOOT) {
-                menu_uboot_enter();                     /* MENU > UPDATE / the 5 s hold, now confirmed */
+                menu_uboot_enter();
             } else {
-                track_t *t = &trk[ui.confirm_trk % NTRK];
-                load_begin(t, UNDO_PAT);
-                track_defaults_steps(t);
-                load_end(t);
-                t->nheld = 0;                           /* and the latched arp chord */
-                t->arp_phys = 0;
-                if (kind == CF_CLEAR_TRK) {
-                    char b[12] = "1 CLEARED";
-                    b[0] = (char)('1' + ui.confirm_trk);
-                    ui_say("TRACK ", b);
-                } else {
-                    ui_message("PATTERN CLEARED");
-                }
+                set_engine(TSEL->eng_req);
+                ui_message("SOUND INIT");
             }
         } else if (oct & 1u) {
             if (ui.confirm == CF_TEST) {             /* the TEST dialog opened from the menu: back to that row
@@ -1530,10 +1130,10 @@ static void ui_input(void)
     if (lytap)                                          /* a layer's button acts on release (held: the layer) */
         layer_tap(lytap);
     if (seq == BT_HOLD) {
-        for (k = 0; k < NPAGES; k++) if (PAGES[k].graph == GR_SONG) break;
-        ui.home = 0; ui.page = (uint8_t)k; page_entered();
+        for (k = 0; k < NPAGES; k++) if (PAGES[k].graph == GR_USER) break;
+        if (k < NPAGES) { ui.home = 0; ui.page = (uint8_t)k; page_entered(); }
     } else if (seq == BT_TAP) {
-        open_family(FAM_SEQ);
+        open_perf();
     }
     if (home == BT_TAP) {                               /* on HOME: the other musician bank */
         if (!ui.home || ui.lock)                        /* a page or a locked layer: HOME, as before */
@@ -1550,12 +1150,7 @@ static void ui_input(void)
         case B_PLAY:
             if (layer_play())                           /* (GLO held: RESTART) */
                 break;
-            if (song.playing || chain_busy())
-                transport_req = 2;
-            else if (!ui.home && cur_page()->graph == GR_SONG)
-                chain_play_ui();
-            else
-                transport_req = 1;
+            transport_req = song.playing ? 2 : 1;
             break;
         case B_SEQ:
         case B_REC:                                     /* tap / hold: above */
@@ -1591,22 +1186,14 @@ static void ui_input(void)
     if (act_cols() && (oct & 2u)) {                     /* action pages: OCT+ does the picked action, */
         act_do();
     } else if (act_cols() && (oct & 1u)) {              /* OCT- drops it, or (none picked) goes HOME */
-        if (cur_page()->graph != GR_PATS && ui.act)
+        if (ui.act)
             ui.act = 0;
         else
             go_home();
     }
-    song.grid = (uint8_t)keys_mode();                 /* (seq.c: the keys are the grid's) */
-    if (song.grid) {
+    song.grid = (uint8_t)keys_mode();
+    if (song.grid)
         grid_keys(notes);
-    } else if (song.seq_mode && cur_page()->graph == GR_ROLL) {   /* STEP (not CHANCE: its knobs only) */
-        if (live_rec_sel())                             /* armed and playing: the keys record live, */
-            ui.entry_open = 0;                          /* not into the cursor step too */
-        else if (!chain_busy())
-            seq_entry(notes);
-        else if (notes)
-            ui_message("STOP TO EDIT");
-    }
 
     /* #102: the knobs a layer took above are not read again here. The TIMER5 scan (10 kHz) counts detents while this
      * pass runs, so one landing after the layer's read went to the page as well: KNOB 1..4 edited the layer's control
@@ -1641,7 +1228,6 @@ static void ui_input(void)
                 ui.hot_t = 40;
             }
             *vp = (int16_t)param_turn(d, *vp, smk_home_accel(k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
-            motion_capture(TSEL, (uint32_t)(vp - TSEL->p), *vp);
         }
     }
     /* P5h: the printed knobs ARE the page, left to right — KNOB 1..8 = card 1..8, every page, every
@@ -1654,9 +1240,8 @@ static void ui_input(void)
             int16_t *hv;
             if ((s = panel_knob(k)) == 0)
                 continue;
-            if (pg->scope == SC_STEP || pg->scope == SC_TRK || page_desc(pg, k, &hv) ||
-                ((pg->graph == GR_USER || pg->graph == GR_MOD || pg->graph == GR_PATS) && k == 0u)
-                || pg->graph == GR_SONG) {
+            if (page_desc(pg, k, &hv) ||
+                ((pg->graph == GR_USER || pg->graph == GR_MOD) && k == 0u)) {
                 ui.hot_col = (uint8_t)k;
                 ui.hot_t = 40;
             }
@@ -2313,9 +1898,8 @@ static void sk_test_mode(void)
                 input_off(TSEL, pad_held_note[i]);
                 pad_held_note[i] = 0;
             }
-            if (((ed >> i) & 1u) && (a->act == PAD_HIT || a->act == PAD_LANE))
-                pad_strike(i, TSEL, a->act == PAD_HIT ? a->param
-                                                      : DRUM_LANE_NOTE[a->param % NLANE]);
+            if (((ed >> i) & 1u) && a->act == PAD_HIT)
+                pad_strike(i, TSEL, a->param);
         }
         if (tm_poll())
             tm_draw();

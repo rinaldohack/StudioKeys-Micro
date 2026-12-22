@@ -3,30 +3,20 @@
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion */
 /* Host test of the UI (firmware/src/ui*.c with the sound sources of hostsim.c;
  * the display and the HAL are stubs, the buttons and knobs are driven through them):
- *   SOUNDS     a sound load (PRESETS knob / page, TOOLS INIT, user preset) changes the sound only: the
- *              steps, LEN DIV SWING GATE, ARP, SCL, the SLICER and the mix stay the track's. Power-on:
- *              every sequencer empty.
- *   PATTERNS   SEQ > PATTERNS: KNOB 1 PAT (factory patterns, then user presets that hold one), OCT+
- *              LOAD; over the user's steps the REPLACE? dialog (OCT- / OCT+); the PRESETS hint.
- *   UNDO       a load keeps a copy of the track; SAVE held swaps back what the loads changed (again:
+ *   SOUNDS     a sound load (the PATCH page's browse card, TOOLS INIT, user preset) changes the sound
+ *              only: the ARP, SCL, the SLICER and the mix (LEVEL PAN DLY REV) stay the patch's.
+ *   UNDO       a load keeps a copy of the patch; SAVE held swaps back what the loads changed (again:
  *              redo); browsing keeps the copy from before the first load; power-on and projects: none.
- *   REC        a tap on every screen arms the selected track and starts PLAY, without navigation.
- *              Long REC never clears. On STEP, armed and playing: keys do not write the
- *              cursor step. With the ARP on, the arp's notes are recorded, not the keys.
- *   MIDI IN    GLO > SYSTEM ROUT: CH1-4 (channels 5..16 ignored) / SEL, note-offs follow their note-ons.
+ *   PAGES      the one patch's page set: GLO cycles GLOBAL <-> SYSTEM, no MIXER; the sequencer,
+ *              TRACKS and song pages are gone with NPART = 1.
+ *   MIDI IN    GLO > SYSTEM ROUT: the patch's channel / SEL, note-offs follow their note-ons.
  *   SAVE       refused while playing ("STOP TO SAVE"); a used slot asks OVERWRITE? (OCT+ / OCT-).
- *   ACTIONS    PATTERNS, USER, PROJECT, TOOLS: the knobs pick, OCT+ does it, OCT- cancels or goes
+ *   ACTIONS    USER, PROJECT, TOOLS: the knobs pick, OCT+ does it, OCT- cancels or goes
  *              HOME, on release, never both together; the OCT LEDs (OCT- lit, OCT+ blinks).
- *   TRACKS     the PRESETS knob does nothing there; KNOB 1 is MUTE.
- *   GRID       SEQ > STEP on a DRUM track: white keys toggle the selected lane's steps of the page, black
- *              keys 1..8 select the lane (and only they play), 9 held = ACC, 10 / 11 the page; KNOB 1..4 STEP
- *              LANE HIT ACC; the key LEDs (hits, the playhead inverted, the lane, ACC, the page keys); a step's
- *              GM notes shown on their lanes and made the lane's own by an edit; live recording into the grid
- *              (lane keys on the grid, GM keys elsewhere; other GM drums as notes; no TIE holds); 12 BEAT from
- *              PATTERNS fills the grid (undo); sound loads keep it, and other engines play it as GM notes.
+ *   LAYERS     the quick layers of the one patch: GLO edits LEVEL / PAN / DLY / REV, SCL, EDIT.
  *   ROLL       the rolling digits of the card values and the header BPM: strips only, the last frame static,
- *              direction, retarget, the snaps (fast turn, names, shape, page, track, palette, force).
- *   SOAK       #63: 150000 random frames (turns, pages, transport, REC / motion, wrapping clocks): no roll
+ *              direction, retarget, the snaps (fast turn, names, shape, page, palette, force).
+ *   SOAK       #63: 150000 random frames (turns, pages, transport, wrapping clocks): no roll
  *              outlives ROLL_FRAMES, the cards always equal a forced redraw once the rolls are over.
  *   DEBUG PORT #67: MENU > USB SERIAL OFF by default (audio + MIDI only, class 0) / ON presents the console:
  *              the menu, the settings, the descriptor at boot (built with the console, as the firmware: SKM_CDC).
@@ -135,8 +125,6 @@ static void ui_power_on(void)
     memset(trk, 0, sizeof trk);
     voices_reset();                               /* main.c skm_init: the arena starts free */
     memset(&song, 0, sizeof song);
-    memset(&chain, 0, sizeof chain);
-    chain_defaults(&chain_config);
     memset(&ui, 0, sizeof ui);
     memset(&nm, 0, sizeof nm);                    /* NAME closed, no project name */
     proj_name[0] = 0;
@@ -150,17 +138,12 @@ static void ui_power_on(void)
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;
     undo_depth++;
-    for (i = 0; i < NTRK; i++) {
+    for (i = 0; i < NTRK; i++) {                      /* main.c skm_init: the patch, its sound (no steps: NPART 1) */
         track_t *t = &trk[i];
         track_defaults(t);
         set_engine_of(t, TRK_DEF[i][0]);
         apply_preset_to(t, TRK_DEF[i][1]);
         t->engine = t->eng_req;
-        track_defaults_steps(t);
-        if (TRK_DEF[i][2])
-            load_pat16(t, PATTERNS[TRK_DEF[i][2] - 1u].note, PATTERNS[TRK_DEF[i][2] - 1u].flags);
-        pat_sig[i] = steps_sig(t);
-        pat_last[i] = TRK_DEF[i][2];
     }
     undo_depth--;
     song.sel = 0;
@@ -189,13 +172,8 @@ static void ui_power_on(void)
     perf_k[0] = perf_k[1] = perf_k[2] = perf_k[3] = 0;
     settings_hold = HOLD_DEF;
     fm1_in.buttons = fm1_in.notes = 0;
-    memset(&motion, 0, sizeof motion);                  /* (main.c: no motion at power-on) */
-    memset(motion_active, 0, sizeof motion_active);
-    motion_base_valid = motion_full = 0;
     memset(snd_said, 0, sizeof snd_said);               /* (.bss at power-on: nothing said yet) */
 }
-/* card slot drawn with MOTION's mark (ui_draw.c card_mot: its icon, or a long label in the theme colour) */
-static int card_motion(uint32_t slot) { return (card_mot >> slot) & 1u; }
 
 /* one UI frame (input, then the drawing on the stub display) */
 static void frame(void)
@@ -290,18 +268,6 @@ static uint8_t stored_note(uint32_t slot, uint32_t track, uint32_t step)
     return proj_import(&p, &proj_slot[slot], sizeof proj_slot[slot]) ? p.t[track].step[step].note[0] : 0;
 }
 static int msg_is(const char *s) { return ui.msg_t && str_eq(ui.msg, s); }
-static void my_steps(track_t *t)                  /* "recorded" steps */
-{
-    uint32_t i;
-    track_defaults_steps(t);
-    for (i = 0; i < 32u; i += 3u) {
-        t->step[i].note[0] = (uint8_t)(40 + i);
-        t->step[i].n = 1;
-        t->step[i].time = ST_NOTE;
-        t->step[i].vel = 99;
-    }
-    t->p[P_SLEN] = 32;
-}
 
 static void go_page(uint32_t graph)               /* the page that draws graph */
 {
@@ -313,16 +279,6 @@ static void go_page(uint32_t graph)               /* the page that draws graph *
     ui.page = (uint8_t)i;
     page_entered();
 }
-static int steps_are(const track_t *t, uint32_t n)  /* steps 1..16 = PATTERNS[n], 17..64 empty, LEN 16 */
-{
-    uint32_t i;
-    for (i = 0; i < NSTEP; i++) {
-        uint8_t want = i < 16u ? PATTERNS[n].note[i] : 0u;
-        if (t->step[i].note[0] != want || t->step[i].n != (want ? 1u : 0u))
-            return 0;
-    }
-    return t->p[P_SLEN] == 16;
-}
 /* the sound of a track: engine, preset and the parameters that are not the track's own (param_kept) */
 static int same_sound(const track_t *a, const track_t *b)
 {
@@ -333,20 +289,17 @@ static int same_sound(const track_t *a, const track_t *b)
     return a->eng_req == b->eng_req && a->preset == b->preset;
 }
 
-/* sounds never touch the steps; the arp, the scale, the SLICER and the pattern parameters are the track's */
+/* sounds never touch the mix; the arp, the scale and the SLICER stay the patch's own */
 static int test_sound_loads(void)
 {
     int bad = 0;
-    uint32_t i, empty = 1;
+    uint32_t i;
     track_t *t = &trk[0], before;
     ui_power_on();
-    for (i = 0; i < NTRK; i++)
-        empty &= (uint32_t)seq_is_empty(&trk[i]);
-    bad += check("power-on: the four sounds, every sequencer empty, no undo copy", empty && undo.trk == 0 && undo_depth == 0 &&
-                 trk[3].eng_req == ENGI_SAMPLE && trk[0].preset == TRK_DEF[0][1]);
-    my_steps(t);
+    bad += check("power-on: the one patch, its default sound, no undo copy", NTRK == 1u && seq_is_empty(t) &&
+                 undo.trk == 0 && undo_depth == 0 && trk[0].eng_req == TRK_DEF[0][0] && trk[0].preset == TRK_DEF[0][1]);
     t->p[P_E0 + 1] = 77;                          /* a sound edit */
-    t->p[P_AMODE] = 2;                            /* and the track's own settings */
+    t->p[P_AMODE] = 2;                            /* and the patch's own settings */
     t->p[P_AOCT] = 3;
     t->p[P_SCALE] = 2;
     t->p[P_TRANS] = 5;
@@ -355,13 +308,12 @@ static int test_sound_loads(void)
     t->p[P_SDIV] = 1;
     t->p[P_LEVEL] = 90;
     before = *t;
-    ui.home = 0;                                  /* HOME's eight encoders are the sound; PRESETS browses off HOME */
+    ui.home = 0;                                  /* HOME's eight encoders are the sound; PATCH browses off HOME */
     preset_turn( 1);
-    bad += check("PRESETS on HOME loads the sound: steps, LEN, DIV untouched", t->preset == (uint8_t)((before.preset + 1u) % ENGINES[0]->npresets) &&
-                 !memcmp(t->step, before.step, sizeof t->step) && t->p[P_SLEN] == 32 && t->p[P_SDIV] == 1);
-    bad += check("..ARP, SCL, the SLICER and the mix stay the track's", t->p[P_AMODE] == 2 && t->p[P_AOCT] == 3 && t->p[P_SCALE] == 2 &&
+    bad += check("browsing loads the sound: the mix (LEVEL) and DIV untouched", t->preset == (uint8_t)((before.preset + 1u) % ENGINES[0]->npresets) &&
+                 t->p[P_SDIV] == 1 && t->p[P_LEVEL] == 90);
+    bad += check("..ARP, SCL, the SLICER and the mix stay the patch's", t->p[P_AMODE] == 2 && t->p[P_AOCT] == 3 && t->p[P_SCALE] == 2 &&
                  t->p[P_TRANS] == 5 && t->p[P_SLCR] == SL_GATE && t->p[P_SLPAT] == 4 && t->p[P_LEVEL] == 90);
-    bad += check("..and no warning about the sequence", !msg_is("T1 SEQ REPLACED"));
     for (i = 0; i < ENGINES[0]->npresets; i++)
         if (str_eq(ENGINES[0]->presets[i].name, "RAVE"))
             break;
@@ -375,50 +327,41 @@ static int test_sound_loads(void)
     for (i = 0; i < 4u * ENGINES[0]->npresets && t->eng_req == before.eng_req; i++)   /* on, into the next engine */
         preset_turn( 1);
     preset_turn( 1);                               /* the engine change lands on the next frame after the wrap */
-    bad += check("browsing on, into another engine: the steps still untouched", t->eng_req != before.eng_req &&
-                 !memcmp(t->step, before.step, sizeof t->step) && t->p[P_AMODE] == 2);
+    bad += check("browsing on, into another engine: the patch's settings stay", t->eng_req != before.eng_req &&
+                 t->p[P_AMODE] == 2);
     bad += check("browsing keeps the copy from before the first load", undo.trk == 1u && undo.what == UNDO_SOUND &&
                  undo.p[P_E0 + 1] == before.p[P_E0 + 1] && undo.eng == before.eng_req && undo.preset == before.preset);
-    t->step[0].note[0] = 99;                      /* recorded after the loads */
+    t->p[P_E0 + 2] = 11;                          /* a sound edit after the loads */
     ui.home = 1;
     hold_save_undo();
-    bad += check("SAVE held: the sound back (UNDO/REDO T1); steps recorded since stay", same_sound(t, &before) &&
-                 t->step[0].note[0] == 99 && msg_is("UNDO/REDO T1"));
+    bad += check("SAVE held: the sound back (UNDO/REDO T1)", same_sound(t, &before) && msg_is("UNDO/REDO T1"));
     bad += check("SAVE held does not open the SAVE pages", ui.home);
     hold_save_undo();
-    bad += check("SAVE held again: the loads again (redo)", t->eng_req != before.eng_req && t->step[0].note[0] == 99);
+    bad += check("SAVE held again: the loads again (redo)", t->eng_req != before.eng_req);
     hold_save_undo();
     t->p[P_LEVEL] = 50;                           /* a mix change after the undo */
     ui.home = 0;
-    preset_turn( 1);                           /* a load after an undo copies the track as it is now */
+    preset_turn( 1);                           /* a load after an undo copies the patch as it is now */
     hold_save_undo();
     bad += check("a load after the undo: its own copy; the mix (LEVEL) is never swapped", same_sound(t, &before) && t->p[P_LEVEL] == 50);
     press(B_SAVE);
     bad += check("SAVE tap opens the SAVE pages (on release)", !ui.home && cur_page()->fam == FAM_SAVE);
-    /* TOOLS INIT, user preset load: the sound only, undoable; one copy for all tracks */
+    /* TOOLS INIT, user preset load: the sound only, undoable */
     ui_power_on();
-    my_steps(&trk[1]);
-    trk[1].p[P_SLCR] = SL_STUT;
-    before = trk[1];
-    track_select(1);
-    set_engine(trk[1].eng_req);                   /* TOOLS INIT */
-    bad += check("TOOLS INIT: the sound only (steps and SLICER kept), a copy of T2", undo.trk == 2u &&
-                 !memcmp(trk[1].step, before.step, sizeof before.step) && trk[1].p[P_SLCR] == SL_STUT);
-    track_select(0);
-    my_steps(&trk[0]);
+    trk[0].p[P_SLCR] = SL_STUT;
+    before = trk[0];
+    set_engine(trk[0].eng_req);                   /* TOOLS INIT */
+    bad += check("TOOLS INIT: the sound only (the SLICER kept), a copy of the patch", undo.trk == 1u &&
+                 trk[0].p[P_SLCR] == before.p[P_SLCR] && trk[0].p[P_SLCR] == SL_STUT);
     trk[0].p[P_SDIV] = 2;
     up_store(3, "MINE");
-    bad += check("a user preset keeps its pattern in the record (format unchanged)", up_has_pat(3) && up_rec(3)->note[0] == 40);
     trk[0].p[P_SDIV] = 0;
-    track_defaults_steps(&trk[0]);
-    trk[0].step[5].note[0] = 33;
-    trk[0].step[5].n = 1;
     before = trk[0];
     up_load(3);
-    bad += check("a user preset load: the sound only (steps, DIV kept); the copy is now T1's", trk[0].user == 4u && undo.trk == 1u &&
-                 !memcmp(trk[0].step, before.step, sizeof before.step) && trk[0].p[P_SDIV] == 0);
+    bad += check("a user preset load: the sound only (DIV kept); the copy is the patch's", trk[0].user == 4u && undo.trk == 1u &&
+                 trk[0].p[P_SDIV] == 0);
     undo_swap();
-    bad += check("undo of a user preset load", trk[0].user == 0 && !memcmp(trk[0].step, before.step, sizeof before.step));
+    bad += check("undo of a user preset load", trk[0].user == 0 && same_sound(&trk[0], &before));
     /* project load: no copy, and the old one is gone */
     project_save(1);
     up_load(3);
@@ -457,21 +400,18 @@ static int test_sound_loads(void)
                      sd->max == SMP_NSETS + SMP_USER_SLOTS - 1 &&
                      enum_orig(&ENGINES[8]->edit[0], SMP_SET_PERC) == 6 && SMP_SETS[SMP_SET_PERC].z0 == SMP_SETS[6].z0);
     }
-    host_legacy_sample_perc(t);                /* SAMPLE PERC (SET 4, retired after 1.0.2): every load gives DRUM */
+    host_legacy_sample_perc(t);                /* SAMPLE PERC (SET 4, retired after 1.0.2): every load gives SAMPLE 0 */
     t->preset = 4;                             /* a project written before the factory removal */
-    my_steps(t);
     t->p[P_LEVEL] = 71;
     t->p[P_REV] = 33;
     before = *t;
     project_save(0);
     apply_preset_to(t, 0);
-    track_defaults_steps(t);
     project_load(0);
     bad += check("saved SAMPLE PERC project: SAMPLE set 0 (DRUM retired, Stage 3), the rest of the sound kept",
                  t->eng_req == ENGI_SAMPLE && t->p[P_E0] == 0 &&
-                 !memcmp(&t->p[P_ATK], &before.p[P_ATK], (P_E0 - P_ATK) * sizeof t->p[0]) &&
-                 !memcmp(t->step, before.step, sizeof t->step));
-    {   /* a user preset of SAMPLE PERC (UP_PUT from an older editor, or a bank read): DRUM, its kit */
+                 !memcmp(&t->p[P_ATK], &before.p[P_ATK], (P_E0 - P_ATK) * sizeof t->p[0]));
+    {   /* a user preset of SAMPLE PERC (UP_PUT from an older editor, or a bank read): SAMPLE set 0, its kit */
         up_rec_t r;
         int16_t keep[P_COUNT];
         uint32_t k;
@@ -485,7 +425,6 @@ static int test_sound_loads(void)
         *up_rec(7) = r;
         set_engine_of(t, 0);
         memcpy(keep, t->p, sizeof keep);
-        song.sel = (uint8_t)(t - trk);
         up_load(7);
         bad += check("SAMPLE PERC user preset: loads as SAMPLE set 0 (DRUM retired, Stage 3)",
                      t->eng_req == ENGI_SAMPLE && t->p[P_E0] == 0 && t->p[P_LEVEL] == keep[P_LEVEL]);
@@ -498,179 +437,34 @@ static int test_sound_loads(void)
     apply_preset_to(t, SMP_SET_PERC);             /* SAMPLE preset 4 (once PERC): the editor's PRESET, a favourite */
     bad += check("SAMPLE preset 4 (once PERC): SAMPLE set 0 (DRUM retired, Stage 3)", t->eng_req == ENGI_SAMPLE && t->p[P_E0] == 0);
     ui_power_on();
-    host_legacy_sample_perc(&trk[3]);
-    my_steps(&trk[3]);
-    trk[3].p[P_SDIV] = 3;
-    before = trk[3];
+    host_legacy_sample_perc(&trk[0]);
+    trk[0].p[P_SDIV] = 3;
     project_save(1);
     project_v6_t legacy = {0};
-    project_t decoded;
+    project_t decoded, again;
     proj_import(&decoded, &proj_slot[1], sizeof proj_slot[1]);
     legacy.magic = PROJ_MAGIC_V6; legacy.size = sizeof legacy;
-    legacy.parts = 0; legacy.phys = PROJ_PHYS;
+    legacy.parts = 0; legacy.phys = PROJ_PHYS;              /* track 4: the old GM drum part */
     memcpy(legacy.g, decoded.g, sizeof legacy.g);
-    for (uint32_t ti = 0; ti < NTRK; ti++) {
+    for (uint32_t ti = 0; ti < PROJ_DISK_TRKS; ti++) {
         memcpy(legacy.t[ti].p, decoded.t[ti].p, 61u * sizeof(int16_t));
         memcpy(legacy.t[ti].p + 61, decoded.t[ti].p + P_E0, 8u * sizeof(int16_t));
-        legacy.t[ti].engine = decoded.t[ti].engine; legacy.t[ti].preset = decoded.t[ti].preset;
+        legacy.t[ti].engine = ti == 3u ? 0u : decoded.t[ti].engine;   /* PERC kit on the drum part */
+        legacy.t[ti].preset = decoded.t[ti].preset;
         for (uint32_t st = 0; st < NSTEP; st++) memcpy(&legacy.t[ti].step[st], &decoded.t[ti].step[st], sizeof(step10_t));
     }
-    legacy.t[3].engine = 0;
     legacy.g[G_DRLVL] = 71; legacy.g[G_DRREV] = 43;
     legacy.g[G_RTYPE] = 10;                               /* (id 24 was the GM drum part's MIDI channel: 10) */
     legacy.sum = proj_hash(&legacy, offsetof(project_v6_t, sum));
     memcpy(&proj_slot[1], &legacy, sizeof legacy);
     project_load(1);
-    bad += check("old GM projects (the drum part) load as SAMPLE set 0 (Stage 3), their mix and steps kept",
-                 trk[3].eng_req == ENGI_SAMPLE && trk[3].p[P_E0] == 0 &&
-                 trk[3].p[P_LEVEL] == 71 && trk[3].p[P_REV] == 43 && trk[3].p[P_SDIV] == 3 &&
-                 !memcmp(trk[3].step, before.step, sizeof trk[3].step));
-    bad += check("  its old drum channel (10, in id 24) loads as REVERB TYPE ROOM", song.g[G_RTYPE] == 0);
+    bad += check("old GM projects (the drum part): it loads as SAMPLE set 0 (Stage 3), its mix kept",
+                 proj_import(&again, &proj_slot[1], sizeof proj_slot[1]) &&
+                 again.t[3].engine == ENGI_SAMPLE && again.t[3].p[P_E0] == 0 &&
+                 again.t[3].p[P_LEVEL] == 71 && again.t[3].p[P_REV] == 43);
+    bad += check("  the load takes the first part as the patch; its old drum channel (10, in id 24) reads as REVERB TYPE ROOM",
+                 song.sel == 0 && song.g[G_RTYPE] == 0);
     printf("ui: undo copy %u bytes\n", (unsigned)sizeof undo);
-    return bad;
-}
-
-/* SEQ > PATTERNS: K1 PAT, OCT+ LOAD; the dialog over the user's steps; undo */
-static int test_patterns(void)
-{
-    int bad = 0;
-    track_t *t = &trk[0], before;
-    ui_power_on();
-    go_page(GR_PATS);
-    bad += check("SEQ > PHRASES is a SEQ page", cur_page()->fam == FAM_SEQ && str_eq(cur_page()->title, "PHRASES") &&
-                 song.seq_mode);
-    before = *t;
-    turn(EN_K2, 1);
-    bad += check("KNOB 2 loads nothing (the knobs only pick)", seq_is_empty(t) && ui.confirm == CF_NONE);
-    press(B_OCTUP);                               /* LOAD 01 ACID into the empty sequencer */
-    bad += check("LOAD into an empty sequencer: at once, LOADED 01 ACID", ui.confirm == CF_NONE && steps_are(t, 0) &&
-                 msg_is("LOADED 01 ACID"));
-    bad += check("..the sound and the track's settings untouched", same_sound(t, &before) && t->p[P_SDIV] == before.p[P_SDIV] &&
-                 t->p[P_AMODE] == before.p[P_AMODE]);
-    turn(EN_K1, 2);
-    press(B_OCTUP);
-    bad += check("a loaded pattern, untouched: the next one without asking (03 MELODY)", ui.confirm == CF_NONE && steps_are(t, 2) &&
-                 msg_is("LOADED 03 MELODY"));
-    hold_save_undo();
-    bad += check("SAVE held: back past both loads (empty again), the sound untouched", seq_is_empty(t) && same_sound(t, &before) &&
-                 t->p[P_SLEN] == before.p[P_SLEN]);
-    hold_save_undo();                                 /* redo */
-    t->step[3].note[0] = 70;                      /* an edit: the user's steps now */
-    t->step[3].n = 1;
-    t->step[3].time = ST_NOTE;
-    press(B_OCTUP);
-    bad += check("edited steps: the REPLACE T1 SEQUENCE? dialog", ui.confirm == CF_LOAD_PAT && ui.confirm_trk == 0u &&
-                 t->step[3].note[0] == 70);
-    press(B_OCTDN);
-    bad += check("OCT- keeps them", ui.confirm == CF_NONE && t->step[3].note[0] == 70);
-    my_steps(t);
-    before = *t;
-    turn(EN_K1, 9);                               /* 12 BEAT */
-    press(B_OCTUP);
-    press(B_OCTUP);
-    bad += check("OCT+ loads (12 BEAT), then HOLD SAVE: UNDO", ui.confirm == CF_NONE && steps_are(t, 11) &&
-                 msg_is("LOADED 12 BEAT") && str_eq(ui.msg2, "[PATCH] HOLD TO UNDO"));
-    hold_save_undo();
-    bad += check("SAVE held: the user's steps and LEN back", !memcmp(t->step, before.step, sizeof t->step) && t->p[P_SLEN] == 32);
-    /* a user preset's pattern: listed after the factory ones as U06, with its LEN DIV SWING GATE */
-    t->p[P_SDIV] = 2;
-    t->p[P_SSWING] = 40;
-    up_store(5, "UPAT");
-    t->p[P_SDIV] = 0;
-    t->p[P_SSWING] = 0;
-    up_store(6, "NOPAT");
-    memset(up_rec(6)->note, 0, sizeof up_rec(6)->note);   /* .. a record with no pattern: not listed */
-    bad += check("user presets with a pattern are listed after the factory ones", pat_count() == NPATTERNS + 1u);
-    track_defaults_steps(t);
-    turn(EN_K1, 20);                              /* (to the end of the list) */
-    press(B_OCTUP);
-    bad += check("LOAD U06: its 16 steps, LEN 16 (at most), DIV and SWING", msg_is("LOADED U06 UPAT") && t->step[0].note[0] == 40 &&
-                 t->step[3].note[0] == 43 && !t->step[30].n && t->p[P_SLEN] == 16 && t->p[P_SDIV] == 2 && t->p[P_SSWING] == 40);
-    /* a project's steps count as the user's */
-    project_save(2);
-    project_load(2);
-    press(B_OCTUP);
-    bad += check("over a project's steps: the dialog", ui.confirm == CF_LOAD_PAT);
-    press(B_OCTDN);
-    /* the hint: PRESETS page K3 PAT, and a load moves the pick there */
-    go_page(GR_BROWSE);
-    turn(EN_K1, 1);
-    bad += check("PRESETS: a factory preset's suggested pattern becomes the pick", preset_pat_hint() >= 0 &&
-                 ui.ppick == (uint8_t)preset_pat_hint());
-    return bad;
-}
-
-static int test_rec(void)
-{
-    static const uint8_t FAMS[3] = {FAM_TRK, FAM_SEQ, FAM_ARP};
-    int bad = 0;
-    uint32_t k;
-    for (k = 0; k < 3u; k++) {
-        ui_power_on();
-        track_select(2);
-        open_family(FAMS[k]);
-        press(B_REC);
-        bad += check(k == 0 ? "REC on TRACKS: arms the selected track, PLAY starts" :
-                     k == 1 ? "REC on SEQ: arms the selected track, PLAY starts" : "REC on ARP: arms the selected track, PLAY starts",
-                     song.rec == 4u && transport_req == 1u);
-        song.playing = 1;
-        transport_req = 0;
-        press(B_REC);
-        bad += check("REC again disarms (the transport runs on)", song.rec == 0u && transport_req == 0u);
-        hold(B_REC);
-        if (k == 1u)                                   /* #91: on SEQ a hold asks to clear; the arming stays */
-            bad += check("#91 REC held on SEQ > STEP: CLEAR T3 SEQUENCE? (or NOTHING TO CLEAR), not armed",
-                         song.rec == 0u && (seq_is_empty(&trk[2]) ? msg_is("NOTHING TO CLEAR") && !ui.confirm :
-                                                                     ui.confirm == CF_CLEAR_SEQ && ui.confirm_trk == 2u));
-        else
-            bad += check("REC held elsewhere remains record transport and never clears a pattern",
-                         ui.confirm == CF_NONE && song.rec == 4u);
-        ui.confirm = 0;
-    }
-    ui_power_on();
-    press(B_REC);
-    bad += check("REC on HOME records without changing the screen", ui.home && song.rec == 1u && transport_req == 1u);
-    /* STEP page: armed + playing -> the keys record live only */
-    ui_power_on();
-    open_family(FAM_SEQ);
-    bad += check("SEQ opens STEP", cur_page()->scope == SC_STEP);
-    press(B_REC);
-    song.playing = 1;
-    transport_req = 0;
-    fm1_in.notes = host_notes = 1u << 7;
-    frame();
-    fm1_in.notes = 0;
-    frame();
-    bad += check("STEP, armed and playing: a key does not write the cursor step", !trk[0].step[0].n && ui.cursor == 0);
-    song.rec = 0;
-    fm1_in.notes = host_notes = 1u << 7;
-    frame();
-    fm1_in.notes = 0;
-    frame();
-    bad += check("STEP, not armed: the key writes the cursor step (and moves on)", trk[0].step[0].n == 1 && ui.cursor == 1);
-    /* ARP: the arp's notes are recorded, not the key */
-    ui_power_on();
-    {
-        track_t *t = &trk[0];
-        uint32_t i, n = 0, notes = 0;
-        t->engine = t->eng_req;
-        t->p[P_AMODE] = 1;
-        t->p[P_AOCT] = 2;
-        t->p[P_APROB] = 127;
-        song.rec = 1;
-        song.playing = 1;
-        input_on(t, 60, 100);
-        for (i = 0; i < NSTEP; i++)
-            n += t->step[i].n;
-        bad += check("ARP on: the key held is not recorded", n == 0);
-        arp_tick(t, 1);
-        for (i = 0; i < NSTEP; i++)
-            if (t->step[i].n)
-                notes = t->step[i].note[0];
-        bad += check("ARP on: the note the arp plays is recorded", notes == 60u);
-        t->p[P_AMODE] = 0;
-        input_off(t, 60);
-    }
     return bad;
 }
 
@@ -684,56 +478,32 @@ static uint32_t gated_notes(const track_t *t)
 static int test_midi(void)
 {
     int bad = 0;
-    track_t *a, *b;
     ui_power_on();
-    song.sel = 2;
     midi_hint = 0;
-    midi_event(0x90, 1, 60, 100); midi_event(0x90, 9, 61, 100);
-    bad += check("ROUT MULTI (default): channel 2 (part 1) -> trk0, channel 10 ignored",
-                 song.g[G_ROUTE] == 0 && midi_sel_on[1][60] == 1u && !midi_sel_on[9][61] && gated_notes(&trk[0]) && !gated_notes(&trk[2]));
-    bad += check("a note into another track tells the UI", midi_hint == 1u);
-    frame(); bad += check("MIDI IN -> T1 shown", msg_is("MIDI IN -> T1"));
-    song.g[G_ROUTE] = 1;
-    midi_event(0x80, 1, 60, 0); midi_event(0x90, 0, 62, 100);
-    bad += check("ROUT changes: note-off releases original owner, new note uses selection",
-                 !gated_notes(&trk[0]) && midi_sel_on[0][62] == 3u && midi_track(3) == &trk[2]);
-    song.sel = 1; midi_event(0x80, 0, 62, 0);
-    bad += check("note-off after selection follows the note-on's track", !midi_sel_on[0][62]);
-    midi_event(0x80, 9, 61, 0);
-    ui_power_on();
-    song.g[G_ROUTE] = 1;
-    midi_event(0x90, 0, 60, 100);
-    song.sel = 1;
-    midi_event(0x90, 0, 60, 100);
-    bad += check("same MIDI channel/pitch on a new selected track releases its old owner",
-                 !gated_notes(&trk[0]) && gated_notes(&trk[1]) && midi_sel_on[0][60] == 2u);
+    midi_event(0x90, 0, 60, 100); midi_event(0x90, 8, 61, 100);
+    bad += check("ROUT MULTI (the default): channel 1 (the keybed) plays the patch, the others are ignored",
+                 song.g[G_ROUTE] == 0 && midi_sel_on[0][60] == 1u && !midi_sel_on[8][61] && gated_notes(&trk[0]));
     midi_event(0x80, 0, 60, 0);
-    midi_event(0x80, 0, 60, 0);
-    bad += check("both note-offs after a MIDI ownership change leave neither track held",
-                 !gated_notes(&trk[0]) && !gated_notes(&trk[1]) && !midi_sel_on[0][60]);
-    ui_power_on();
-    song.sel = 2; song.g[G_ROUTE] = 1;
-    midi_event(0x90, 0, 61, 100);
-    song.g[G_ROUTE] = 0;
-    midi_event(0x90, 0, 61, 100);
-    midi_event(0x80, 0, 61, 0);
-    bad += check("same channel/pitch across a ROUT change cannot leave its previous part held",
-                 !gated_notes(&trk[2]) && !gated_notes(&trk[0]) && !midi_sel_on[0][61]);
-    {
-        uint32_t hold;
-        for (hold = 0; hold < 2u; hold++) {
-            ui_power_on();
-            song.g[G_ROUTE] = 1;
-            trk[0].p[P_AMODE] = 1; trk[0].p[P_AHOLD] = (int16_t)hold;
-            midi_event(0x90, 0, 60, 100);
-            song.sel = 1;
-            midi_event(0x90, 0, 60, 100);
-            bad += check("MIDI ownership transfer releases old ARP keys and respects explicit HOLD",
-                         !trk[0].arp_phys && trk[0].nheld == hold && midi_sel_on[0][60] == 2u);
-        }
+    bad += check("the note-off releases its own note-on", !gated_notes(&trk[0]) && !midi_sel_on[0][60]);
+    song.g[G_ROUTE] = 1;
+    midi_event(0x90, 0, 62, 100);
+    bad += check("ROUT SEL: every channel plays the patch", midi_sel_on[0][62] == 1u && gated_notes(&trk[0]));
+    {   /* the ROUT change between the notes lets go of what the ignored channels held */
+        midi_event(0x90, 4, 63, 100);
+        song.g[G_ROUTE] = 0;
+        events_block(CTL);
+        bad += check("SEL -> MULTI: the channels it now ignores are released", !midi_sel_on[4][63] && gated_notes(&trk[0]));
+        midi_event(0x80, 0, 62, 0);
     }
     ui_power_on();
-    trk[1].p[P_AMODE] = trk[1].p[P_AHOLD] = 1;
+    ui_power_on();
+    midi_event(0x90, 0, 60, 100);
+    midi_event(0x80, 0, 60, 0);
+    midi_event(0x80, 0, 60, 0);
+    bad += check("a repeated note-off leaves neither held notes nor a stale owner bit", !gated_notes(&trk[0]) && !midi_sel_on[0][60]);
+    ui_power_on();
+    song.g[G_ROUTE] = 1;
+    trk[0].p[P_AMODE] = trk[0].p[P_AHOLD] = 1;
     midi_event(0x90, 0, 60, 100);
     midi_event(0x90, 1, 64, 100);
     song.playing = 1;
@@ -744,7 +514,7 @@ static int test_midi(void)
         events_block(CTL);
         for (i = 0; i < VOICE_POOL; i++) held += vpool[i].part != VOICE_FREE && vpool[i].gate;
         bad += check("MIDI overflow releases held notes and latched ARP, keeps transport running",
-                     !held && !trk[1].nheld && !trk[1].arp_phys && !midi_sel_on[0][60] &&
+                     !held && !trk[0].nheld && !trk[0].arp_phys && !midi_sel_on[0][60] &&
                      !midi_sel_on[1][64] && !midi_in_overflow && mi_r == mi_w && song.playing);
         midi_in_event(0x643D9009u);
         events_block(CTL);
@@ -804,9 +574,6 @@ static int test_save(void)
     bad += check("a pending PLAY cannot save a project", !project_used(0) && msg_is("STOP TO SAVE"));
     bad += check("a pending PLAY cannot save a user preset", up_store(0, "X") == 2 && !up_used(0));
     transport_req = 0;
-    chain.armed = 1;
-    bad += check("a pending SONG cannot save a user preset", up_store(0, "X") == 2 && !up_used(0));
-    chain.armed = 0;
     song.playing = 1;
     for (i = 0; i < NPAGES; i++)
         if (PAGES[i].graph == GR_SLOTS)

@@ -574,16 +574,6 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
     uint32_t any = 0, i, mode = trk_vmode(t);
     if (t->p[P_MUTE])
         return;
-    if (t->xf_on || t->eng_req != t->engine) {          /* engine switch under way: after the fade */
-        for (i = 0; i < t->xp_n && t->xp_note[i] != note; i++)
-            ;
-        if (i == t->xp_n && t->xp_n < 4u)
-            t->xp_n++;
-        i = i < t->xp_n ? i : t->xp_n - 1u;             /* (full: the last one is replaced) */
-        t->xp_note[i] = (uint8_t)note;
-        t->xp_vel[i] = (uint8_t)vel;
-        return;
-    }
     mod_note(t, note, vel);                             /* the matrix's VEL / KEY / RAND */
     for (i = 0; i < VOICE_POOL; i++)
         any |= vpool[i].part == (uint8_t)(t - trk) && vpool[i].gate;
@@ -620,13 +610,7 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
 
 static void trk_note_off(track_t *t, uint32_t note)
 {
-    uint32_t i, k = 0, mode = trk_vmode(t);
-    for (i = 0; i < t->xp_n; i++)                       /* not sounding yet (engine switch): forget it */
-        if (t->xp_note[i] != note) {
-            t->xp_note[k] = t->xp_note[i];
-            t->xp_vel[k++] = t->xp_vel[i];
-        }
-    t->xp_n = (uint8_t)k;
+    uint32_t i, mode = trk_vmode(t);
     mono_remove(t, note);                              /* a mode change must not retain a released key */
     if (mode == V_POLY)
         t->mono_note = 0;                              /* (the mono lead is only the non-POLY modes': a
@@ -670,7 +654,6 @@ static void trk_all_off(track_t *t)
         }
     t->nmono = 0;
     t->mono_note = 0;
-    t->xp_n = 0;
     if (ENGINES[t->engine]->panic)                      /* an engine that owns its polyphony (INFECT) */
         ENGINES[t->engine]->panic(t);
 }
@@ -679,7 +662,7 @@ static void trk_all_off(track_t *t)
 static void (*patch_fx_kill_cb)(void);
 static int32_t midi_bend_q8[NTRK], midi_bend_target[NTRK];
 
-/* Instant patch kill: silence all voices of t (and engine-owned polyphony), drop ARP/mono/bend/crossfade,
+/* Instant patch kill: silence all voices of t (and engine-owned polyphony), drop ARP/mono/bend,
  * snap t->engine = eng_idx(t->eng_req), and invoke fx_kill() when registered. */
 static void patch_kill_voices(track_t *t)
 {
@@ -695,9 +678,6 @@ static void patch_kill_voices(track_t *t)
         ENGINES[t->engine]->panic(t);
     t->nmono = 0;
     t->mono_note = 0;
-    t->xp_n = 0;
-    t->xf_on = 0;
-    t->xf = 0;
     t->nheld = 0;
     t->arp_phys = 0;
     t->arp_note = 0;
@@ -710,8 +690,6 @@ static void patch_kill_voices(track_t *t)
     t->engine = eng_idx(t->eng_req);
     if (ENGINES[t->engine]->panic)
         ENGINES[t->engine]->panic(t);
-    for (i = 0; i < 12u; i++)
-        t->pe_old[i] = t->p[P_E0 + i];
     if (t->engine != ENGI_FM6)
         fm6_eff_drop(t);
     if (patch_fx_kill_cb)
@@ -719,18 +697,14 @@ static void patch_kill_voices(track_t *t)
 }
 
 /* Engine switch at block start: kill sounding voices and FX tails immediately (no crossfade). */
-#define XF_BLOCKS 4u
 static void engine_block(track_t *t)
 {
-    uint32_t i;
-    if (t->xf_on || t->eng_req != t->engine) {
+    if (t->eng_req != t->engine) {
         patch_kill_voices(t);
         return;
     }
     if (t->engine != ENGI_FM6)                          /* the audio-owned effective patch expires outside FM6 (#315) */
         fm6_eff_drop(t);
-    for (i = 0; i < 12u; i++)                          /* the engine's own values, for a later fade */
-        t->pe_old[i] = t->p[P_E0 + i];
 }
 
 /* one control tick (CTL samples) of the amplitude envelope; returns Q15 */
@@ -791,18 +765,12 @@ static uint32_t track_render(track_t *t, int32_t *out, int32_t *side, uint32_t n
     bend = midi_bend_q8[ti];
     bend16 = bend >= 0 ? bend / 16 : -((-bend + 15) / 16);
     bend_fine = (bend - bend16 * 16) * 2367 / 2560;
-    uint32_t nr = 0, fade = t->xf_on && t->xf;
-    int16_t pe_new[12];
+    uint32_t nr = 0;
     for (i = 0; i < n; i++)
         out[i] = 0;
     if (side)
         for (i = 0; i < n; i++)
             side[i] = 0;
-    if (fade)                                           /* engine switch: the old engine, its own values */
-        for (i = 0; i < 12u; i++) {
-            pe_new[i] = t->p[P_E0 + i];
-            t->p[P_E0 + i] = t->pe_old[i];
-        }
     track_lfo_tick(t);
     if (e->block)                                       /* the engine's per-part work (WHEEL: bars, rotor) */
         e->block(t);
@@ -830,8 +798,6 @@ static uint32_t track_render(track_t *t, int32_t *out, int32_t *side, uint32_t n
             m.amp1 = e->ownenv ? env : mulq15(env, v->vel * 258);
             if (p[P_LD_AMP])
                 m.amp1 = mulq15(m.amp1, 32767 - mulq15((lfo + 32768) >> 1, p[P_LD_AMP] * 258));
-            if (fade)                                   /* linear to 0 over the fade */
-                m.amp1 = m.amp1 * (int32_t)(t->xf - 1u) / (int32_t)XF_BLOCKS;
             m.amp0 = v->env_out;
             v->env_out = m.amp1;
         }
@@ -862,11 +828,6 @@ static uint32_t track_render(track_t *t, int32_t *out, int32_t *side, uint32_t n
         else
             e->render(t, v, out, n, &m);
         nr++;
-    }
-    if (fade) {
-        for (i = 0; i < 12u; i++)
-            t->p[P_E0 + i] = pe_new[i];
-        t->xf--;
     }
     return nr;
 }

@@ -40,18 +40,16 @@ static uint32_t hint_family_page(uint32_t fam)
     return i && i < NPAGES && PAGES[i].fam == fam && page_visible(i) ? i : page_first(fam);
 }
 
-/* GLO's own walk (open_global): MIXER -> GLOBAL -> MIXER, and from any other family the MIXER */
+/* GLO's own walk (open_global): GLOBAL -> SYSTEM -> GLOBAL */
 static uint32_t hint_global_page(void)
 {
     uint32_t i;
-    if (!ui.home && cur_page()->fam == FAM_TRK)
-        return page_first(FAM_GLO);
     if (!ui.home && cur_page()->fam == FAM_GLO) {
         for (i = ui.page + 1u; i < NPAGES && PAGES[i].fam != FAM_GLO; i++)
             ;
-        return i < NPAGES ? i : page_first(FAM_TRK);
+        return i < NPAGES ? i : page_first(FAM_GLO);
     }
-    return page_first(FAM_TRK);
+    return page_first(FAM_GLO);
 }
 
 /* PARA's tap: EDIT's pages, then ENV's and LFO's, wrapping back (page_tap's EF walk) */
@@ -98,7 +96,7 @@ static void ui_hints(ui_hint_t h[NB])
         } else if (name) {
             h[B_OCTDN].act = "CANCEL";
             h[B_OCTUP].act = "SAVE";
-            h[B_PLAY].act = song.playing || chain_busy() ? "STOP" : "";
+            h[B_PLAY].act = song.playing ? "STOP" : "";
         } else {
             h[B_OCTDN].act = "BACK";
             h[B_OCTUP].act = ui.menu_sel >= MI_VALUES ? "OPEN" : "NEXT";
@@ -116,26 +114,25 @@ static void ui_hints(ui_hint_t h[NB])
     h[B_GLO].act = PAGES[hint_global_page()].title;
     h[B_GLO].hold = "SET";
     h[B_ARP].act = PAGES[hint_family_page(FAM_ARP)].title;
-    h[B_SEQ].act = PAGES[hint_family_page(FAM_SEQ)].title;
-    h[B_SEQ].hold = "SONG";
+    h[B_SEQ].act = "PERFORM";
+    h[B_SEQ].hold = "USER";
     h[B_SAVE].act = "SAVE";
     h[B_SAVE].hold = !ui.home && cur_page()->fam == FAM_SAVE ? "UNDO" : "PERFORM";
     h[B_HOME].act = home ? (ui.lock ? "HOME" : smk_kbank ? "SOUND" : "MORE") : "HOME";
     h[B_HOME].hold = "SETTINGS";
 
     /* transport */
-    h[B_PLAY].act = song.playing || chain_busy() ? "STOP"
-                    : (!home && cur_page()->graph == GR_SONG) ? "PLAY SONG" : "PLAY";
-    h[B_REC].act = song.rec ? "STOP" : "REC";
-    h[B_REC].hold = rec_hold_page() ? "CLEAR" : "";
+    h[B_PLAY].act = song.playing ? "STOP" : "PLAY";
+    h[B_REC].act = "";
+    h[B_REC].hold = "";
 
     /* the six extra keys */
     if (!ui.home && cur_page()->graph == GR_PERF) {
         h[B_LEFT].act = "PAGE-";
         h[B_RIGHT].act = "PAGE+";
     } else {
-        h[B_LEFT].act = "TRACK-";
-        h[B_RIGHT].act = "TRACK+";
+        h[B_LEFT].act = "PREV";
+        h[B_RIGHT].act = "NEXT";
     }
     h[B_RIGHT].hold = smk_remote ? "SYNTH" : "LIVE";
     h[B_FADER].act = "FADERS";

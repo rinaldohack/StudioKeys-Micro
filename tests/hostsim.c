@@ -1,16 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion */
-/* Host-side render of the STUDIOKEYS DSP (engines, voices, FX, sequencer) to a WAV,
- * for debugging sound without hardware. Same sources as the firmware.
+/* Host-side render of the STUDIOKEYS DSP (engines, voices, FX, seq.c's transport / event shell) to a WAV,
+ * for debugging sound without hardware. Same sources as the firmware, and one patch at a time (NPART 1).
  *   tests/run_tests.sh builds it into build/host/;
  *   build/host/hostsim ENGINE PRESET MONO OUT.wav [CHORUS]
  * env: SECS=n renders n s (the 2 s note pattern repeats), CHORD[=k] holds k keys
- * (default 4, up to 8), DRUMS=1 adds GM drum hits (part 4: DRUM), BENCH=1 prints the render time,
- * DIST=d, LEVEL=l, SENDS=c,d,r, SWEEP=1, NOTE=k, OCT=o, PSET=id:v,..., VSWEEP=1, PSWEEP=id:a:b,
- * PRESET=1 (the whole preset: sends, voice mode), STEPS=n,n,... (a pattern, 0 = rest; see below).
- * TRACKS=DIR: the 4-track test (tracks_demo below): a bass / pad / lead / drums (DRUM) pattern
- * with live recording into DIR (mix + solos), checks, and the cost against one track. */
+ * (default 4, up to 8), BENCH=1 prints the render time, DIST=d, LEVEL=l, SENDS=c,d,r, SWEEP=1, NOTE=k,
+ * OCT=o, PSET=id:v,..., VSWEEP=1, PSWEEP=id:a:b, PRESET=1 (the whole preset: sends, voice mode).
+ * PATCH=DIR: the single-patch probes (patch_test below): voice stealing inside the one patch, an engine
+ * switch while notes sound, TRS MIDI IN as one patch hears it, the render cost of every engine;
+ * the WAVs they write and the checks they print go in DIR. */
 #include <stdio.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -39,9 +39,8 @@ static struct { volatile uint32_t notes, buttons; } fm1_in;
 static void fm1_delay_ms(uint32_t ms) { (void)ms; }
 #include "../firmware/src/usb.c"
 #include "../firmware/src/midi_uart.c"                /* TRS MIDI IN: its parser (um_byte) feeds midi_in_q */
-#include "../firmware/src/song_chain.c"
 #include "../firmware/src/seq.c"
-#define inst (trk[0])                   /* the single-part renders below: part 1 */
+#define inst (trk[0])                   /* the single-patch renders below: the one and only track */
 
 static void wav_hdr(FILE *f, uint32_t frames)
 {
@@ -61,7 +60,7 @@ static void wav_put(FILE *f, int32_t l, int32_t r)
     fwrite(s, 2, 2, f);
 }
 
-/* ---------------------------------------------------------------- TRACKS --- */
+/* ---------------------------------------------------------------- PATCH ---- */
 static uint64_t now_ns(void)
 {
     struct timespec ts;
@@ -69,23 +68,20 @@ static uint64_t now_ns(void)
     return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
 
-static void host_tracks_init(void)                /* as skm_init: defaults, empty patterns */
+static void host_tracks_init(void)                /* as skm_init: defaults, nothing held */
 {
     uint32_t i, k;
     voices_reset();                                /* the shared pool: no voice of the last case */
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;
-    for (k = 0; k < NTRK; k++) {
+    for (k = 0; k < NTRK; k++)
         for (i = 0; i < P_E0; i++)
             trk[k].p[i] = TP[i].def;
-        for (i = 0; i < NSTEP; i++)
-            trk[k].step[i].time = ST_REST;
-    }
     song.master_q12 = 4096;
 }
 
-/* the factory preset as ui.c apply_preset_to sets it (sound, sends; not the steps, not the track's own:
- * the mix, ARP, SCL, the pattern parameters, the SLICER);
+/* the factory preset as ui.c apply_preset_to sets it (sound, sends; not the track's own: the mix,
+ * ARP, SCL, the SLICER);
  * the engine as the UI asks for it (eng_req: the audio side switches; host_preset: at once) */
 static void host_preset_values(track_t *t, uint32_t e, uint32_t pi, const preset_t *p)
 {
@@ -153,22 +149,11 @@ static void host_legacy_sample_perc(track_t *t)
     host_preset_values(t, ENGI_SAMPLE, SMP_SET_PERC, &PERC);
     t->engine = ENGI_SAMPLE;
 }
-/* the drums of the render tests: SAMPLE set 0 (the power-on track 4; DRUM's kit until Stage 3) */
+/* the drums of the render tests: SAMPLE set 0, what a stored DRUM sound loads as now (core.h
+ * drum_to_sample: the DRUM engine is a tombstone) */
 static void host_drums(track_t *t) { host_preset(t, ENGI_SAMPLE, 0); }
 
-static void put_step(track_t *t, uint32_t i, uint32_t n, const uint8_t *notes, uint32_t time, uint32_t flags)
-{
-    step_t *s = &t->step[i];
-    uint32_t k;
-    s->n = (uint8_t)n;
-    for (k = 0; k < 4u; k++)
-        s->note[k] = k < n ? notes[k] : 0;
-    s->time = (uint8_t)time;
-    s->flags = (uint8_t)flags;
-    s->vel = n ? 100 : 0;
-}
-
-static uint32_t busy_now(void)                   /* sounding voices of the parts (none fading after a block) */
+static uint32_t busy_now(void)                   /* sounding voices of the patch (none fading after a block) */
 {
     uint32_t i, n = 0;
     for (i = 0; i < VOICE_POOL; i++)
@@ -176,161 +161,12 @@ static uint32_t busy_now(void)                   /* sounding voices of the parts
     return n;
 }
 
-/* drum hits on part 4 (DRUM, the GM map): kick on the beats, snare on 2 and 4, hats on the 16ths
- * (k: 16ths since the start), each released at the next (a one-shot plays on through its release) */
-static void drum_hit(uint32_t k)
-{
-    static uint8_t last;
-    uint32_t n = k % 4u == 0u ? 36u : k % 8u == 4u ? 38u : 42u;
-    if (last)
-        trk_note_off(&trk[3], last);
-    trk_note_on(&trk[3], n, 100);
-    last = (uint8_t)n;
-}
-
-/* t's voices started since the voice clock (vage) was a0 */
-static uint32_t started_since(const track_t *t, uint32_t a0)
-{
-    uint32_t i, n = 0;
-    for (i = 0; i < VOICE_POOL; i++)
-        n += vpool[i].part == (uint8_t)(t - trk) && vpool[i].active && vpool[i].age > a0;
-    return n;
-}
-
-/* the demo song: T1 ANALOG ACID (16 steps), T2 the power-on pad (TRK_DEF: FM6 PAD; DIGITAL PAD until it was
- * retired) (32 steps, tied chords), T3 LOFI PULSE LD
- * (12 steps: 3 against 4), T4 DRUM drums (16 steps, up to 3 notes a step); 120 BPM, 8 bars. Bars 5..6:
- * live recording: a clap into the drums just before step 4 (quantised onto it, not triggered twice),
- * MIDI ch 3 into the lead, a two-key chord on the keys into an empty pad step. solo: 0 = the mix,
- * 1..4 = that track only. Writes DIR/NAME; returns the number of failed checks. */
-static int tracks_demo(const char *dir, const char *name, uint32_t solo)
-{
-    static const uint8_t ACID[16] = {45, 45, 57, 45, 0, 48, 45, 55, 45, 0, 57, 52, 45, 48, 0, 50};
-    static const uint8_t ACIDF[16] = {1, 0, 2, 0, 0, 0, 1, 2, 0, 0, 1, 0, 0, 2, 0, 1};
-    static const uint8_t AM[4] = {57, 60, 64, 67}, FM[4] = {53, 57, 60, 64};
-    static const uint8_t LEAD[12] = {76, 0, 0, 79, 0, 0, 81, 0, 79, 0, 76, 0};
-    const uint32_t frames = 16u * FS, bar = 2u * FS;
-    char path[512];
-    FILE *w;
-    uint32_t f, i, bmax = 0, clips = 0, fail = 0, clap_done = 0, lead_done = 0, keys_t = 0, keys_on = 0;
-    uint32_t clap_age = 0, clap_hits = 0xFFFFu, clap_pass = 0, kills0;
-    track_t *t1 = &trk[0], *t2 = &trk[1], *t3 = &trk[2], *td = &trk[3];
-    snprintf(path, sizeof path, "%s/%s", dir, name);
-    if (!(w = fopen(path, "wb"))) {
-        fprintf(stderr, "tracks: cannot write %s\n", path);
-        return 1;
-    }
-    host_tracks_init();
-    song.g[G_BPM] = 120;
-    host_preset(t1, 0, 4);
-    host_preset(t2, TRK_DEF[1][0], TRK_DEF[1][1]);
-    host_preset(t3, 3, 0);
-    host_drums(td);                                /* DRUM KIT (SAMPLE PERC until 1.0.2) */
-    for (i = 0; i < 16u; i++) {
-        uint8_t n = ACID[i];
-        put_step(t1, i, n ? 1u : 0u, &n, n ? ST_NOTE : ST_REST, ACIDF[i]);
-    }
-    t2->p[P_SLEN] = 32;
-    t2->p[P_SGATE] = 120;
-    for (i = 0; i < 32u; i++)
-        put_step(t2, i, i % 16u == 0u ? 4u : 0u, i < 16u ? AM : FM, i % 16u == 0u ? ST_NOTE : i % 16u < 14u ? ST_TIE : ST_REST, 0);
-    t3->p[P_SLEN] = 12;
-    for (i = 0; i < 12u; i++) {
-        uint8_t n = LEAD[i];
-        put_step(t3, i, n ? 1u : 0u, &n, n ? ST_NOTE : ST_REST, i == 0u ? SF_ACCENT : 0u);
-    }
-    for (i = 0; i < 16u; i++) {                    /* kick 4 on the floor, snare 4 / 12, hats on the 8ths */
-        uint8_t n[4];
-        uint32_t k = 0;
-        if (i % 4u == 0u)
-            n[k++] = 36;
-        if (i == 4u || i == 12u)
-            n[k++] = 38;
-        if (i % 2u == 0u)
-            n[k++] = i == 14u ? 46 : 42;
-        put_step(td, i, k, n, k ? ST_NOTE : ST_REST, i % 4u == 0u ? SF_ACCENT : 0u);
-    }
-    if (solo) {                                    /* the other tracks silent */
-        for (i = 0; i < NPART; i++)
-            if (i + 1u != solo)
-                trk[i].p[P_LEVEL] = 0;
-    }
-    kills0 = voice_kills;
-    transport_req = 1;
-    wav_hdr(w, frames);
-    for (f = 0; f < frames; f += CTL) {
-        int32_t o[2 * CTL];
-        uint32_t barn = f / bar, period = div_samples(2);
-        if (barn == 4u && !song.rec)
-            song.rec = 0x0Eu;                      /* bars 5..6: tracks 2, 3, 4 armed */
-        if (barn == 6u)
-            song.rec = 0;
-        /* (a) a clap into the drums, late in step 3: lands on step 4, sounds now, step 4 does not repeat it */
-        if (song.rec && !clap_done && td->seq_idx == 3u && td->seq_pos > period * 3u / 4u) {
-            input_on(td, 39, 110);
-            clap_done = 1;
-            clap_age = vage;
-            clap_pass = 1;
-        } else if (clap_pass == 1u && td->seq_idx == 4u) {
-            clap_hits = started_since(td, clap_age);   /* what step 4 triggered right after (36, 38, 42; not 39) */
-            clap_pass = 2;
-        }
-        /* (b) MIDI ch 4 into the lead, early in its step 1: channel 4 is part 3, the lead's track */
-        if (song.rec && !lead_done && t3->seq_idx == 1u && t3->seq_pos < period / 4u) {
-            midi_in_q[mi_w++ % MQ] = 0x09u | 0x93u << 8 | 84u << 16 | 100u << 24;
-            lead_done = 1;
-        } else if (lead_done == 1u && t3->seq_idx == 2u) {
-            midi_in_q[mi_w++ % MQ] = 0x08u | 0x83u << 8 | 84u << 16;
-            lead_done = 2;
-        }
-        /* (c) the keys, track 2 selected: two keys at once into the empty pad step 14 */
-        if (song.rec && !keys_on && !keys_t && t2->seq_idx == 14u && t2->seq_pos < period / 4u) {
-            song.sel = 1;
-            fm1_in.notes = (1u << 7) | (1u << 11);
-            keys_on = 1;
-            keys_t = f;
-        } else if (keys_on && f - keys_t > period / 2u) {
-            fm1_in.notes = 0;
-            keys_on = 0;
-        }
-        mix_block(o, CTL);
-        if (busy_now() > bmax)
-            bmax = busy_now();
-        for (i = 0; i < CTL; i++) {
-            int32_t l = o[2 * i];
-            if (l >= 32700 || l <= -32700)
-                clips++;
-            wav_put(w, o[2 * i], o[2 * i + 1]);
-        }
-    }
-    fclose(w);
-    if (solo)
-        return bmax > NVOICE;
-    {
-        const step_t *s4 = &td->step[4], *l1 = &t3->step[1], *p14 = &t2->step[14];
-        /* (DRUM: the clap goes into the grid, its lane's hit, seq.c; a sampled kit took it as a 4th note) */
-        int clap = drum_track(td) ? s4->n == 3u && ((s4->hit >> DV_CLAP) & 1u) : s4->n == 4u && s4->note[3] == 39u;
-        int ok_clap = clap && clap_hits == 3u;
-        int ok_lead = l1->n == 1u && l1->note[0] == 84u && l1->time == ST_NOTE;
-        int ok_keys = p14->n == 2u && p14->time == ST_NOTE && p14->note[0] == 60u && p14->note[1] == 64u;
-        printf("tracks: recording: drums step 4 = %u notes (kick snare hat) + clap 39: %s, hits when step 4 played right "
-               "after: %u (want 3: the clap is not triggered twice) %s\n", s4->n, clap ? "yes" : "no", clap_hits,
-               ok_clap ? "ok" : "FAIL");
-        printf("tracks: recording: MIDI ch 4 -> lead step 1 = %u (want 84) %s; keys -> pad step 14 = %u notes %u %u %s\n",
-               l1->note[0], ok_lead ? "ok" : "FAIL", p14->n, p14->note[0], p14->note[1], ok_keys ? "ok" : "FAIL");
-        printf("tracks: voices sounding at most %u (arena %u) %s; given up to another part %u; %u samples near full "
-               "scale\n", bmax, NVOICE, bmax <= NVOICE ? "ok" : "FAIL", voice_kills - kills0, clips);
-        fail = !ok_clap + !ok_lead + !ok_keys + (bmax > NVOICE) + (clips > 0);
-    }
-    return (int)fail;
-}
-
-/* ns per 44.1 kHz sample of the whole mix (events, parts, buses, master) with notes held:
- * parts[k] = {engine, preset, notes} for part k, 0 notes = idle; part 4 DRUM_HITS: drum_hit on 16ths. 2 s to settle, then the
- * fastest of four 2 s stretches (the host's other load only ever adds). Runs in a child process
- * (a clean state each time); the result comes back through a pipe. */
-#define DRUM_HITS 0xFFu
-static double tracks_cost(const uint8_t parts[NPART][3], uint32_t *busy_max)
+/* ns per 44.1 kHz sample of the whole mix (events, the patch, the buses, master) with notes held:
+ * the one patch (NPART 1) is engine e preset pi playing `notes` held notes; 0 notes = idle, which is
+ * what the mixer, the sends and the master cost on their own. 2 s to settle, then the fastest of four
+ * 2 s stretches (the host's other load only ever adds). Runs in a child process (a clean state each
+ * time); the result comes back through a pipe. */
+static double patch_cost(uint32_t e, uint32_t pi, uint32_t notes, uint32_t *busy_max)
 {
     int fd[2];
     pid_t pid;
@@ -341,23 +177,17 @@ static double tracks_cost(const uint8_t parts[NPART][3], uint32_t *busy_max)
     if (!(pid = fork())) {
         static const uint8_t NOTES[8] = {48, 52, 55, 59, 60, 64, 67, 71};
         uint64_t ns = 0, best = ~0ull, k, nblk = 8u * FS / CTL, seg = nblk / 4u;   /* the fastest of 4 x 2 s: */
-        uint32_t p, i, bm = 0;
+        uint32_t i, bm = 0;
         int32_t o[2 * CTL];
         host_tracks_init();
-        for (p = 0; p < NPART; p++) {
-            host_preset(&trk[p], parts[p][0], parts[p][1]);
-            if (parts[p][2] == DRUM_HITS)
-                continue;
-            trk[p].p[P_VOICE] = V_POLY;
-            trk[p].p[P_SUS] = 127;                  /* held notes keep sounding */
-            trk[p].p[P_AMODE] = 0;
-            for (i = 0; i < parts[p][2]; i++)
-                trk_note_on(&trk[p], NOTES[i] + 12u * p, 100);
-        }
+        host_preset(&trk[0], e, pi);
+        trk[0].p[P_VOICE] = V_POLY;
+        trk[0].p[P_SUS] = 127;                      /* held notes keep sounding */
+        trk[0].p[P_AMODE] = 0;
+        for (i = 0; i < notes && i < 8u; i++)       /* past the engine's own cap (engine_t.poly) the pool */
+            trk_note_on(&trk[0], NOTES[i], 100);    /* simply reuses voices: what the player can do */
         for (k = 0; k < 2u * FS / CTL + nblk; k++) {   /* 2 s to settle (attacks), then measure */
             uint64_t t0;
-            if (parts[3][2] == DRUM_HITS && (k * CTL) % (FS / 8u) < CTL)   /* 16ths at 120 BPM */
-                drum_hit((k * CTL) / (FS / 8u));
             t0 = now_ns();
             mix_block(o, CTL);
             if (k >= 2u * FS / CTL) {                  /* (the host's own noise only ever adds) */
@@ -386,52 +216,54 @@ static double tracks_cost(const uint8_t parts[NPART][3], uint32_t *busy_max)
     return r[0];
 }
 
-/* stealing across parts must not click: three parts of plain sines (smooth: the largest sample
- * step is set by the pitches), (NVOICE - 1) + 1 notes fill the budget, then notes on parts 2 and 3 take held
- * voices of part 1 (and part 2). Each taken voice fades over one block. Compares the largest sample
- * step around each take with the largest one in the 0.25 s before it; a hard cut would be several
- * times larger. Writes DIR/steal.wav. */
+/* a patch at its voice limit must not click when the next note takes a voice: one patch of plain sines
+ * (ANALOG SINE KEY, smooth: the largest sample step is set by the pitches), held notes one per block until
+ * the pool and the budget are spent, then one more note every 0.5 s. With no free voice
+ * voice.c voice_alloc hands out one that sounds (voice_room / the "nothing free: steal" pass, the bass
+ * protected), so the new note restarts a voice mid-envelope. Compares the largest sample step around each
+ * take with the largest one in the 0.25 s before it; a hard cut would be several times larger. The patch is
+ * polyphonic and the pool is shared (core.h VOICE_POOL), so this is what the four-part probe guarded and
+ * still is, one part down to the instrument's own. Writes DIR/steal.wav. */
 static int steal_test(const char *dir)
 {
     const uint32_t frames = 4u * FS;
     char path[512];
     FILE *w;
-    int32_t prev = 0, *L = calloc(frames, sizeof *L);
-    uint32_t f, i, p, k, events[6], nev = 0, bad = 0, kills0;
+    int32_t *L = calloc(frames, sizeof *L);
+    uint32_t f, i, k, npress = 0, events[6], nev = 0, bad = 0, kills0;
     double worst = 0;
+    track_t *t = &trk[0];
     snprintf(path, sizeof path, "%s/steal.wav", dir);
     if (!L || !(w = fopen(path, "wb")))
         return 1;
     host_tracks_init();
-    for (p = 0; p < NPART; p++) {
-        track_t *t = &trk[p];
-        host_preset(t, 0, 5);                      /* ANALOG SINE KEY, as a plain held sine: */
-        t->p[P_E4] = 127;                          /* filter open, no resonance, no drive */
-        t->p[P_E5] = t->p[P_E6] = 0;
-        t->p[P_ED_FLT] = 0;
-        t->p[P_ATK] = 40;                          /* slow attack, full sustain, no sends */
-        t->p[P_SUS] = 127;
-        t->p[P_DIST] = t->p[P_CHOR] = t->p[P_DLY] = t->p[P_REV] = 0;
-        t->p[P_VOICE] = V_POLY;
-        t->p[P_LEVEL] = 90;
-    }
+    host_preset(t, 0, 5);                          /* ANALOG SINE KEY, as a plain held sine: */
+    t->p[P_E4] = 127;                             /* filter open, no resonance, no drive */
+    t->p[P_E5] = t->p[P_E6] = 0;
+    t->p[P_ED_FLT] = 0;
+    t->p[P_ATK] = 40;                             /* slow attack, full sustain, no sends */
+    t->p[P_SUS] = 127;
+    t->p[P_DIST] = t->p[P_CHOR] = t->p[P_DLY] = t->p[P_REV] = 0;
+    t->p[P_VOICE] = V_POLY;
+    t->p[P_LEVEL] = 90;
     kills0 = voice_kills;
     wav_hdr(w, frames);
     for (f = 0; f < frames; f += CTL) {
         int32_t o[2 * CTL];
-        uint32_t ms = f * 1000u / FS, k0 = voice_kills;
-        if (f == 0)
-            for (i = 0; i + 1u < NVOICE; i++)       /* NVOICE - 1 on part 1 */
-                trk_note_on(&trk[0], 48u + 4u * i, 90);
-        if (f == FS / 2u / CTL * CTL)
-            trk_note_on(&trk[1], 74, 90);          /* the last one: the budget is full */
-        if (ms >= 1000u && ms % 500u == 0u && f % (FS / 2u) < CTL && ms < 3500u) {
-            p = ms / 500u % 2u ? 1u : 2u;          /* parts 2, 3 in turn: each takes a voice */
-            trk_note_on(&trk[p], 76u + ms / 250u, 90);
+        uint32_t ms = f * 1000u / FS, before = busy_now();
+        int pressed = -1;
+        if (npress < NVOICE)
+            pressed = (int)npress++;               /* (a) one note a block: the pool fills, then stops growing */
+        else if (ms >= 1000u && ms % 500u == 0u && f % (FS / 2u) < CTL && ms < 3500u)
+            pressed = (int)(npress += 4u);         /* (b) over the limit: spaced out, each one a take */
+        if (pressed >= 0) {
+            trk_note_on(t, 24u + (uint32_t)pressed % 96u, 90);     /* a note the patch does not have yet */
+            mix_block(o, CTL);
+            if (busy_now() <= before && npress > NVOICE && nev < 6u)
+                events[nev++] = f;                 /* no voice added: this press took a sounding one */
+        } else {
+            mix_block(o, CTL);
         }
-        mix_block(o, CTL);
-        if (voice_kills != k0 && nev < 6u)
-            events[nev++] = f;
         for (i = 0; i < CTL; i++) {
             L[f + i] = o[2 * i];
             wav_put(w, o[2 * i], o[2 * i + 1]);
@@ -450,23 +282,23 @@ static int steal_test(const char *dir)
         if (at > calm * 3 / 2)
             bad++;
     }
-    (void)prev;
-    printf("tracks: stealing across parts: %u voices taken; largest sample step at a take / before it: at most %.2f x "
-           "(a hard cut: several x) %s\n", voice_kills - kills0, worst, nev >= 4u && !bad ? "ok" : "FAIL");
+    printf("patch: stealing inside the patch: %u voices sounding, %u notes taken past the limit; %u given up to fade; "
+           "largest sample step at a take / before it: at most %.2f x (a hard cut: several x) %s\n",
+           busy_now(), nev, voice_kills - kills0, worst, nev >= 4u && !bad ? "ok" : "FAIL");
     free(L);
     return nev < 4u || bad;
 }
 
-/* a preset change across engines while notes sound (the PRESETS knob, the editor's PRESET) must not click:
- * part 1 as a plain sine pad (ANALOG SINE KEY, filter open, slow release, no sends: smooth, so the largest
- * sample step is set by the pitches), (a) a chord held and released, the switch to DIGITAL (its E.PIANO; without
- * SKM_FM4 converted: FM6) in its release
- * tail; (b) twice a chord held, the switch to PHASE / LOFI while it is held (the preset change releases
- * it); (c) a switch to SAMPLE with a note in its second block: that note must sound on the new engine. As ui.c
- * set_engine_of + apply_preset_to: eng_req, the new engine's values and panic_req at once (the main loop
- * writes them with the audio IRQ off). Compares the largest sample step in the 10 ms after (a) and (b)
- * with the largest one in the 0.1 s before (a hard cut of the voices: many times larger).
- * Writes DIR/engine_switch.wav. */
+/* a patch change across engines while notes sound (the PRESETS knob, the editor's PRESET, the PATCH page)
+ * must go silent at once, not click: the patch as a plain sine pad (ANALOG SINE KEY, filter open, slow
+ * release, no sends: smooth, so the largest sample step is set by the pitches), (a) a chord held and
+ * released, the switch to DIGITAL (retired: without SKM_FM4 host_preset_req loads its sounds as FM6) in its
+ * release tail; (b) twice a chord held, the switch to PHASE / LOFI while it is held; (c) a switch to SAMPLE
+ * with a note in the block after it: that note must sound on the new engine. As ui.c set_engine_of +
+ * apply_preset_to: eng_req, the new engine's values and panic_req at once (the main loop writes them with the
+ * audio IRQ off), and voice.c engine_block snaps eng_req -> engine and kills every voice in the same block
+ * (8199f5a): so the check is no longer a step ratio against the 0.1 s before — a fade is what the crossfade
+ * did, and an exact-zero block is what the instrument owes the player now. Writes DIR/engine_switch.wav. */
 static void xfade_sine(track_t *t)
 {
     host_preset(t, 0, 5);                          /* ANALOG SINE KEY, as a plain held sine */
@@ -480,7 +312,7 @@ static void xfade_sine(track_t *t)
     t->p[P_VOICE] = V_POLY;
     t->p[P_LEVEL] = 100;
 }
-static int xfade_test(const char *dir)
+static int patch_switch_test(const char *dir)
 {
     static const uint8_t CH[3] = {57, 60, 64};
     const uint32_t frames = 4u * FS, B = FS / 10u / CTL * CTL;   /* B: 0.1 s in whole blocks */
@@ -492,7 +324,6 @@ static int xfade_test(const char *dir)
     FILE *w;
     int32_t *L = calloc(frames, sizeof *L);
     uint32_t f, i, k, bad = 0, late_ok = 0;
-    double worst = 0;
     track_t *t = &trk[0];
     snprintf(path, sizeof path, "%s/engine_switch.wav", dir);
     if (!L || !(w = fopen(path, "wb")))
@@ -518,7 +349,7 @@ static int xfade_test(const char *dir)
                 t->p[P_DIST] = t->p[P_CHOR] = t->p[P_DLY] = t->p[P_REV] = 0;
                 panic_req |= 1u;
             } else if (k == 3u && f == sw[k] + CTL) {
-                trk_note_on(t, 60, 100);           /* (c): a note during the fade */
+                trk_note_on(t, 60, 100);           /* (c): a note in the block after the kill */
             }
         if (f == sw[3] + FS / 50u / CTL * CTL) {
             uint32_t v;
@@ -541,130 +372,25 @@ static int xfade_test(const char *dir)
             pre = abs(L[i]) > pre ? abs(L[i]) : pre;
         for (i = sw[k]; i < sw[k] + CTL; i++)
             pk = abs(L[i]) > pk ? abs(L[i]) : pk;
-        printf("tracks: engine switch %s -> %s (%s): pre peak %d, next block peak %d (instant kill)\n",
+        printf("patch: engine switch %s -> %s (%s): pre peak %d, next block peak %d (instant kill)\n",
                ENGINES[0]->name, ENGINES[to[k]]->name, k ? "chord held" : "release tail", pre, pk);
         bad += pk != 0;
     }
-    printf("tracks: engine switch instant kill (exact silence on next block) %s\n", bad ? "FAIL" : "ok");
-    printf("tracks: a note during the switch sounds on the new engine (%s) %s\n", ENGINES[to[3]]->name,
+    printf("patch: engine switch instant kill (exact silence on next block) %s\n", bad ? "FAIL" : "ok");
+    printf("patch: a note during the switch sounds on the new engine (%s) %s\n", ENGINES[to[3]]->name,
            late_ok ? "ok" : "FAIL");
     free(L);
     return bad || !late_ok;
 }
 
-/* live recording: held lengths (TIE steps) and swing-aware quantising. Blocks are rendered until track t
- * is at fraction q (1/100) into step idx (its swung length); the keys go in between, as events_block
- * takes them. */
-static void rec_run_to(track_t *t, uint32_t idx, uint32_t q)
-{
-    int32_t o[2 * CTL];
-    uint32_t guard = 0;
-    do {
-        mix_block(o, CTL);
-    } while (++guard < 100000u && !(t->seq_idx == idx &&
-             t->seq_pos >= step_samples(t, div_samples((uint32_t)t->p[P_SDIV]), idx) * q / 100u));
-}
-static int rec_step_is(const track_t *t, uint32_t i, uint32_t time, uint32_t n, uint32_t note)
-{
-    const step_t *s = &t->step[i];
-    return s->time == time && s->n == n && (!n || s->note[0] == note);
-}
-static int rec_test(void)
-{
-    track_t *t1 = &trk[0], *t2 = &trk[1], *t3 = &trk[2];
-    uint32_t i;
-    int ok_len, ok_short, ok_half, ok_cap, ok_swing, ok_mono, ok_chord, fail;
-    host_tracks_init();
-    song.g[G_BPM] = 120;
-    host_preset(t1, 0, 1);                          /* POLY pad */
-    host_preset(t2, 0, 1);
-    host_preset(t3, 0, 0);                          /* SAW LEAD */
-    t1->p[P_VOICE] = t2->p[P_VOICE] = V_POLY;
-    t3->p[P_VOICE] = V_MONO;
-    t2->p[P_SLEN] = 4;
-    t3->p[P_SSWING] = 50;                           /* odd steps start 0.2 step late */
-    put_step(t1, 5, 1, (const uint8_t[]){48}, ST_NOTE, 0);   /* an older take: put back by an early release */
-    song.rec = 0x07u;
-    transport_req = 1;
-    /* (a) held 3.3 steps from step 2: 2 NOTE, 3 4 TIE, 5 (released early in it) as before */
-    rec_run_to(t1, 2, 10);
-    input_on(t1, 60, 100);
-    rec_run_to(t1, 5, 30);
-    input_off(t1, 60);
-    ok_len = rec_step_is(t1, 2, ST_NOTE, 1, 60) && rec_step_is(t1, 3, ST_TIE, 0, 0) && rec_step_is(t1, 4, ST_TIE, 0, 0) &&
-             rec_step_is(t1, 5, ST_NOTE, 1, 48);
-    /* (b) released after 0.3 step: one step */
-    rec_run_to(t1, 8, 5);
-    input_on(t1, 62, 100);
-    rec_run_to(t1, 8, 35);
-    input_off(t1, 62);
-    rec_run_to(t1, 9, 50);
-    ok_short = rec_step_is(t1, 8, ST_NOTE, 1, 62) && rec_step_is(t1, 9, ST_REST, 0, 0);
-    /* (c) released past the middle of the next step: tied into it */
-    rec_run_to(t1, 10, 10);
-    input_on(t1, 64, 100);
-    rec_run_to(t1, 11, 60);
-    input_off(t1, 64);
-    rec_run_to(t1, 12, 50);
-    ok_half = rec_step_is(t1, 10, ST_NOTE, 1, 64) && rec_step_is(t1, 11, ST_TIE, 0, 0) && rec_step_is(t1, 12, ST_REST, 0, 0);
-    /* (d) a two-key chord held 2.6 steps: ties until the last key is up */
-    rec_run_to(t1, 13, 5);
-    input_on(t1, 67, 100);
-    input_on(t1, 71, 100);
-    rec_run_to(t1, 14, 20);
-    input_off(t1, 67);
-    rec_run_to(t1, 15, 60);
-    input_off(t1, 71);
-    rec_run_to(t1, 0, 10);
-    ok_chord = t1->step[13].n == 2u && rec_step_is(t1, 14, ST_TIE, 0, 0) && rec_step_is(t1, 15, ST_TIE, 0, 0) &&
-               t1->step[0].time != ST_TIE;
-    /* (e) LEN 4, held for 10 steps: the note fills the pattern (3 TIEs), not more */
-    rec_run_to(t2, 1, 10);
-    input_on(t2, 55, 100);
-    for (i = 0; i < 10u; i++)
-        rec_run_to(t2, (2u + i) % 4u, 50);
-    input_off(t2, 55);
-    ok_cap = rec_step_is(t2, 1, ST_NOTE, 1, 55) && rec_step_is(t2, 2, ST_TIE, 0, 0) && rec_step_is(t2, 3, ST_TIE, 0, 0) &&
-             rec_step_is(t2, 0, ST_TIE, 0, 0);
-    /* (f) SWING 50 %: 0.55 into an even (long) step is before its middle (stays); 0.42 period into an odd
-     * (short, 0.8) step is past its middle (the next one) */
-    rec_run_to(t3, 4, 46);                         /* 0.46 x 1.2 = 0.55 period */
-    input_on(t3, 72, 100);
-    input_off(t3, 72);
-    rec_run_to(t3, 7, 53);                         /* 0.53 x 0.8 = 0.42 period */
-    input_on(t3, 74, 100);
-    input_off(t3, 74);
-    ok_swing = rec_step_is(t3, 4, ST_NOTE, 1, 72) && t3->step[5].n == 0u && rec_step_is(t3, 8, ST_NOTE, 1, 74) &&
-               t3->step[7].n == 0u;
-    /* (g) MONO, legato: A held from step 10, B pressed in step 12 while A is still down, A up, B up late in
-     * 13: 10 A, 11 TIE, 12 B (one note), 13 TIE */
-    rec_run_to(t3, 10, 10);
-    input_on(t3, 60, 100);
-    rec_run_to(t3, 12, 10);
-    input_on(t3, 62, 100);
-    rec_run_to(t3, 12, 40);
-    input_off(t3, 60);
-    rec_run_to(t3, 13, 70);
-    input_off(t3, 62);
-    rec_run_to(t3, 14, 50);
-    ok_mono = rec_step_is(t3, 10, ST_NOTE, 1, 60) && rec_step_is(t3, 11, ST_TIE, 0, 0) && rec_step_is(t3, 12, ST_NOTE, 1, 62) &&
-              rec_step_is(t3, 13, ST_TIE, 0, 0) && t3->step[14].time != ST_TIE;
-    printf("tracks: recording lengths: held 3.3 steps -> NOTE TIE TIE (the 4th step put back) %s; 0.3 step -> one "
-           "step %s; past the middle of the next -> NOTE TIE %s\n", ok_len ? "ok" : "FAIL", ok_short ? "ok" : "FAIL",
-           ok_half ? "ok" : "FAIL");
-    printf("tracks: recording lengths: a chord ties until its last key %s; capped at LEN 4 %s; MONO legato A..B -> "
-           "A TIE B TIE %s\n", ok_chord ? "ok" : "FAIL", ok_cap ? "ok" : "FAIL", ok_mono ? "ok" : "FAIL");
-    printf("tracks: recording with SWING 50 %%: nearest swung step (0.55 into a long step stays, 0.42 into a short "
-           "one moves on) %s\n", ok_swing ? "ok" : "FAIL");
-    fail = !ok_len + !ok_short + !ok_half + !ok_chord + !ok_cap + !ok_mono + !ok_swing;
-    return fail;
-}
-
 /* TRS MIDI IN (midi_uart.c, untested on hardware): bytes through its parser into the same queue as
- * USB, routed by channel: ROUT MULTI channel 1 is the keybed (the selected track), 2..5 -> parts 1..4,
- * others (10 too) ignored; ROUT SEL all -> the selected track; running
- * status, note-on velocity 0 = note-off; a note-off on a "selected track" channel reaches the track
- * its note-on went to after another track was selected; recording into an armed track. */
+ * USB, one patch hearing it (midi_control.c midi_event / midi_track). ROUT MULTI (0, the default) keeps
+ * channel 1 as the pretend keybed — its note takes the track's key map (OCT, TRN), not the note as sent —
+ * and ignores channels 2..16 outright, notes and controllers alike: no drum channel either. ROUT SEL (1)
+ * plays the patch from every channel, with the note as sent. Running status, a realtime byte inside a
+ * message, note-on velocity 0 as a note-off, and a note-off that names the sent note while OCT+ moved the
+ * map in between (midi_release / midi_kb_map) are the parser's own; switching back to MULTI must let go of
+ * what SEL's extra channels held (midi_route_multi), or a released cable leaves the patch sounding. */
 static int trs_held(const track_t *t, uint32_t note)
 {
     uint32_t v;
@@ -681,116 +407,86 @@ static void trs_bytes(const uint8_t *b, uint32_t n)
         um_byte(*b++);
     mix_block(o, CTL);
 }
-static int trs_test(void)
+static int trs_test(const char *dir)
 {
-    uint32_t i;
-    int ok_parts, ok_ch10, ok_sel, ok_off, ok_hang, ok_rec;
+    int ok_kb, ok_multi, ok_map, ok_off, ok_sel, ok_release;
+    track_t *t = &trk[0];
+    (void)dir;                                       /* the parser's own: nothing to write */
     host_tracks_init();
-    for (i = 0; i < NPART; i++) {
-        host_preset(&trk[i], 0, 1);
-        trk[i].p[P_VOICE] = V_POLY;
-        trk[i].p[P_SUS] = 127;
-    }
-    song.sel = 1;
-    trs_bytes((const uint8_t[]){0x90, 60, 100, 65, 0xF8, 100, 0x91, 62, 100, 0x92, 64, 100, 0x93, 48, 100, 0x99, 36, 110,
-                                0x94, 67, 90}, 21);
-    ok_parts = trs_held(&trk[1], 60) && trs_held(&trk[1], 65) && trs_held(&trk[0], 62) && trs_held(&trk[1], 64) &&
-               trs_held(&trk[2], 48) && !trs_held(&trk[0], 60);
-    /* ROUT MULTI (the default): ch 10 and ch 6 are not heard at all (kept free for other instruments) */
-    ok_ch10 = !trs_held(&trk[1], 36) && !trs_held(&trk[3], 36);  /* ch 10: no drum channel any more */
-    ok_sel = !trs_held(&trk[1], 67) && !trs_held(&trk[0], 67);
-    song.g[G_ROUTE] = 1;                            /* ROUT SEL: every channel -> the selected track */
-    trs_bytes((const uint8_t[]){0x99, 36, 110, 0x94, 67, 90}, 6);
-    ok_ch10 &= trs_held(&trk[1], 36) && !trs_held(&trk[3], 36);
-    ok_sel &= trs_held(&trk[1], 67) && !trs_held(&trk[0], 67);
-    trs_bytes((const uint8_t[]){0x90, 60, 0, 65, 0, 0x81, 62, 0, 0x82, 64, 64, 0x83, 48, 0, 0x89, 36, 0}, 17);   /* vel 0 = off, 0x8n */
-    ok_off = !trs_held(&trk[1], 60) && !trs_held(&trk[1], 65) && !trs_held(&trk[0], 62) && !trs_held(&trk[1], 64) &&
-             !trs_held(&trk[2], 48) && !trs_held(&trk[1], 36);
-    song.sel = 2;                                   /* another track selected while ch 5's note is down */
-    trs_bytes((const uint8_t[]){0x84, 67, 0}, 3);
-    ok_hang = !trs_held(&trk[1], 67);
-    song.g[G_ROUTE] = 0;                            /* ROUT MULTI: ch 4 is part 3 (trk[2]) again */
-    song.rec = 1u << 2;                             /* track 3 armed, transport on: ch 4 (part 3) records */
-    transport_req = 1;
+    host_preset(t, 0, 1);
+    t->p[P_VOICE] = V_POLY;
+    t->p[P_SUS] = 127;
+    /* (a) ROUT MULTI, the default: ch 1 sounds (running status carries its second note-on, the realtime
+     *     clock byte inside the message does not break it), ch 2 / 5 / 10 are not heard at all */
+    trs_bytes((const uint8_t[]){0x90, 60, 100, 65, 0xF8, 100, 0x91, 62, 100, 0x99, 36, 110, 0x94, 67, 90}, 15);
+    ok_kb = trs_held(t, 60) && trs_held(t, 65);
+    ok_multi = !trs_held(t, 62) && !trs_held(t, 36) && !trs_held(t, 67);
+    /* (b) ch 1 is the pretend keybed, not a part: OCT +1 plays the note the key would (60 -> 72), and the
+     *     repeated note-on of 60 replaces the press that was sounding (midi_note_event releases it first) */
+    song.octave = 1;
+    trs_bytes((const uint8_t[]){0x90, 60, 100}, 3);
+    ok_map = trs_held(t, 72) && !trs_held(t, 60);
+    /* (c) note-offs the parser has to see through: 0x8n, a velocity-0 note-on on running status, and the
+     *     release naming the note that was SENT although OCT+ moved the map after it (midi_kb_map) */
+    song.octave = 0;
+    trs_bytes((const uint8_t[]){0x80, 60, 0, 0x90, 65, 0}, 6);
+    ok_off = !trs_held(t, 72) && !trs_held(t, 60) && !trs_held(t, 65);
+    /* (d) ROUT SEL: every channel plays the one patch, with the note as sent (no keybed map), the drum
+     *     channel among them — it is only a channel here */
+    song.g[G_ROUTE] = 1;
+    trs_bytes((const uint8_t[]){0x99, 36, 110, 0x94, 67, 90, 0x90, 60, 100, 0x90, 62, 100}, 12);
+    ok_sel = trs_held(t, 36) && trs_held(t, 67) && trs_held(t, 60) && trs_held(t, 62);
+    /* (e) back to MULTI: midi_route_multi lets go of the channels MULTI does not hear, so nothing SEL played
+     *     can hang; channel 1 survives the switch (it is the keybed under both) */
+    song.g[G_ROUTE] = 0;
     trs_bytes((const uint8_t[]){0xF8}, 1);
-    trs_bytes((const uint8_t[]){0x93, 72, 100}, 3);
-    trs_bytes((const uint8_t[]){0x93, 72, 0}, 3);
-    ok_rec = trk[2].step[0].n == 1u && trk[2].step[0].note[0] == 72u && trk[2].step[0].time == ST_NOTE && trk[1].step[0].n == 0u;
-    printf("tracks: TRS MIDI IN: ch 2..5 -> parts %s, ch 10 and ch 6 ignored on MULTI, the selected track on SEL %s %s; note-offs "
-           "(running status, vel 0) %s\n", ok_parts ? "ok" : "FAIL", ok_ch10 ? "ok" : "FAIL", ok_sel ? "ok" : "FAIL",
-           ok_off ? "ok" : "FAIL");
-    printf("tracks: TRS MIDI IN: note-off after another track was selected reaches the note's track %s; ch 4 records "
-           "into armed track 3 %s\n", ok_hang ? "ok" : "FAIL", ok_rec ? "ok" : "FAIL");
-    return !ok_parts + !ok_ch10 + !ok_sel + !ok_off + !ok_hang + !ok_rec;
+    ok_release = !trs_held(t, 36) && !trs_held(t, 67) && trs_held(t, 60) && trs_held(t, 62);
+    printf("patch: TRS MIDI IN on MULTI: ch 1 the keybed (running status, a clock byte inside a message) %s; "
+           "ch 2, 5 and 10 not heard %s\n", ok_kb ? "ok" : "FAIL", ok_multi ? "ok" : "FAIL");
+    printf("patch: TRS MIDI IN on MULTI: ch 1 takes the keybed's map (OCT +1 plays 72 for the sent 60, the "
+           "repeat replaces the press) %s; note-offs 0x8n / velocity 0, naming the sent note %s\n",
+           ok_map ? "ok" : "FAIL", ok_off ? "ok" : "FAIL");
+    printf("patch: TRS MIDI IN on SEL: every channel plays the patch as sent %s; back on MULTI the extra "
+           "channels let go and ch 1 keeps its notes %s\n", ok_sel ? "ok" : "FAIL", ok_release ? "ok" : "FAIL");
+    return !ok_kb + !ok_multi + !ok_map + !ok_off + !ok_sel + !ok_release;
 }
 
-static int tracks_test(const char *dir)
+/* one probe per child process: an out-of-bounds write in an engine, a preset table that is short, a divide
+   by zero in a cost path — any of them kills the probe and the run reports it, but the other probes and the
+   cost sweep still get their turn. The child's exit status is its number of failed checks. */
+static int forked_probe(int (*fn)(const char *), const char *dir)
 {
-    static const char *const SOLO[5] = {"tracks_demo.wav", "t1_bass.wav", "t2_pad.wav", "t3_lead.wav", "t4_drums.wav"};
-    uint32_t e, pi, s, worst_e = 0, worst_p = 0, heavy[NENGINES] = {0}, bm = 0;
-    double worst = 0, best_e[NENGINES] = {0}, four, four_full;
+    pid_t pid;
+    int st = 0;
+    fflush(stdout);
+    if ((pid = fork()) < 0)
+        return fn(dir);
+    if (!pid) {
+        int rc = fn(dir);
+        fflush(stdout);
+        _exit(rc > 100 ? 100 : rc);
+    }
+    waitpid(pid, &st, 0);
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 1;
+}
+
+static int patch_test(const char *dir)
+{
+    uint32_t e, pi, shown = 0, worst_e = 0, worst_p = 0, heavy[NENGINES] = {0}, bm = 0, bm2 = 0;
+    double worst = 0, best_e[NENGINES] = {0}, full, idle;
     int fail = 0;
-    for (s = 0; s < 5u; s++) {
-        pid_t pid;
-        fflush(stdout);
-        pid = fork();
-        int st = 0;
-        if (!pid)
-            { int rc = tracks_demo(dir, SOLO[s], s); fflush(stdout); _exit(rc); }
-        waitpid(pid, &st, 0);
-        if (!WIFEXITED(st) || WEXITSTATUS(st))
-            fail++;
-    }
-    {
-        pid_t pid;
-        int st = 0;
-        fflush(stdout);
-        pid = fork();
-        if (!pid) {
-            int rc = steal_test(dir);
-            fflush(stdout);
-            _exit(rc);
-        }
-        waitpid(pid, &st, 0);
-        if (!WIFEXITED(st) || WEXITSTATUS(st))
-            fail++;
-        fflush(stdout);
-        pid = fork();
-        if (!pid) {
-            int rc = trs_test();
-            fflush(stdout);
-            _exit(rc);
-        }
-        waitpid(pid, &st, 0);
-        if (!WIFEXITED(st) || WEXITSTATUS(st))
-            fail++;
-        fflush(stdout);
-        pid = fork();
-        if (!pid) {
-            int rc = rec_test();
-            fflush(stdout);
-            _exit(rc);
-        }
-        waitpid(pid, &st, 0);
-        if (!WIFEXITED(st) || WEXITSTATUS(st))
-            fail++;
-        fflush(stdout);
-        pid = fork();
-        if (!pid) {
-            int rc = xfade_test(dir);
-            fflush(stdout);
-            _exit(rc);
-        }
-        waitpid(pid, &st, 0);
-        if (!WIFEXITED(st) || WEXITSTATUS(st))
-            fail++;
-    }
-    printf("tracks: WAVs in %s: %s (mix), %s, %s, %s, %s, steal.wav, engine_switch.wav\n", dir, SOLO[0], SOLO[1], SOLO[2], SOLO[3], SOLO[4]);
-    /* one part: every preset with 8 held notes (the engine's cap: VOICE 4); the worst one */
-    for (e = 0; e < NENGINES; e++)
+    fail += forked_probe(steal_test, dir) != 0;
+    fail += forked_probe(patch_switch_test, dir) != 0;
+    fail += forked_probe(trs_test, dir) != 0;
+    printf("patch: WAVs in %s: steal.wav (voice stealing), engine_switch.wav (the switch to DIGITAL, PHASE, "
+           "LOFI, SAMPLE while notes sound)\n", dir);
+    /* every engine one can pick, its whole preset bank with 8 notes held: ns per 44.1 kHz sample. DIGITAL
+     * (reserved without SKM_FM4) and the DRUM tombstone are not selectable (engines.c eng_ok). */
+    for (e = 0; e < NENGINES; e++) {
+        if (!eng_ok(e))
+            continue;
         for (pi = 0; pi < ENGINES[e]->npresets; pi++) {
-            uint8_t parts[NPART][3] = {{(uint8_t)e, (uint8_t)pi, 8}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
-            double c = tracks_cost(parts, 0);
+            double c = patch_cost(e, pi, 8, 0);
             if (c > best_e[e]) {
                 best_e[e] = c;
                 heavy[e] = pi;
@@ -801,37 +497,24 @@ static int tracks_test(const char *dir)
                 worst_p = pi;
             }
         }
-    printf("tracks: one part, 8 notes held (host -O2, ns per sample, heaviest preset per engine):");
+    }
+    printf("patch: one patch, 8 notes held (host -O2, ns per sample, heaviest preset per engine):");
     for (e = 0; e < NENGINES; e++)
         if (eng_ok(e))
             printf(" %s %s %.1f%s", ENGINES[e]->name, ENGINES[e]->presets[heavy[e]].name, best_e[e],
-                   e + 1u < NENGINES ? "," : "\n");
-    {   /* FM (DIGITAL with SKM_FM4, else FM6), PHASE, VOICE (their heaviest presets) and drums on part 4 at once:
-         * 3 + 3 + 2 notes and the hits in the shared budget (NVOICE) */
-        const uint8_t fm = SKM_FM4 ? ENGI_DIGITAL : ENGI_FM6;
-        uint8_t parts[NPART][3] = {{fm, (uint8_t)heavy[fm], 3}, {2, (uint8_t)heavy[2], 3}, {5, (uint8_t)heavy[5], 2},
-                                   {ENGI_DRUM, 0, DRUM_HITS}};
-        uint8_t full[NPART][3] = {{fm, (uint8_t)heavy[fm], 8}, {2, (uint8_t)heavy[2], 8}, {5, (uint8_t)heavy[5], 4},
-                                  {ENGI_DRUM, 0, DRUM_HITS}};
-        uint8_t vv[NPART][3] = {{5, (uint8_t)heavy[5], 4}, {5, (uint8_t)heavy[5], 4}, {0, 0, 0}, {0, 0, 0}};
-        uint8_t idle[NPART][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {ENGI_DRUM, 0, DRUM_HITS}};
-        uint32_t bm2 = 0, bm3 = 0;
-        double two_voice, none;
-        four = tracks_cost(parts, &bm);
-        four_full = tracks_cost(full, &bm2);
-        two_voice = tracks_cost(vv, &bm3);
-        none = tracks_cost(idle, 0);
-        printf("tracks: worst single part: %s %s %.1f ns\n", ENGINES[worst_e]->name, ENGINES[worst_e]->presets[worst_p].name, worst);
-        printf("tracks: %s + PHASE + VOICE + drums, 3 + 3 + 2 notes: %.1f ns (%.2f x the worst single part), "
-               "%u voices\n", ENGINES[fm]->name, four, four / worst, bm);
-        printf("tracks: the same, 8 + 8 + 4 notes asked for (the arena keeps %u): %.1f ns (%.2f x)\n", bm2, four_full,
-               four_full / worst);
-        printf("tracks: two VOICE parts, 4 + 4 voices (the heaviest 8 the budget allows): %.1f ns (%.2f x); "
-               "no notes but the drums (buses, 3 idle parts): %.1f ns\n", two_voice, two_voice / worst, none);
-        if (bm > NVOICE || bm2 > NVOICE || bm3 > NVOICE)
+                   ++shown < NENG_SHOWN ? "," : "");
+    printf("\n");
+    {   /* the heaviest preset alone, and the same patch with nothing held: what the mixer, the sends and
+         * the master cost when the instrument only idles (the floor the voice budget is spent above) */
+        idle = patch_cost(worst_e, worst_p, 0, &bm2);
+        full = patch_cost(worst_e, worst_p, 8, &bm);
+        printf("patch: worst preset: %s %s %.1f ns; the same patch holding nothing (buses, master) %.1f ns "
+               "(%.2f x the idle), %u voices sounding\n", ENGINES[worst_e]->name,
+               ENGINES[worst_e]->presets[worst_p].name, full, idle, idle > 0 ? full / idle : 0.0, bm);
+        if (bm > NVOICE || bm2 > NVOICE)
             fail++;
     }
-    printf("tracks: %s\n", fail ? "FAILED" : "all checks ok");
+    printf("patch: %s\n", fail ? "FAILED" : "all checks ok");
     return fail;
 }
 
@@ -879,24 +562,11 @@ int main(int argc, char **argv)
                 s++;
         }
     }
-    if (getenv("STEPS")) {                              /* STEPS=n,n,...: a pattern (0 = rest) played by the sequencer */
-        const char *s = getenv("STEPS");
-        int nt, k, c = 0;
-        while (c < NSTEP && sscanf(s, "%d%n", &nt, &k) == 1) {
-            uint8_t u = (uint8_t)nt;
-            put_step(&inst, (uint32_t)c++, nt ? 1u : 0u, &u, nt ? ST_NOTE : ST_REST, 0);
-            s += k;
-            if (*s == ',')
-                s++;
-        }
-        inst.p[P_SLEN] = (int16_t)c;
-        transport_req = 1;
-    }
     song.master_q12 = 4096;
-    if (getenv("TRACKS")) {
+    if (getenv("PATCH")) {                              /* PATCH=DIR: the single-patch probes, no WAV here */
         fclose(w);
         remove(out);
-        return tracks_test(getenv("TRACKS"));
+        return patch_test(getenv("PATCH"));
     }
     wav_hdr(w, frames);
     c0 = clock();
@@ -908,7 +578,7 @@ int main(int argc, char **argv)
             if (f > FS / 10 && f < FS / 2) n |= 1u << 7;
             if (f > FS * 45 / 100 && f < FS * 8 / 10) n |= 1u << 11;
             if (f > FS * 9 / 10 && f < FS * 12 / 10) n |= 1u << 14;
-            fm1_in.notes = getenv("STEPS") ? 0u : n;   /* STEPS: only the sequencer plays */
+            fm1_in.notes = n;                           /* the keys: the note pattern of the render */
         }
         if (nk) {                       /* keys held 0.1-1.5 s (C E G B, then D F A C) */
             static const uint8_t K[8] = {7, 11, 14, 18, 9, 12, 16, 19};
@@ -916,11 +586,6 @@ int main(int argc, char **argv)
             for (k = 0; k < nk && k < 8u; k++)
                 n |= 1u << K[k];
             fm1_in.notes = (fp > FS / 10 && fp < FS * 3 / 2) ? n : 0;
-        }
-        if (getenv("DRUMS") && fp % (FS / 8u) < CTL) {   /* part 4 DRUM: drum_hit on 16ths */
-            if (!f)
-                host_drums(&trk[3]);
-            drum_hit(f / (FS / 8u));
         }
         if (getenv("DIST"))
             inst.p[P_DIST] = (int16_t)atoi(getenv("DIST"));

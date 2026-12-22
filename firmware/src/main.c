@@ -111,22 +111,16 @@ static void skm_init(void)
         sk_live_enter();
     else if (smk_remote == 2u)
         sk_hui_enter();
-    chain_defaults(&chain_config);
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;
     undo_depth++;                             /* (no undo copy of the power-on loads) */
-    fm6_init();                               /* every track's FM6 patch: the init voice */
-    for (i = 0; i < NTRK; i++) {
-        track_t *t = &trk[i];
+    fm6_init();                               /* FM6 patch: the init voice */
+    {
+        track_t *t = &trk[0];
         track_defaults(t);
-        set_engine_of(t, TRK_DEF[i][0]);
-        apply_preset_to(t, TRK_DEF[i][1]);    /* with its sends */
+        set_engine_of(t, TRK_DEF[0][0]);
+        apply_preset_to(t, TRK_DEF[0][1]);    /* with its sends */
         t->engine = t->eng_req;
-        track_defaults_steps(t);              /* (a sound load never touches them) */
-        if (TRK_DEF[i][2])
-            load_pat16(t, PATTERNS[TRK_DEF[i][2] - 1u].note, PATTERNS[TRK_DEF[i][2] - 1u].flags);
-        pat_sig[i] = steps_sig(t);            /* a default pattern, not the user's */
-        pat_last[i] = TRK_DEF[i][2];
     }
     undo_depth--;
     song.sel = 0;
@@ -134,7 +128,7 @@ static void skm_init(void)
     menu_master_boot();                       /* MENU > AUDIO > MASTER (virtual master volume): apply the saved level */
     ui.home = 1;
     ui.force = 1;
-    mixer_keep_boot();                        /* after track_defaults; the four parts come back */
+    patch_keep_boot();                        /* after track_defaults; the patch comes back */
 }
 
 /* P6f: the boot animation (bootanim.c, included above): the mark and the 16-pad loading bar */
@@ -269,7 +263,7 @@ static void fm1_main(void)
         ui_input();
         settings_poll();                              /* queued settings save: only while stopped */
         wcal_poll();                                  /* the wheels' calibration: the same, once the transport stops */
-        mixer_keep_save();                            /* a change made while playing lands once it stops */
+        patch_keep_save();                            /* a change made while playing lands once it stops */
         skm_dbg.stage = 2;
         ui_leds();
         ui_draw();

@@ -185,8 +185,8 @@ static void layer_opened(uint32_t l)
     lys.loaded = 0;
     for (k = 0; k < 4u; k++)
         if (l == LAYER_GLO) {
-            lys.v[k] = trk[k].p[P_MUTE];
-            lys.v[4u + k] = trk[k].p[P_LEVEL];
+            lys.v[k] = k == 0u ? TSEL->p[P_LEVEL] : k == 1u ? TSEL->p[P_PAN] : k == 2u ? TSEL->p[P_DLY] : TSEL->p[P_REV];
+            lys.v[4u + k] = 0;
         } else {
             lys.v[k] = TSEL->p[P_ROOT + k];
             lys.v[4u + k] = k < 2u ? TSEL->p[P_CHRD + k] : 0;
@@ -280,7 +280,7 @@ static void edit_load(uint32_t e, int32_t step)
             return;                                     /* its engine already: the sound stays */
         select_engine(e);
         preset_hinted();
-        mixer_keep_save();
+        patch_keep_save();
     } else {
         eng_list_step(step);
     }
@@ -316,27 +316,17 @@ static void layer_key(uint32_t l, uint32_t k)
 {
     uint32_t p = key_place(k), i;
     if (l == LAYER_GLO) {
-        if (key_black(k)) {
-            if (p < NTRK)
-                trk[p].p[P_MUTE] = (int16_t)!trk[p].p[P_MUTE];
-        } else if (p < NTRK) {
-            lys.solo |= 1u << k;                        /* (layer_masks: perf_solo while held) */
-        } else if (p == 4u) {
-            for (i = 0; i < NTRK; i++)
-                trk[i].p[P_MUTE] = 0;
-        } else if (p == 7u) {
+        if (!key_black(k) && p == 7u)
             glo_tap();
-        }
     } else if (l == LAYER_SCL) {
         TSEL->p[P_ROOT] = (int16_t)((k + 5u) % 12u);    /* the key's note name (F3 = F) */
     } else if (l == LAYER_EDIT && !key_black(k)) {
         if (p < NENG_SHOWN && p < LY_INIT)
             edit_load(eng_vis(p), 0);
-        else if (p == LY_INIT && chain_busy())
-            ui_message("STOP TO EDIT");
         else if (p == LY_INIT)
             confirm_open(CF_INIT_SOUND, song.sel);      /* (the dialog closes the layer) */
     }
+    (void)i;
 }
 /* each pass: the keys the layer got now; then GLO's solo: the tracks of its keys still held (perform.c) */
 static void layer_keys(uint32_t keys)
@@ -360,10 +350,11 @@ static void layer_knob(uint32_t k, int32_t s)
         if (k == 3u && !perf_harm_on())
             s = -s;                                     /* DEPTH (100 - perf_k[3]) rises to the right (#40: it fell) */
         perf_k[k] = (int8_t)clamp(perf_k[k] + s, k ? 0 : -100, 100);
-    } else if (l == LAYER_GLO) {                        /* T1..T4 LEVEL, recorded as on MIXER */
-        int16_t *vp = &trk[k].p[P_LEVEL];
-        *vp = (int16_t)clamp(*vp + s, TP[P_LEVEL].min, TP[P_LEVEL].max);
-        motion_capture(&trk[k], P_LEVEL, *vp);
+    } else if (l == LAYER_GLO) {                        /* LEVEL / PAN / DLY / REV */
+        static const uint8_t GLO_P[4] = {P_LEVEL, P_PAN, P_DLY, P_REV};
+        uint32_t pid = GLO_P[k & 3u];
+        int16_t *vp = &TSEL->p[pid];
+        *vp = (int16_t)clamp(*vp + s, TP[pid].min, TP[pid].max);
     } else if (l == LAYER_EDIT) {                       /* ENG, No., FAV */
         if (k == 0u)
             edit_load(eng_step(TSEL->eng_req, s), 0);
@@ -386,7 +377,7 @@ static void layer_knob(uint32_t k, int32_t s)
 /* PLAY with GLO held open: RESTART (from the top, playing on); stopped: PLAY. 1 = done here */
 static int layer_play(void)
 {
-    if (layer_open() != LAYER_GLO || chain_busy())
+    if (layer_open() != LAYER_GLO)
         return 0;
     if (song.g[G_CLOCK] && song.playing) {
         ui_message("RESTART: CLK IS EXT");
@@ -425,12 +416,12 @@ static uint32_t layer_oct(uint32_t pressed, uint32_t oct)
                 undo_swap();                            /* (the copy from its first load) */
             lys.loaded = 0;
         } else if (lys.l == LAYER_GLO) {
-            for (k = 0; k < NTRK; k++) {
-                trk[k].p[P_MUTE] = lys.v[k];
-                trk[k].p[P_LEVEL] = lys.v[4u + k];
-            }
+            TSEL->p[P_LEVEL] = lys.v[0];
+            TSEL->p[P_PAN] = lys.v[1];
+            TSEL->p[P_DLY] = lys.v[2];
+            TSEL->p[P_REV] = lys.v[3];
             song.g[G_BPM] = lys.v[8];
-            ui_message("MIX PUT BACK");
+            ui_message("TONE PUT BACK");
         } else {
             for (k = 0; k < 4u; k++)
                 trk[lys.trk % NTRK].p[P_ROOT + k] = lys.v[k];
@@ -446,7 +437,7 @@ static uint32_t layer_oct(uint32_t pressed, uint32_t oct)
 /* --------------------------------------------------------- the LEDs --- */
 /* lit = in effect now (held, the value, a track sounding), breathing = can be pressed (*br: dark .. ~60 % and
  * back, ~1.1 s, hal/fm1_input.h fm1_led_breath; was a hard 250 ms blink, #119), dark = nothing there */
-static int glo_sounding(uint32_t t) { return !trk[t].p[P_MUTE] && (!perf_solo || ((perf_solo >> t) & 1u)); }
+static int glo_sounding(uint32_t t) { (void)t; return 1; }
 static uint32_t layer_leds(uint32_t *br)
 {
     uint32_t k, m = 0, n = 0, l = ui.layer, held = perf_held | perf_latched, ok = perf_avail();
@@ -457,16 +448,16 @@ static uint32_t layer_leds(uint32_t *br)
             e = perf_key(k);
             can = e < PF_N && ((ok >> e) & 1u);
             on = can && ((held >> e) & 1u);
-        } else if (l == LAYER_GLO) {                    /* sounding lit; SOLO held lit, the others, C4, F4 breathe */
-            on = b ? p < NTRK && glo_sounding(p) : p < NTRK && ((lys.solo >> k) & 1u);
-            can = !b && (p < NTRK || p == 4u || (p == 7u && !song.g[G_CLOCK]));
+        } else if (l == LAYER_GLO) {                    /* F4 TAP breathes when INT clock */
+            on = 0;
+            can = !b && p == 7u && !song.g[G_CLOCK];
         } else if (l == LAYER_SCL) {                    /* the root lit, the scale's notes breathe */
             e = (k + 5u + 12u - root) % 12u;
             on = e == 0u;
             can = (mask >> e) & 1u;
         } else if (l == LAYER_EDIT && !b) {             /* the engine lit, the others and INIT breathe */
             on = p < NENG_SHOWN && p < LY_INIT && eng_vis(p) == TSEL->eng_req % NENGINES;
-            can = p < NENG_SHOWN && p < LY_INIT ? 1u : p == LY_INIT && !chain_busy();
+            can = p < NENG_SHOWN && p < LY_INIT ? 1u : p == LY_INIT;
         }
         m |= on << k;
         n |= (can & !on) << k;
@@ -607,20 +598,8 @@ static void layer_fx(void)
 }
 static void layer_glo(void)
 {
-    uint32_t e;
-    char n[3] = {0, 0, 0};
-    for (e = 0; e < NTRK; e++) {                        /* F3 .. B3: SOLO while held */
-        n[0] = W_NOTE[e];
-        lcell(LC_X(e), 4, LC_H, n, trk_icon(e, 0), 0, "SOLO", (perf_solo >> e) & 1u ? LS_HELD : LS_OFF, 1);
-    }
-    n[0] = 'C';
-    lcell(LC_X(0), 50, LC_H, n, ICON_MUTE, 0, "ALL", LS_OFF, 0);   /* (unmute all) */
-    n[0] = 'F';
+    char n[3] = {'F', 0, 0};
     lcell(LC_X(3), 50, LC_H, n, ICON_TEMPO, 0, "TAP", song.g[G_CLOCK] ? LS_DIM : LS_OFF, 0);
-    for (e = 0; e < NTRK; e++) {                        /* the black keys 1..4: MUTE, latched */
-        bnote(n, e);
-        lcell(LC_X(e), LM_Y, LM_H, n, ICON_MUTE, trk_icon(e, 0), 0, trk[e].p[P_MUTE] ? LS_MUTE : LS_OFF, 0);
-    }
 }
 static void layer_scl(void)                             /* KNOB 2's scales, 4 x 4, the one now selected */
 {
@@ -643,7 +622,7 @@ static void layer_edit(void)                            /* the engines from F3, 
             lcell(x, y, (int32_t)h, 0, engine_icon(en->name), 0, h > 24u ? en->name : eng_abbr(en->name),
                   eng_vis(i) == TSEL->eng_req % NENGINES ? LS_SEL : LS_OFF, 0);
         else
-            lcell(x, y, (int32_t)h, 0, ICON_X_WARN, 0, "INIT", chain_busy() ? LS_DIM : LS_OFF, 0);
+            lcell(x, y, (int32_t)h, 0, ICON_X_WARN, 0, "INIT", LS_OFF, 0);
     }
     engine_sound_row(104);
 }
@@ -672,11 +651,12 @@ static void layer_cards(uint32_t l)
             fmt_int(val, 100 - perf_k[3]);
             draw_column(3, "DEPTH", val, "%", VAL(3u), (100 - perf_k[3]) * 10, ICON_MIX);
         }
-    } else if (l == LAYER_GLO) {                        /* T1..T4 LEVEL (the track's icon; muted: dim) */
-        for (c = 0; c < NTRK; c++) {
-            param_format(&TP[P_LEVEL], trk[c].p[P_LEVEL], val, &unit);
-            draw_column(c, "LEVEL", val, unit, glo_sounding(c) ? VAL(c) : T_DIM, RATIO(&TP[P_LEVEL], trk[c].p[P_LEVEL]),
-                        trk_icon(c, 1));
+    } else if (l == LAYER_GLO) {                        /* LEVEL / PAN / DLY / REV */
+        static const uint8_t GLO_P[4] = {P_LEVEL, P_PAN, P_DLY, P_REV};
+        for (c = 0; c < 4u; c++) {
+            uint32_t pid = GLO_P[c];
+            param_format(&TP[pid], TSEL->p[pid], val, &unit);
+            draw_column(c, TP[pid].label, val, unit, VAL(c), RATIO(&TP[pid], TSEL->p[pid]), param_icon(&TP[pid], TSEL->p[pid]));
         }
     } else if (l == LAYER_EDIT) {
         engine_columns();
@@ -699,12 +679,12 @@ static void draw_layer(void)
     if (l == LAYER_FX)
         sig += (perf_kill ? 0u : perf_held | perf_latched) * 31u + perf_latch_on * 11u + perf_act * 131u + perf_avail() * 7u + (uint32_t)perf_harm_on() * 3u;
     else if (l == LAYER_GLO)
-        sig += perf_solo * 31u + (uint32_t)song.g[G_CLOCK] * 5u +
-               (uint32_t)(trk[0].p[P_MUTE] | trk[1].p[P_MUTE] << 1 | trk[2].p[P_MUTE] << 2 | trk[3].p[P_MUTE] << 3) * 131u;
+        sig += (uint32_t)song.g[G_CLOCK] * 5u + (uint32_t)TSEL->p[P_LEVEL] * 31u +
+               (uint32_t)TSEL->p[P_PAN] * 131u + (uint32_t)TSEL->p[P_DLY] * 17u + (uint32_t)TSEL->p[P_REV] * 7u;
     else if (l == LAYER_SCL)
         sig += (uint32_t)TSEL->p[P_SCALE] * 31u;
     else
-        sig += snd_id() * 31u + (uint32_t)preset_favorite() * 5u + (uint32_t)chain_busy() * 3u + up_gen * 101u;
+        sig += snd_id() * 31u + (uint32_t)preset_favorite() * 5u + up_gen * 101u;
     if (ui.force || sig != ui.layer_sig) {
         ui.layer_sig = sig;
         cv_begin(240, H_GRAPH, T_BG);

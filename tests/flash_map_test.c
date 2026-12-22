@@ -83,7 +83,7 @@ int main(void)
         {"projects A/B", FL_PROJ_BASE, PROJ_SLOTS * 2u * SECTOR},
         {"user preset banks 0/1 A/B", FL_PRE_BASE, PRE_LO_BANKS * 2u * SECTOR},
         {"FM6 pair (retired bank + patch bank 0)", FL_FM6_A, 2u * SECTOR},
-        {"mixer parts", FL_MIX_BASE, SECTOR},
+        {"patch recall", FL_PATCH_BASE, SECTOR},
         {"user preset banks 5/6 A/B (relocated)", FL_UPRESET5, PRE_TAIL_BANKS * 2u * SECTOR},
         {"FM6 patch banks 1..3 A/B (relocated)", FL_UPF_BASE, UPF_HI_BANKS * 2u * SECTOR},
         {"wheel calibration, one sector (relocated)", FL_WCAL_BASE, SECTOR},
@@ -112,8 +112,8 @@ int main(void)
     ok("projects follow settings", FL_PROJ_BASE == FL_SET_BASE + 2u * SECTOR);
     ok("low preset banks follow projects", FL_PRE_BASE == FL_PROJ_BASE + PROJ_SLOTS * 2u * SECTOR);
     ok("FM6 pair follows the low preset banks", FL_FM6_A == FL_PRE_BASE + PRE_LO_BANKS * 2u * SECTOR);
-    ok("mixer follows the FM6 pair", FL_MIX_BASE == FL_FM6_A + 2u * SECTOR);
-    ok("relocated tail starts after the mixer", FL_UPRESET5 == FL_MIX_BASE + SECTOR);
+    ok("patch recall follows the FM6 pair", FL_PATCH_BASE == FL_FM6_A + 2u * SECTOR);
+    ok("relocated tail starts after the patch sector", FL_UPRESET5 == FL_PATCH_BASE + SECTOR);
     ok("preset bank 6 follows bank 5", FL_UPRESET6 == FL_UPRESET5 + 2u * SECTOR);
     ok("patch banks follow preset banks 5/6", FL_UPF_BASE == FL_UPRESET6 + 2u * SECTOR);
     ok("the wheels' calibration follows the patch banks",

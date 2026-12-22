@@ -16,7 +16,6 @@
 #include "eng_wheel.c"
 #include "eng_grain.c"
 #include "eng_phys.c"           /* PHYS: DaisySP physical models (phys_dsp.c, MIT) */
-#include "eng_grid.c"           /* the sequencer grid's lanes (was eng_drum.c; self-contained until Round 3) */
 #include "eng_noise.c"
 #include "eng_wt.c"             /* WAVETABLE: the SHRUB-style engine (Stage 6c) */
 #include "eng_fm6.c"            /* FM6: 6-operator FM, msfa ported (fm6_core.c, Apache-2.0) */
@@ -166,7 +165,6 @@ static const struct {
 #undef T_
 #define NPATTERNS (sizeof PATTERNS / sizeof PATTERNS[0])
 
-/* the parts at power-on (engine, preset, PATTERNS[n - 1] in the sequencer, 0 = empty: all are): bass, pad, lead, drums */
-static const uint8_t TRK_DEF[NPART][3] = {{0, 4, 0}, {ENGI_FM6, 4, 0}, {3, 0, 0}, {ENGI_SAMPLE, 0, 0}}; /* ANALOG ACID,
-                                                                       * FM6 PAD (was DIGITAL PAD), LOFI PULSE LD, SAMPLE (was DRUM KIT) */
-static uint32_t trk_def_engine(uint32_t i) { return TRK_DEF[i % NPART][0]; }
+/* Single patch at power-on: ANALOG ACID. */
+static const uint8_t TRK_DEF[NPART][3] = {{0, 4, 0}};
+static uint32_t trk_def_engine(uint32_t i) { (void)i; return TRK_DEF[0][0]; }

@@ -80,11 +80,7 @@ static int settings_import(persist_t *p, int n)
 #endif
 #endif
     if (p->panel.magic == PANEL_MAGIC) panel = p->panel;
-    /* P13: the key split rides in two bytes no engine uses (0 in every older settings record,
-     * i.e. off). split_set clamps and releases sounding notes, so a restored backup never leaves
-     * a note on the track the old routing chose. */
-    split_set(p->favorites.factory[15][24], (uint32_t)(p->favorites.factory[15][25] & 15u),
-              (uint32_t)(p->favorites.factory[15][25] >> 4));
+    /* P13 key split removed in single-patch mode; scratch bytes [24..25] remain reserved. */
     /* P14: the metronome (0 in every older record = off) and the count-in switch, in the next free byte */
     settings_metro = (uint8_t)((p->favorites.factory[15][26] & 7u) % 5u);
     settings_countin = (uint8_t)((p->favorites.factory[15][26] >> 4) & 1u);
@@ -105,9 +101,7 @@ static void settings_export(persist_t *p)
 #ifdef SKM_FAVORITES
     memcpy(&p->favorites, &favorites, sizeof favorites);
 #endif
-    /* P13: the split lives in the favorites scratch bytes, always written from the live routing. */
-    p->favorites.factory[15][24] = favorites.factory[15][24] = split_note;
-    p->favorites.factory[15][25] = favorites.factory[15][25] = (uint8_t)(split_lo | (split_hi << 4));
+    /* P13 key split removed in single-patch mode; scratch bytes [24..25] stay preserved. */
     /* P14: the metronome's level and the count-in switch, from the live settings */
     p->favorites.factory[15][26] = favorites.factory[15][26] =
         (uint8_t)((settings_metro % 5u) | (settings_countin << 4));

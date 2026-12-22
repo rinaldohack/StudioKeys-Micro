@@ -25,8 +25,6 @@ static __attribute__((noinline)) void midi_clock_transport(uint32_t status, uint
         midi_clock.have_pulse = midi_clock.tempo_valid = 0;
         midi_clock.interval_ms = 0;
         midi_clock.start_ms = ms;
-        if (!song.playing)
-            motion_begin();
         song.playing = 1;
     } else if (status == 0xFCu) {
         seq_stop();
@@ -76,14 +74,9 @@ static __attribute__((noinline)) void midi_clock_pulse(uint32_t ms)
                     /* Preserve each track's fractional step phase when the master
                      * changes tempo. The next pulse then lands on its new boundary. */
                     for (i = 0; i < NTRK; i++) {
-                        uint32_t div = (uint32_t)trk[i].p[P_SDIV];
-                        uint32_t old_period = midi_clock_period(old_beat, div), new_period = midi_clock_period(new_beat, div);
-                        if (trk[i].seq_pos < 0x7FFFFFFFu)
-                            trk[i].seq_pos = midi_clock_scale_phase(trk[i].seq_pos, new_period, old_period, &midi_seq_grid[i]);
-                        if (trk[i].seq_off)
-                            trk[i].seq_off = midi_clock_scale(trk[i].seq_off, new_period, old_period);
-                        div = (uint32_t)trk[i].p[P_ARATE];
-                        old_period = midi_clock_period(old_beat, div); new_period = midi_clock_period(new_beat, div);
+                        uint32_t div = (uint32_t)trk[i].p[P_ARATE];
+                        uint32_t old_period = midi_clock_period(old_beat, div);
+                        uint32_t new_period = midi_clock_period(new_beat, div);
                         if (trk[i].arp_pos < 0xFFFFFFFu)
                             trk[i].arp_pos = midi_clock_scale_phase(trk[i].arp_pos, new_period, old_period, &midi_arp_grid[i]);
                         if (trk[i].arp_off)
@@ -101,7 +94,6 @@ static __attribute__((noinline)) void midi_clock_pulse(uint32_t ms)
             /* Enter a fresh start before later clocks in the same queue are
              * consumed; the start sentinel must not discard their progress. */
             for (uint32_t i = 0; i < NTRK; i++) {
-                seq_tick(&trk[i], 0);
                 if (trk[i].arp_pos == 0xFFFFFFFu) arp_step(&trk[i], 0, 0);
             }
         }

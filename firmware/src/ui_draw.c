@@ -29,14 +29,11 @@ static int32_t batt_shown(void)
     return batt_level();
 }
 
-/* REC: filled, the selected track armed; outlined, another track armed.
- * P16: AUTO REC armed shows MOTION's knob-and-REC icon in the accent colour. */
+/* Single-patch mode: no recording or automation arming. */
 static void draw_rec_mark(int32_t x, uint16_t bg)
 {
-    if (motion_armed(TSEL))
-        cv_icon_mid(x, H_HEAD / 2, 16, ICON_X_MOTION_REC, T_ACCENT, bg);
-    else if (song.rec)
-        cv_icon_mid(x, H_HEAD / 2, 16, (song.rec >> song.sel) & 1u ? ICON_X_REC : ICON_X_REC_O, T_REC, bg);
+    (void)x;
+    (void)bg;
 }
 
 /* the battery: a 16 px Fukiai icon. The stock thresholds give 0..3 bars of 3; the font has 0..4 bars of 4:
@@ -184,11 +181,10 @@ static void draw_head(void)
     enum { sk_lock_plugin_clock = 0 };                 /* no plugin link in this build */
 #endif
     char b[16];
-    uint32_t rec = (song.rec >> song.sel) & 1u ? 2u : song.rec != 0u;   /* 2 the selected track armed, 1 another */
-    uint32_t sig = (uint32_t)song.playing * 3u + rec * 5u + (uint32_t)motion_armed(TSEL) * 1717u +
-                   (uint32_t)(song.octave + 8) * 11u + song.sel * 13131u +
+    uint32_t sig = (uint32_t)song.playing * 3u +
+                   (uint32_t)(song.octave + 8) * 11u +
                    (ui.msg_t ? str_hash(7u, ui.msg) : ui.layer * 7919u + (uint32_t)layer_locked() * 3u) + (uint32_t)song.g[G_BPM] * 101u + (ui.bpm_t != 0) * 31u +
-                   (uint32_t)batt_shown() * 7777u + (usb.config && !usb.suspended) * 99991u + (chain.running ? (chain.row + 1u) * 104729u : 0u) +
+                   (uint32_t)batt_shown() * 7777u + (usb.config && !usb.suspended) * 99991u +
                    (uint32_t)sk_lock_plugin_clock * 257u;
     if (song.g[G_BPM] != ui.roll_bpm) {
         char a[8];
@@ -212,8 +208,8 @@ static void draw_head(void)
     cv_begin(240, H_HEAD, T_BG);
     /* zones: transport 8..24, REC 28..44, tempo 56..100, a message 106..236, or: the song row / octave 116..166,
      * track 170..186, USB 189..213, battery 214..238 (icons: ink centred on row 12; USB and battery 24 px) */
-    if (song.playing)                                /* a song playing: its disc instead of the triangle */
-        cv_icon_mid(8, H_HEAD / 2, 16, chain.running ? ICON_X_SONG : ICON_X_PLAY, T_THEME, T_BG);
+    if (song.playing)
+        cv_icon_mid(8, H_HEAD / 2, 16, ICON_X_PLAY, T_THEME, T_BG);
     else
         cv_icon_mid(8, H_HEAD / 2, 16, ICON_X_STOP, T_MID, T_BG);
     draw_rec_mark(28, T_BG);
@@ -234,18 +230,12 @@ static void draw_head(void)
     } else {
         if (sk_lock_plugin_clock)                   /* the companion owns the clock: a glance says so, no page */
             cv_icon_mid(100, H_HEAD / 2, 16, ICON_X_LOCK, T_THEME, T_BG);
-        if (chain.running || song.octave) {         /* the song row playing, else the octave */
+        if (song.octave) {                          /* octave offset when transposed */
             int32_t x;
-            if (!chain.running)
-                GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
-            x = chain.running ? 116 + cv_icon_mid(116, H_HEAD / 2, 16, ICON_X_SONG, T_MID, T_BG)   /* SONG: the disc */
-                                      : cv_text(116, HEAD_SY, &AF_S, "OCT", T_MID);
-            if (chain.running) {
-                fmt_int(b, (int32_t)chain.row + 1);
-            } else {
-                str_cpy(b, song.octave > 0 ? "+" : "", sizeof b);
-                fmt_int(b + str_len(b), song.octave);
-            }
+            GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
+            x = cv_text(116, HEAD_SY, &AF_S, "OCT", T_MID);
+            str_cpy(b, song.octave > 0 ? "+" : "", sizeof b);
+            fmt_int(b + str_len(b), song.octave);
             GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
             cv_text(x + 4, HEAD_MY, &AF_M, b, T_THEME);
         }
@@ -720,7 +710,7 @@ static void foot_hint(char *a, char *b)
     uint32_t c = act_col();
     str_cpy(a, "OCT+ ", 8);
     str_cpy(a + 5, c ? act_name(c - 1u) : "--", 8);
-    str_cpy(b, ui.act && cur_page()->graph != GR_PATS ? "OCT- CANCEL" : "OCT- BACK", 16);
+    str_cpy(b, ui.act ? "OCT- CANCEL" : "OCT- BACK", 16);
 }
 
 /* SAVE > USER / PROJECT: EDIT renames the selected slot (ui_name.c); 0 = not such a page, 1 an empty slot, 2 used */
@@ -764,11 +754,10 @@ static void draw_foot(void)
     s[str_len(s)] = (char)('1' + song.sel);
     str_cpy(s + str_len(s), pn, 16);
     str_cpy(s + str_len(s), ti, sizeof ti);
-    {   /* step markers: the playhead only when it is in the shown bank, the cursor only in SEQ */
-        uint32_t ph = song.playing && t->seq_idx / 16u == ui.bank ? t->seq_idx : 0xFFu;
-        sig = str_hash(0x9E3779B9u, s) + ph * 97u + (song.seq_mode ? ui.cursor : 0xFFu) * 3001u + steps_hash(t) +
-              (ui.home ? 0u : page_icon(pg)) * 7121u +
-              ui.bank * 7u + (uint32_t)t->p[P_SLEN] * 13u;
+    {   /* footer status signature (single-patch mode: ARP / HOLD / VOICE / SCALE) */
+        sig = str_hash(0x9E3779B9u, s) + (ui.home ? 0u : page_icon(pg)) * 7121u +
+              (uint32_t)t->p[P_AMODE] * 97u + (uint32_t)t->p[P_AHOLD] * 313u +
+              (uint32_t)t->p[P_VOICE] * 977u + (uint32_t)t->p[P_SCALE] * 31u + (uint32_t)t->p[P_ROOT] * 13u;
     }
     if (act_cols()) {                                  /* the hint, and whether OCT+ would act */
         char ha[16], hb[16];
@@ -808,24 +797,19 @@ static void draw_foot(void)
         else
             cv_key_hint(232 - kh_w(KC_KEYS, "STEPS"), 2, KC_KEYS, "STEPS", 1, T_BG);   /* the keys are the steps */
     } else {
-        uint32_t i;
-        if ((ui.bank + 1u) * 16u <= (uint32_t)t->p[P_SLEN])
-            GFX_HOOK_ALIGN(0, 0, 240, 0, AL_H | AL_CELLS | AL_N(16), "footer step bars centred");
-        for (i = 0; i < 16u; i++) {                   /* row 1: the cursor's bank, 16 bars in 4 groups */
-            uint32_t si = ui.bank * 16u + i;
-            int32_t sx = bar_x(i);                    /* (as the PATTERN page's, centred: x 12 .. 228) */
-            const step_t *st = &seq_steps(t)[si];
-            if (si >= (uint32_t)t->p[P_SLEN])
-                continue;
-            if (step_on(st))                          /* a note: a bar (accented: the accent) */
-                cv_rrect(sx, 1, 9, 11, 2, (st->flags & SF_ACCENT) ? T_ACCENT : T_THEME, T_BG);
-            else                                      /* empty: a stub (a tie: brighter) */
-                cv_rrect(sx, 9, 9, 3, 1, st->time == ST_TIE ? T_MID : T_RAISE, T_BG);
-            if (song.seq_mode && si == ui.cursor)
-                cv_rect(sx, 14, 9, 2, T_ACCENT);        /* the step edited */
-            else if (song.playing && si == t->seq_idx)
-                cv_rect(sx, 14, 9, 2, T_TEXT);          /* the step sounding */
-        }
+        /* Musician-first single-patch status bar: VOICE | SCALE | ARP | HOLD. */
+        int32_t sx = 8;
+        char sb[24];
+        sx = cv_text(sx, 2, &AF_XS, N_VOICE[clamp(t->p[P_VOICE], 0, 3)], T_MID) + 10;
+        str_cpy(sb, N_NOTE[t->p[P_ROOT] % 12], sizeof sb);
+        str_cpy(sb + str_len(sb), " ", 2);
+        str_cpy(sb + str_len(sb), N_SCALE[clamp(t->p[P_SCALE], 0, 15)], sizeof sb - str_len(sb));
+        sx = cv_text(sx, 2, &AF_XS, sb, T_DIM) + 10;
+        if (t->p[P_AMODE])
+            sx = cv_text(sx, 2, &AF_XS, t->p[P_AHOLD] ? "ARP HOLD" : "ARP ON", T_THEME) + 10;
+        else
+            cv_text(sx, 2, &AF_XS, "ARP OFF", T_DIM);
+        cv_text_r(232, 2, &AF_XS, t->user ? "USER" : "PRESET", t->user ? T_ACCENT : T_DIM, T_BG);
     }
     x = 8;
     if (SKM_ICONS) {                              /* row 2: engine icon + name, sound, page (icons: their ink */
@@ -838,10 +822,6 @@ static void draw_foot(void)
     {   /* the page title at the right, its icon before it (MIXER, PHRASES, SONG, CHANCE, AUTOMATION) */
         uint32_t pi = ui.home ? ICON_NONE : page_icon(pg);
         int32_t tx = 232 - text_w(&AF_S, ti) - (pi != ICON_NONE ? 16 : 0);
-        if (!ui.home && pg->graph == GR_MOTION && tx - 12 - (x + 10) < text_w(&AF_S, pn)) {
-            str_cpy(ti + 4, ti + 10, sizeof ti - 4);    /* #93: "AUTOMATION 6/6" -> "AUTO 6/6" where the sound's name */
-            tx = 232 - text_w(&AF_S, ti) - (pi != ICON_NONE ? 16 : 0);   /* would be cut (MENU > LARGE) */
-        }
         cv_free_text(x + 10, 19, &AF_S, pn, T_TEXT, T_BG, tx - 12 - (x + 10));
         if (pi != ICON_NONE) {
             GFX_HOOK_ALIGN(0, 19 + AF_S_CAP_Y, 0, 19 + AF_S_CAP_Y + AF_S_CAP_H, AL_V,
@@ -880,7 +860,7 @@ static void draw_columns(void)
     uint32_t c;
     char val[12];
     const char *unit;
-    (void)motion_mask(song.sel, card_mot_mask);       /* (PLAY OFF: no scan) */
+    memset(card_mot_mask, 0, sizeof card_mot_mask);
     if (smk_ctrl_on()) {                              /* P6g: controller mode, the cards are the fixed CC numbers */
         for (c = 0; c < 8u; c++) {
             char lab[3] = {'K', (char)('1' + c), 0};
@@ -904,87 +884,9 @@ static void draw_columns(void)
         draw_pad_guide();                             /* P5g: the pads' legend under the graph */
         return;
     }
-    if (cur_page()->graph == GR_SONG) {
-        uint32_t row = ui.song_row < CHAIN_ROWS ? ui.song_row : CHAIN_ROWS - 1u;
-        int used = row < chain_config.count;
-        fmt_int(val, (int32_t)row + 1);
-        draw_column(0, "ROW", val, "", VAL(0u), -1, ICON_X_SONG);
-        if (used) { val[0] = (char)('A' + chain_config.row[row].slot); val[1] = 0; }
-        else str_cpy(val, "--", sizeof val);
-        draw_column(1, "PAT", val, "", used ? VAL(1u) : T_DIM, -1, ICON_X_PATTERN);
-        if (used) fmt_int(val, chain_config.row[row].repeat);
-        else str_cpy(val, "--", sizeof val);
-        draw_column(2, "REPS", val, "", used ? VAL(2u) : T_DIM, -1, ICON_AUTO);
-        draw_column(3, "", "", "", T_THEME, -1, ICON_NONE);
-        return;
-    }
-    if (cur_page()->graph == GR_CHANCE) {              /* STEP CHANCE RATCH: the cursor step's, of all of it */
-        const step_t *cs = &TSEL->step[ui.cursor];
-        int rplays = cs->time == ST_NOTE && (cs->n || cs->hit);   /* RATCH does nothing on a REST, a TIE, empty: DIM */
-        fmt_int(val, (int32_t)ui.cursor + 1);
-        draw_column(0, "STEP", val, "", VAL(0u), -1, ICON_AUTO);
-        fmt_int(val, (int32_t)step_chance(&TSEL->step[ui.cursor]));
-        draw_column(1, "CHANCE", val, "%", VAL(1u), -1, ICON_PROB);   /* the die */
-        val[0] = 'x';                                  /* x1 .. x4 */
-        val[1] = (char)('0' + step_ratchet(&TSEL->step[ui.cursor]));
-        val[2] = 0;
-        draw_column(2, "RATCH", val, "", rplays ? VAL(2u) : T_DIM, -1, ICON_X_REPEAT);
-        draw_column(3, "", "", "", T_THEME, -1, ICON_NONE);
-        return;
-    }
-    if (cur_page()->graph == GR_MOTION) {
-        draw_column(0, "PLAY", motion_enabled(TSEL) ? "ON" : "OFF", "", VAL(0u), -1, motion_icon());
-        fmt_int(val, (int32_t)motion_count(TSEL));
-        draw_column(1, "EVENT", val, "", T_MID, -1, ICON_NONE);
-        draw_column(2, "AUTO", motion_armed(TSEL) ? "ON" : "OFF", "", motion_armed(TSEL) ? VAL(2u) : T_DIM, -1,
-                    ICON_X_MOTION_REC);
-        draw_act_column(3, "CLEAR", T_MID, ICON_X_MOTION_DEL);
-        return;
-    }
     if (cur_page()->graph == GR_TOOLS) {
-        static const char *const labels[] = {"PAT", "SOUND", "ROW", "SONG"};
-        static const uint8_t icons[] = {ICON_AUTO, ICON_AUTO, ICON_X_SONG, ICON_X_SONG};   /* ROW, SONG: the song's */
-        for (c = 0; c < 4u; c++) draw_act_column(c, labels[c], VAL(c), icons[c]);
-        return;
-    }
-    if (cur_page()->graph == GR_SPLIT) {                /* P13: ON/OFF, NOTE, LOW, HIGH */
-        char nm[12];
-        uint32_t on = split_note != 0;
-        if (on)
-            note_name(nm, split_note);
-        else
-            str_cpy(nm, "--", 4);
-        draw_column(0, "SPLIT", on ? "ON" : "OFF", "", VAL(0u), -1, ICON_AUTO);
-        draw_column(1, "NOTE", nm, "", on ? VAL(1u) : T_DIM,
-                    on ? (int32_t)split_note * 1000 / 127 : -1, ICON_AUTO);
-        nm[0] = 'T';
-        nm[1] = (char)('1' + split_lo);
-        nm[2] = 0;
-        draw_column(2, "LOW", nm, "", on ? VAL(2u) : T_DIM, on ? (int32_t)split_lo * 1000 / 3 : -1,
-                    (uint32_t)(ICON_TRK + split_lo));
-        nm[1] = (char)('1' + split_hi);
-        draw_column(3, "HIGH", nm, "", on ? VAL(3u) : T_DIM, on ? (int32_t)split_hi * 1000 / 3 : -1,
-                    (uint32_t)(ICON_TRK + split_hi));
-        draw_column(4, "", "", "", T_THEME, -1, ICON_NONE);
-        draw_column(5, "", "", "", T_THEME, -1, ICON_NONE);
-        draw_column(6, "", "", "", T_THEME, -1, ICON_NONE);
-        draw_column(7, "", "", "", T_THEME, -1, ICON_NONE);
-        return;
-    }
-    if (cur_page()->scope == SC_TRK) {                 /* LEVEL PAN REV DLY. Mute stays on the track picture. */        const track_t *t = TSEL;
-        uint32_t lvl = trk_level(song.sel);
-        param_format(&TP[P_LEVEL], (int32_t)lvl, val, &unit);   /* (0: OFF) */
-        card_mot_of(&TSEL->p[P_LEVEL]);
-        draw_column(0, "LEVEL", val, unit, lvl && !t->p[P_MUTE] ? VAL(0u) : T_DIM, (int32_t)lvl * 1000 / 127, ICON_AUTO);
-        param_format(&TP[P_PAN], t->p[P_PAN], val, &unit);
-        card_mot_of(&TSEL->p[P_PAN]);
-        draw_column(1, "PAN", val, unit, VAL(1u), RATIO(&TP[P_PAN], t->p[P_PAN]), param_icon(&TP[P_PAN], t->p[P_PAN]));
-        param_format(&TP[P_REV], t->p[P_REV], val, &unit);
-        card_mot_of(&TSEL->p[P_REV]);
-        draw_column(2, "REV", val, unit, VAL(2u), RATIO(&TP[P_REV], t->p[P_REV]), ICON_AUTO);
-        param_format(&TP[P_DLY], t->p[P_DLY], val, &unit);
-        card_mot_of(&TSEL->p[P_DLY]);
-        draw_column(3, "DLY", val, unit, VAL(3u), RATIO(&TP[P_DLY], t->p[P_DLY]), ICON_AUTO);
+        draw_act_column(0, "INIT", VAL(0u), ICON_AUTO);
+        for (c = 1u; c < 4u; c++) draw_column(c, "", "", "", T_THEME, -1, ICON_NONE);
         return;
     }
     if (cur_page()->graph == GR_BROWSE) {
@@ -998,16 +900,6 @@ static void draw_columns(void)
         draw_column(1, "ENG", ENGINES[TSEL->eng_req]->name, "", VAL(1u), -1, engine_icon(ENGINES[TSEL->eng_req]->name));
         draw_column(2, "FAV", preset_favorite() ? "ON" : "OFF", "", VAL(2u), -1, ICON_X_STAR);
         draw_column(3, "LIST", favorites.filter ? "FAV" : "ALL", "", VAL(3u), -1, ICON_X_FOLDER);
-        return;
-    }
-    if (cur_page()->graph == GR_PATS) {                  /* PAT, then LOAD (a GO button) */
-        uint32_t n = pat_count(), k = pat_pick();
-        char tag[4], nm[13];
-        pat_label(k, tag, nm);
-        draw_column(0, "PAT", tag, "", VAL(0u), (int32_t)k * 1000 / (int32_t)(n > 1u ? n - 1u : 1u), ICON_X_PATTERN);
-        draw_act_column(1, "LOAD", T_THEME, ICON_AUTO);
-        draw_column(2, "", "", "", T_THEME, -1, ICON_AUTO);
-        draw_column(3, "", "", "", T_THEME, -1, ICON_AUTO);
         return;
     }
     if (cur_page()->graph == GR_USER) {                  /* SLOT, then three GO buttons */
@@ -1029,55 +921,6 @@ static void draw_columns(void)
         draw_column(2, "DST", mod_dst_name(t, d), "", d ? VAL(2u) : T_DIM, -1, mod_dst_icon(t, d));
         param_format(&TP[id + 2u], a, val, &unit);
         draw_column(3, "AMT", val, unit, a ? VAL(3u) : T_DIM, RATIO(&TP[id + 2u], a), mod_src_icon(MS_OFF));
-        return;
-    }
-    if (cur_page()->scope == SC_STEP && drum_track(TSEL)) {   /* the grid: STEP LANE HIT ACC */
-        const step_t *st = &seq_steps(TSEL)[ui.cursor];
-        uint32_t b = 1u << ui.lane, on = (step_lanes(st) & b) != 0u, ac = (step_accents(st) & b) != 0u;
-        char sn[8], sl[8];
-        fmt_int(sn, (int32_t)ui.cursor + 1);
-        str_cpy(sl, "/", 8);
-        fmt_int(sl + 1, TSEL->p[P_SLEN]);
-        draw_column(0, "STEP", sn, sl, VAL(0u), -1, ICON_AUTO);
-        draw_column(1, "LANE", drum_lane_name(TSEL, ui.lane), "", VAL(1u), -1, ICON_AUTO);
-        draw_column(2, "HIT", on ? "ON" : "--", "", on ? VAL(2u) : T_DIM, -1, ICON_AUTO);
-        draw_column(3, "ACC", ac ? "ON" : "--", "", ac ? VAL(3u) : T_DIM, -1, ICON_AUTO);
-        return;
-    }
-    if (cur_page()->scope == SC_STEP) {
-        static const char *const TIME_N[3] = {"NOTE", "TIE", "REST"};
-        const step_t *st = &seq_steps(TSEL)[ui.cursor];
-        char u[8];
-        uint32_t cnt = st->n, first = st->note[0], l;
-        for (l = NLANE; l-- > 0;)                         /* (lane hits count as their notes) */
-            if ((st->hit >> l) & 1u) {
-                cnt++;
-                if (!st->n)
-                    first = DRUM_LANE_NOTE[l];
-            }
-        if (cnt) {
-            note_name(val, first);
-            u[0] = 0;
-            if (cnt > 1) {
-                str_cpy(u, "+", 8);
-                fmt_int(u + 1, (int32_t)cnt - 1);
-            }
-        } else {
-            str_cpy(val, "--", 12);
-            u[0] = 0;
-        }
-        {
-            static const char *const FLAG_N[4] = {"-", "ACC", "SLD", "A+S"};
-            char sn[8], sl[8];
-            fmt_int(sn, (int32_t)ui.cursor + 1);
-            str_cpy(sl, "/", 8);
-            fmt_int(sl + 1, TSEL->p[P_SLEN]);
-            draw_column(0, "STEP", sn, sl, VAL(0u), -1, ICON_AUTO);
-            draw_column(1, "NOTE", val, u, step_on(st) ? VAL(1u) : T_DIM, -1, ICON_AUTO);
-            draw_column(2, "TIME", TIME_N[st->time % 3u], "", VAL(2u), -1, ICON_AUTO);
-            draw_column(3, "FLAG", FLAG_N[(st->flags & SF_ACCENT ? 1u : 0u) | (st->flags & SF_SLIDE ? 2u : 0u)], "",
-                        VAL(3u), -1, ICON_AUTO);
-        }
         return;
     }
     for (c = 0; c < 8u; c++) {

@@ -94,7 +94,6 @@
 #endif
 #include "ble_midi.c"            /* the BLE-MIDI codec and the radio adapter; SKM_BLE_MIDI=0 compiles it away */
 #include "smk_panel.c"           /* keybed and pads, onto the MIDI queue */
-#include "song_chain.c"
 #include "seq.c"
 #include "audio.c"
 

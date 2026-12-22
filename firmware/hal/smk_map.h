@@ -24,10 +24,10 @@ static inline int fl_jedec_ok(uint32_t id) { return id == FL_JEDEC_SMK || id == 
 #define FL_PRE_BASE     0x000CC000u
 #define FL_FM6_A        0x000D0000u
 #define FL_FM6_B        0x000D1000u
-#define FL_MIX_BASE     0x000D2000u   /* one sector: four mixer parts (mixer_keep.c). */
+#define FL_PATCH_BASE     0x000D2000u   /* one sector: the patch that was playing (patch_keep.c). */
 /* The relocated tail. Preset banks 5/6, the high FM6 patch banks and the wheel calibration used to sit at
  * 0xF4000..0xFFFFF, inside the stock USR resources and key_mac that the driver refuses to write (fm1_flash.h
- * FL_PROTECTED) - so those saves silently failed. They move into the free sectors between the mixer and the
+ * FL_PROTECTED) - so those saves silently failed. They move into the free sectors between the patch sector and the
  * OTA window. Reads of the old offsets are not guarded, so st_migrate (storage.c) copies a surviving copy once. */
 #define FL_UPRESET5     0x000D3000u
 #define FL_UPRESET6     0x000D5000u

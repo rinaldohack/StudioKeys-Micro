@@ -232,7 +232,7 @@ static void menu_head(void)
     cv_text(30, HEAD_MY, &AF_M,
             ui.menu == 2 ? "ABOUT / CREDITS" : ui.menu == MENU_CAL ? lang_str("CALIBRATION") : "MENU", T_TEXT);
     if (ui.menu >= 2) {                               /* the way back at the right, the REC mark before it (then */
-        const char *w = song.rec ? 0 : "BACK";        /* the keycap goes without its word: no room for both) */
+        const char *w = "BACK";                       /* the keycap goes without its word: no room for both) */
         int32_t x = 232 - kh_w(KC_OCTDN, w);
         GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
         cv_key_hint(x, HALF_UP(H_HEAD - KC_H), KC_OCTDN, w, 1, T_BG);
@@ -486,7 +486,7 @@ static void draw_menu(void)
     if (ui.menu == 1)
         mt_follow();
     sig = ui.menu * 7u + ui.menu_sel * 131u + settings.palette * 1009u + settings.lowcut * 7919u + settings_hold * 3511u +
-          settings_leds * 6151u + ui_prefs * 4099u + ui_style * 257u + song.rec * 65537u + song.sel * 13u +
+          settings_leds * 6151u + ui_prefs * 4099u + ui_style * 257u + song.sel * 13u +
           favorites.factory[15][27] * 8191u + settings_metro * 12289u + settings_countin * 2053u +
           (ui.menu == 2 ? ui.menu_scroll * 48611u : 0u);
     if (!ui.force && sig == ui.menu_sig) {

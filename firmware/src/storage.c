@@ -24,13 +24,13 @@ _Static_assert(FL_PROJ_BASE == FL_SET_BASE + 2u * ST_SECTOR, "projects follow th
 _Static_assert(FL_PRE_BASE == FL_PROJ_BASE + 4u * 2u * ST_SECTOR, "user presets follow the four projects");
 _Static_assert(FL_FM6_A == FL_PRE_BASE + 2u * 2u * ST_SECTOR, "the FM6 pair follows the two low preset banks");
 _Static_assert(FL_FM6_B == FL_FM6_A + ST_SECTOR, "FM6 copy B is the next sector");
-_Static_assert(FL_MIX_BASE == FL_FM6_B + ST_SECTOR, "mixer sector follows FM6 copy B");
-_Static_assert(FL_MIX_BASE + ST_SECTOR <= FL_OTA_LO, "mixer sector stays out of the OTA staging window");
+_Static_assert(FL_PATCH_BASE == FL_FM6_B + ST_SECTOR, "patch sector follows FM6 copy B");
+_Static_assert(FL_PATCH_BASE + ST_SECTOR <= FL_OTA_LO, "patch sector stays out of the OTA staging window");
 _Static_assert(FL_OTA_HI <= SMP_USER_BASE, "OTA staging stays clear of the user samples");
 _Static_assert(SMP_USER_BASE + SMP_USER_SIZE <= FL_PRE_HI, "user samples stay clear of the high preset banks");
 _Static_assert(FL_PRE_HI + 3u * 2u * ST_SECTOR == FL_DATA_HI,
                "high preset banks 2..4 end the store at the stock USR boundary");
-_Static_assert(FL_UPRESET5 == FL_MIX_BASE + ST_SECTOR, "the relocated tail starts right after the mixer sector");
+_Static_assert(FL_UPRESET5 == FL_PATCH_BASE + ST_SECTOR, "the relocated tail starts right after the patch sector");
 _Static_assert(FL_UPRESET6 == FL_UPRESET5 + 2u * ST_SECTOR && FL_UPF_BASE == FL_UPRESET6 + 2u * ST_SECTOR,
                "preset banks 5/6 then the patch banks");
 _Static_assert(FL_WCAL_BASE == FL_UPF_BASE + 3u * 2u * ST_SECTOR && FL_VA_BASE == FL_WCAL_BASE + ST_SECTOR &&
@@ -44,7 +44,7 @@ _Static_assert(FL_DATA_LO > 0xC0000u && FL_DATA_LO >= 0xC2000u, "the store start
  *   projects        FL_PROJ_BASE     4 x A/B
  *   user presets    FL_PRE_BASE      banks 0/1, A/B (0xCC000..0xCFFFF)
  *   FM6 patches     FL_FM6_A/B       OBJ_FM6BANK (retired) and OBJ_UPFM6_0: one pair, see below
- *   mixer parts     FL_MIX_BASE      one record (mixer_keep.c)
+ *   patch recall    FL_PATCH_BASE    one record (patch_keep.c)
  *   OTA staging     FL_OTA_LO        the loader's window
  *   user samples    SMP_USER_BASE    (eng_sample.c)
  *   user presets    FL_PRE_HI        banks 2..6, A/B (0xEE000..0xF7FFF)
