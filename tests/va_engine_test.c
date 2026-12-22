@@ -81,6 +81,24 @@ int main(void)
         if (!(ratio > 1.7 && ratio < 2.3)) { printf("FAIL: an octave is not 2x (%d -> %d)\n", a, b); fail = 1; }
     }
 
+    /* SHED (the overload guard): never takes more than asked or held, and the engine keeps
+     * rendering after it (it fades released and quiet voices first; with no eligible voice, 0) */
+    {
+        float l[SY_BLOCK], r[SY_BLOCK];
+        int blk, i, taken, held, heard = 0;
+        sy_init(&A, 44100.f);
+        sy_load_patch(&A, INIT_PATCH);
+        for (blk = 0; blk < 3; blk++) sy_midi(&A, 0x90, (uint8_t)(60 + blk * 4), 100);
+        for (blk = 0; blk < 4; blk++) sy_render(&A, l, r, 0, 0);
+        held = sy_voices_active(&A);
+        taken = sy_shed(&A, 2, 1);
+        printf("shed: %d held, %d taken\n", held, taken);
+        if (!(taken >= 0 && taken <= 2 && taken <= held)) { printf("FAIL: shed took %d of 2 asked, %d held\n", taken, 2, held); fail = 1; }
+        for (blk = 0; blk < 6; blk++) sy_render(&A, l, r, 0, 0);
+        sy_render(&A, l, r, 0, 0);
+        for (i = 0; i < SY_BLOCK; i++) heard |= l[i] != 0.f;
+        if (!heard) { printf("FAIL: silent after the shed\n"); fail = 1; }
+    }
     printf(fail ? "FAILED\n" : "PASS\n");
     return fail;
 }
