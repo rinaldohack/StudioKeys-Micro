@@ -16,14 +16,18 @@ static const char *const N_WT_FMODE[] = {
     "LP TRI", "BP TRI", "HP TRI", "NT TRI", "PK TRI",
     "LP SAW", "BP SAW", "HP SAW", "NT SAW", "PK SAW"};
 static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE", "WHITE", "PINK"};
-static const char *const N_WT_WARP[] = {"OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD", "REV"};
+/* the warps, in the stored order (new ones append: a stored E10 keeps its meaning).
+ * The first seven are monotone or a fold; the rest follow the guide's names */
+static const char *const N_WT_WARP[] = {"OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD", "REV",
+                                       "PWM", "ASYM+", "ASYM-", "QNTZ"};
+#define WT_NWARP 11u
 
 /* a phase warp (E10): the wave read at a reshaped position. ph Q32, amt 0..127 (0: ph itself).
  * The warps are the first few the SHRUB guide names; each is monotone or a fold, and wraps */
 static inline uint32_t wt_warp(uint32_t warp, uint32_t ph, uint32_t amt)
 {
     const int64_t a = amt;
-    switch (warp % 7u) {
+    switch (warp % WT_NWARP) {
     case 1:                                      /* SYNC: the wave squeezed into the start, repeated */
         return (uint32_t)(((uint64_t)ph * (127u + amt) / 127u) & 0xFFFFFFFFu);
     case 2:                                      /* BEND+: the first half stretched (reads past the cycle) */
@@ -40,6 +44,24 @@ static inline uint32_t wt_warp(uint32_t warp, uint32_t ph, uint32_t amt)
     }
     case 6:                                      /* REVERSE: the cycle read backwards */
         return (uint32_t)(ph + ((int64_t)0xFFFFFFFFll - 2ll * ph) * a / 127);
+    case 7: {                                    /* PWM: the first half squeezed into a pulse, the rest held */
+        const uint32_t w = (uint32_t)(0x80000000ll * 127 / (127 + a));   /* the pulse's width */
+        return ph < w ? (uint32_t)((uint64_t)ph * 0x80000000u / w)
+                      : 0x80000000u + (uint32_t)(((uint64_t)ph - w) * 0x80000000u / (0x100000000ll - w));
+    }
+    case 8: {                                    /* ASYM+: the rising part eased toward a square (ph^2) */
+        const uint32_t sq = (uint32_t)((uint64_t)ph * ph >> 32);
+        return (uint32_t)(ph + (int64_t)(sq - ph) * a / 127);
+    }
+    case 9: {                                    /* ASYM-: the same from the other end */
+        const uint32_t q = 0xFFFFFFFFu - ph, sq = (uint32_t)((uint64_t)q * q >> 32);
+        return 0xFFFFFFFFu - (uint32_t)(q + (int64_t)(sq - q) * a / 127);
+    }
+    case 10: {                                   /* QUANTIZE: the phase held in 8..40 steps */
+        const uint32_t st = 0x100000000ll / (8u + amt / 4u);
+        const uint32_t q = ph / st * st;
+        return (uint32_t)(ph + (q - ph) * a / 127);   /* 0: ph itself */
+    }
     default:
         return ph;
     }
@@ -340,7 +362,7 @@ static const engine_t ENG_WT = {
         {"ENV>F", F_PCT, 0, 127, 0, 0, 0},     /* E7: ENV 2 to cutoff */
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */
         {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},  /* E9 */
-        {"WARP", F_ENUM, 0, 6, 0, N_WT_WARP, 0},   /* E10 (the LFO's depth is fixed now) */
+        {"WARP", F_ENUM, 0, 10, 0, N_WT_WARP, 0},   /* E10 (the LFO's depth is fixed now) */
         {"FMODE", F_ENUM, 0, 19, 0, N_WT_FMODE, 0},   /* E11 */
     },
     .presets = WT_PRESETS,

@@ -6137,6 +6137,29 @@ static int test_wt_loaded(void)
         /* a warp that squeezes the wave caps the harmonics further (the host's WarpHarmCap) */
         bad += check("WT band-limiting: the warp's cap is 1 unwarped, deeper for a repeating warp",
                      wt_warp_cap(0u, 127u) == 1u && wt_warp_cap(1u, 127u) >= 2u);
+        /* every listed warp reshapes the cycle (a whole cycle compared: two warps may meet at one
+         * phase), amount 0 is the plain read, and each is distinct over the cycle */
+        {
+            int w, w2, s, distinct = 1;
+            static uint32_t cyc[11][64];
+            for (w = 0; w < 11; w++) {
+                int moved = 0;                  /* OFF is the plain read by definition */
+                for (s = 0; s < 64; s++) {
+                    const uint32_t ph = (uint32_t)s << 26;
+                    cyc[w][s] = wt_warp((uint32_t)w, ph, 127u);
+                    moved += cyc[w][s] != ph;
+                }
+                distinct &= w == 0 ? moved == 0 : moved > 0;
+                distinct &= wt_warp((uint32_t)w, 0x12345678u, 0u) == 0x12345678u;
+                for (w2 = 0; w2 < w; w2++) {
+                    int same = 1;
+                    for (s = 0; s < 64; s++)
+                        same &= cyc[w][s] == cyc[w2][s];
+                    distinct &= !same;
+                }
+            }
+            bad += check("WT warp: all 11 listed warps reshape the cycle, distinct, amount 0 plain", distinct);
+        }
     }
     memset(slot, 0, 512 + 2 * 2048);
     smp_user_gen++;
