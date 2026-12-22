@@ -373,4 +373,7 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   every lever pulled - 6 voices, `SY_DELAY_FRAMES` 8192, `HYB_RV_BITS` 16 - `sy_synth` is
   **131,120 B**: the union alone is 65,536, eight times the part's share of free RAM. On-device
   therefore needs an overlay (this part replaces another engine's RAM while it plays), which is the
-  owner's call, not a measurement.
+  owner's call, not a measurement. There is also nowhere to put the state: `firmware/app.ld` has
+  only internal RAM (96 KiB + a 336 KiB pool), no PSRAM / SDRAM region, and the flash store is XIP
+  (read-only). And the voice pool is shared across all four parts (`voice.c` `vpool[]`), so an
+  overlay is a playback-policy change too, not just a buffer swap.
