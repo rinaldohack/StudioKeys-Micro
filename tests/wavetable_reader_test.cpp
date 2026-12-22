@@ -148,6 +148,17 @@ int main()
     check("remap: HOLD keeps the middle, 4DOWN goes back, CHIRP starts slow",
           skwt::RemapAt(skwt::Remap::Hold, 0.5f) == 0.5f && skwt::RemapAt(skwt::Remap::Down4, 0.1f) > 0.5f &&
           skwt::RemapAt(skwt::Remap::Chirp, 0.1f) < 0.1f);
+    check("remap: REVERSE reads the cycle backwards",
+          std::abs(skwt::RemapAt(skwt::Remap::Reverse, 0.25f) - 0.75f) < 1e-6f);
+    {   // every remap stays in 0..1 over the cycle
+      bool ok = true;
+      for (uint32_t c = 0; c < (uint32_t) skwt::Remap::Count; c++)
+        for (int i = 0; i < 64; i++) {
+          const float y = skwt::RemapAt((skwt::Remap) c, i / 64.f);
+          ok &= y >= 0.f && y <= 1.f;
+        }
+      check("remap: every curve stays in 0..1", ok);
+    }
     check("remap: amount 0 is the plain position, 1 the curve, half between",
           skwt::RemapWarp(skwt::Remap::Black, 0.f, 0.3f) == 0.3f &&
           skwt::RemapWarp(skwt::Remap::Black, 1.f, 0.3f) == 0.f &&

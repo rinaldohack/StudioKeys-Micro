@@ -165,7 +165,7 @@ inline int Load(const char* path, Table& out, std::string& err)
 enum class Remap : uint8_t
 {
   R8Sqr, R16Sqr, Flat, Black, S2Saw, S3Saw, S4Saw, S8Saw, S12Saw, S16Saw, T4ri, T8ri, T12ri, T16ri, Knee,
-  Peak, Peak2, Peak4, Peak8, Sin1, Sin2, Sin3, Down4, Hold, Chirp, Rand, Count
+  Peak, Peak2, Peak4, Peak8, Sin1, Sin2, Sin3, Down4, Hold, Chirp, Rand, Reverse, Count
 };
 inline float RemapAt(Remap c, float x)
 {
@@ -206,6 +206,7 @@ inline float RemapAt(Remap c, float x)
       static const uint8_t P[16] = {7, 2, 12, 0, 9, 4, 15, 6, 1, 11, 3, 14, 8, 5, 13, 10};
       return (P[(int) (x * 16)] + 0.5f) / 16.f;                        // 16 steps in no order
     }
+    case Remap::Reverse: return 1.f - x;                               // the cycle read backwards
     default: return x;
   }
 }

@@ -10,14 +10,14 @@
 #define WT_DET 10          /* OSC A unison spread: the u-th voice at (2u - (nu-1)) * WT_DET Q12 */
 static const char *const N_WT_FMODE[] = {"LP", "BP", "HP", "NOTCH", "PEAK"};
 static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE", "WHITE", "PINK"};
-static const char *const N_WT_WARP[] = {"OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD"};
+static const char *const N_WT_WARP[] = {"OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD", "REV"};
 
 /* a phase warp (E10): the wave read at a reshaped position. ph Q32, amt 0..127 (0: ph itself).
  * The warps are the first few the SHRUB guide names; each is monotone or a fold, and wraps */
 static inline uint32_t wt_warp(uint32_t warp, uint32_t ph, uint32_t amt)
 {
     const int64_t a = amt;
-    switch (warp % 6u) {
+    switch (warp % 7u) {
     case 1:                                      /* SYNC: the wave squeezed into the start, repeated */
         return (uint32_t)(((uint64_t)ph * (127u + amt) / 127u) & 0xFFFFFFFFu);
     case 2:                                      /* BEND+: the first half stretched (reads past the cycle) */
@@ -32,6 +32,8 @@ static inline uint32_t wt_warp(uint32_t warp, uint32_t ph, uint32_t amt)
         const uint32_t f = (ph & 0x7FFFFFFFu) < 0x40000000u ? ph & 0x7FFFFFFFu : 0x7FFFFFFFu - (ph & 0x7FFFFFFFu);
         return (uint32_t)(ph + ((int64_t)f - ph) * a / 127);
     }
+    case 6:                                      /* REVERSE: the cycle read backwards */
+        return (uint32_t)(ph + ((int64_t)0xFFFFFFFFll - 2ll * ph) * a / 127);
     default:
         return ph;
     }
@@ -276,7 +278,7 @@ static const engine_t ENG_WT = {
         {"ENV>F", F_PCT, 0, 127, 0, 0, 0},     /* E7: ENV 2 to cutoff */
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */
         {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},  /* E9 */
-        {"WARP", F_ENUM, 0, 5, 0, N_WT_WARP, 0},   /* E10 (the LFO's depth is fixed now) */
+        {"WARP", F_ENUM, 0, 6, 0, N_WT_WARP, 0},   /* E10 (the LFO's depth is fixed now) */
         {"FMODE", F_ENUM, 0, 4, 0, N_WT_FMODE, 0},   /* E11 */
     },
     .presets = WT_PRESETS,
