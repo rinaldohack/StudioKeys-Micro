@@ -104,6 +104,9 @@ int main(void)
     sk_hui_enter();
     bad += (uint32_t)check("reset: faders 100, names ----, timecode --:--:--:--, dirty",
         h->fader[0] == 100u && !strcmp(h->name[0], "----") && !strcmp(h->tc, "--:--:--:--") && h->dirty);
+    bad += (uint32_t)check("enter: the connection query goes out (0x01, serial, then the challenge)",
+        host_out_n >= 1u && host_out[0] == um(4u, 0xF0u, 0x00u, 0x00u) &&
+        host_out_n >= 2u && host_out[1] == um(4u, 0x66u, 0x14u, 0x01u));
     sk_hui_ack_dirty();
     bad += (uint32_t)check("ack: the dirty flag clears", !h->dirty);
     panel_init();

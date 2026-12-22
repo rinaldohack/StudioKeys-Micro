@@ -134,7 +134,25 @@ static void sk_hui_reset(void)
     sk_hui.dirty = 1;
 }
 
-static void sk_hui_enter(void) { sk_hui_reset(); }
+/* our host connection query (0x01): serial + a 4-byte challenge the host answers */
+static void skh_conn_query(void)
+{
+    uint8_t q[11];
+    uint32_t k;
+    for (k = 0; k < 7u; k++)
+        q[k] = skh_serial[k];
+    q[7] = 0x10u;
+    q[8] = 0x20u;
+    q[9] = 0x30u;
+    q[10] = 0x40u;
+    skh_sysex_cmd(0x01u, q, 11u);
+}
+
+static void sk_hui_enter(void)
+{
+    sk_hui_reset();
+    skh_conn_query();                            /* the MCU announces itself when the surface opens */
+}
 
 /* the LCD: command 0x12, an offset then up to 112 chars, 55 per line (0x00-0x37 upper, 0x38-0x6F lower) */
 static void sk_hui_sysex(const uint8_t *d, uint32_t n)
@@ -143,15 +161,7 @@ static void sk_hui_sysex(const uint8_t *d, uint32_t n)
     if (n < 6u || d[0] != 0xF0u || d[1] || d[2] || d[3] != 0x66u || d[4] != 0x14u)
         return;
     if (d[5] == 0x00u) {                              /* device query: our connection query */
-        uint8_t q[11];
-        uint32_t k;
-        for (k = 0; k < 7u; k++)
-            q[k] = skh_serial[k];
-        q[7] = 0x10u;                                /* the challenge: any 4 bytes; the host answers */
-        q[8] = 0x20u;
-        q[9] = 0x30u;
-        q[10] = 0x40u;
-        skh_sysex_cmd(0x01u, q, 11u);
+        skh_conn_query();
         return;
     }
     if (d[5] == 0x02u && n >= 18u) {                  /* host connection reply: 7 serial + 4 response */
