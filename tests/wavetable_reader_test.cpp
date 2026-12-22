@@ -444,6 +444,18 @@ int main()
       rr.NoteOn();
       check("lfo: PHASE sets where a RETRIG LFO restarts", std::abs(rr.phase - 0.25) < 1e-9);
     }
+    {   // DRAW: a point list replaces the four-point shape, and a curve bends a segment
+      skwt::Lfo dr;
+      dr.pts[0] = {0.f, 0.f, 0.f};
+      dr.pts[1] = {0.5f, 1.f, 0.f};
+      dr.pts[2] = {1.f, 0.f, 0.f};
+      dr.nPoints = 3;
+      const float mid1 = dr.Shape(0.25f), pk = dr.Shape(0.5f);
+      dr.pts[0].curve = 1.f;                     // the first segment bends
+      const float mid2 = dr.Shape(0.25f);
+      check("lfo: DRAW uses the points (peak at its point), CURVE bends the segment",
+            std::abs(mid1 - 0.5f) < 1e-5f && std::abs(pk - 1.f) < 1e-5f && mid2 != mid1);
+    }
   }
 
   {   // the LFO's shape: SKEW moves the peak, START/PEAK/END its levels, RANDOM steps or glides

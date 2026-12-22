@@ -441,6 +441,10 @@ struct Lfo
   float bpm = 0.f;              // BPM (page 2): 0 = free; set, the rate is a note length at it
   float rateLen = 1.f;          // the synced length, in beats (RATE steps through these)
   double phaseStart = 0.0;     // PHASE (page 2): the cycle position a RETRIG / ENVELOPE starts from
+  // DRAW (page 5): up to 17 points, X in the cycle, Y its level, CURVE the bend to the next
+  struct Pt { float x = 0, y = 0, curve = 0; };
+  Pt pts[17];
+  uint32_t nPoints = 0;        // < 2: the four-point shape
   bool done = false;
   float skew = 0.5f;             // the peak's place in the cycle (0.5 = a plain sine)
   float start = 0.f, peak = 1.f, end = 0.f;   // the levels at phase 0, at the peak and at the cycle's end
@@ -458,6 +462,19 @@ struct Lfo
   /** the shaped sine: the rising part 0..skew stretched to phase 0..1, the fall back to 0 */
   float Shape(float ph) const
   {
+    if (nPoints >= 2u)                                  // DRAW (page 5): the drawn shape wins
+    {
+      uint32_t k = 0;
+      while (k + 2u < nPoints && pts[k + 1u].x <= ph) k++;
+      const Pt& p0 = pts[k];
+      const Pt& p1 = pts[k + 1u < nPoints ? k + 1u : nPoints - 1u];
+      const float dx = p1.x - p0.x;
+      float a = dx > 1e-9f ? (ph - p0.x) / dx : 1.f;
+      a = a < 0 ? 0 : a > 1 ? 1 : a;
+      const float crv = p0.curve;                       // the bend to the next point
+      if (crv != 0.f) a = crv > 0 ? std::pow(a, 1.f + 3.f * crv) : 1.f - std::pow(1.f - a, 1.f - 3.f * crv);
+      return p0.y + (p1.y - p0.y) * a;
+    }
     const float s = skew < 0.01f ? 0.01f : skew > 0.99f ? 0.99f : skew;
     if (ph < s)
     {
