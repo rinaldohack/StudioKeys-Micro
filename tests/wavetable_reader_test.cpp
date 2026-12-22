@@ -546,6 +546,12 @@ int main()
                 none == -1 && k1 >= 0 && back == k1 && k2 == k1 &&
                 lv.slots[k1].dst == skwt::Dst::Res && lv.slots[k1].amount == 0.2f);
         }
+        {   // the macro CCs (16-19): each sets its macro, clamped; other CCs are ignored
+          skwt::Voice mc;
+          const bool took = mc.Cc(17, 0.6f) && mc.Cc(19, 2.f);
+          check("macros: CC 16-19 set MACRO 1-4 (clamped), others are ignored",
+                took && mc.macros[1] == 0.6f && mc.macros[3] == 1.f && mc.macros[0] == 0.f && !mc.Cc(1, 0.5f));
+        }
         check("macro targets: the slots a macro feeds are listed per macro",
               mvv.nMacroTargets[1] == 2u && mvv.macroTargets[1][0] == skwt::Dst::Cutoff &&
               mvv.macroTargets[1][1] == skwt::Dst::Warp && mvv.nMacroTargets[0] == 1u &&

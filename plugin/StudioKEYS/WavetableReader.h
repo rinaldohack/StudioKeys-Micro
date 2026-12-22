@@ -926,6 +926,15 @@ struct Voice
     }
     held = true;
   }
+  /** A CC from the keyboard or the DAW: the four macros ride CC 16-19 (the guide's factory map);
+   *  anything else is ignored here. Returns true when it was one of them. */
+  bool Cc(uint32_t cc, float val01)
+  {
+    if (cc < 16u || cc > 19u)
+      return false;
+    macros[cc - 16u] = val01 < 0 ? 0 : val01 > 1 ? 1 : val01;
+    return true;
+  }
   /** a key up: the next note takes the next step (the first note took step 0) */
   void NoteOff()
   {
