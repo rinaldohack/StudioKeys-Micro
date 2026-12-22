@@ -440,13 +440,13 @@ static int up_load(uint32_t k)
     r = up_rec(k);
     up_values(r, v);
     load_begin(t, UNDO_SOUND);                          /* (ui.c: the copy for SAVE held = undo) */
-    panic_req |= (uint8_t)(1u << song.sel);
 #if !SKM_FM4
     if (r->engine == ENGI_DIGITAL) {                    /* a DIGITAL sound (kept as it was stored): FM6 */
         int16_t p[P_COUNT];
         for (i = 0; i < P_COUNT; i++)
             p[i] = param_kept(i) ? t->p[i] : v[i];
         fm4_apply(t, p);
+        patch_kill_now(t);
     } else
 #endif
     {
@@ -456,6 +456,7 @@ static int up_load(uint32_t k)
             if (!param_kept(i))
                 t->p[i] = v[i];
         t->preset = 0;
+        patch_kill_now(t);
         fm1_irq_on();
         upf_track_load(t, k);                           /* FM6: the preset's own patch (up_fm6.c) */
         va_track_load(t, k);                            /* ANALOG: the preset's own 256-byte patch (up_va.c) */

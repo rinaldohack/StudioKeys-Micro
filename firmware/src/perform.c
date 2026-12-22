@@ -102,6 +102,21 @@ static struct {
     int32_t mg[NTRK];                  /* mute gains, Q15 (32768 = open) */
 } pf = {.src = PF_N, .next = PF_N, .lc = PF_TOP, .mg = {32768, 32768, 32768, 32768}};
 
+/* Instant patch kill: drop active buffer/filter/macro audio state without permanently latching perf_kill. */
+static void perf_kill_now(void)
+{
+    uint32_t i;
+    perf_latched = 0;
+    memset(perf_ord, 0, sizeof perf_ord);
+    memset(&pf, 0, sizeof pf);
+    pf.src = PF_N;
+    pf.next = PF_N;
+    pf.lc = PF_TOP;
+    for (i = 0; i < NTRK; i++)
+        pf.mg[i] = 32768;
+    sl_lent = 0;
+}
+
 /* the loop length of a REPEAT / REVERSE (1/8) at the tempo, 44.1 kHz samples; 0 = not one */
 static const uint8_t PF_DEN[PF_REV + 1] = {2, 4, 8, 2};
 static uint32_t perf_len(uint32_t e) { return e <= PF_REV ? beat_samples() / PF_DEN[e] : 0u; }

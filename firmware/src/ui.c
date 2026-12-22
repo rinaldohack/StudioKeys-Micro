@@ -585,7 +585,6 @@ static void undo_swap(void)
     fm1_irq_off();                                /* the audio ISR must not see half a sound */
     if (undo.what & UNDO_SOUND) {
         uint8_t e = t->eng_req, pr = t->preset, u = t->user;
-        panic_req |= (uint8_t)(1u << trk_index(t));
         t->eng_req = undo.eng;
         t->preset = undo.preset;
         t->user = undo.user;
@@ -598,6 +597,7 @@ static void undo_swap(void)
                 t->p[i] = undo.p[i];
                 undo.p[i] = v;
             }
+        patch_kill_now(t);
     }
     if (undo.what & UNDO_PAT) {
         uint32_t ps = pat_sig[trk_index(t)];
@@ -831,11 +831,11 @@ static void apply_preset_to(track_t *t, uint32_t pi)
         return;
     }
     load_begin(t, UNDO_SOUND);
-    panic_req |= (uint8_t)(1u << trk_index(t));       /* MONO/POLY may change: release what sounds */
     t->user = 0;
     if (t == TSEL)
         sync_reload = 1;
     if (!e->npresets) {
+        patch_kill_now(t);
         load_end(t);
         return;
     }
@@ -867,6 +867,7 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     if (t->eng_req == ENGI_FM6 && pi >= FM6_DIGI0 && pi < FM6_DIGI0 + FM6_NDIGI)
         fm4_fm6_sound(t, pi - FM6_DIGI0, pi);        /* (a retired DIGITAL sound, played by FM6) */
 #endif
+    patch_kill_now(t);                                /* kill sounding voices & FX tails immediately */
     load_end(t);
 }
 

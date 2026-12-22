@@ -1300,6 +1300,7 @@ int sk_host_load_wt_fswt(const uint8_t *data, uint32_t len)
     memcpy(nor + SMP_USER_BASE, data, need);
     smp_user_gen++;
     wt_scan();
+    patch_kill_now(TSEL);
     pthread_mutex_unlock(&sk_audio_mtx);
     return (wt_frames && wt_nf == nf && wt_w == w) ? 0 : -4;
 }
@@ -1491,6 +1492,7 @@ void sk_host_set_desk(uint32_t desk_or_settings)
     ui.menu = 0;
     ui.home = 0;
     TSEL->eng_req = (uint8_t)eng_vis(desk_or_settings);
+    patch_kill_now(TSEL);
     /* Land on EDIT family for that engine */
     {
         uint32_t i;
@@ -2814,6 +2816,7 @@ int sk_host_load_fm6_packed(const uint8_t *packed, uint32_t n)
     fm6_set_patch(tr, voice);
     fm6_adopt(tr);            /* the imported voice is the track's own (SLOT OWN) */
     TSEL->user = 0;
+    patch_kill_now(TSEL);
     preset_hinted();
     mixer_keep_save();
     ui.force = 1;
@@ -2835,6 +2838,7 @@ int sk_host_load_analog_values(const int16_t *values, uint32_t n)
     sk_host_set_param(P_SUS, values[10]);
     sk_host_set_param(P_REL, values[11]);
     TSEL->user = 0;
+    patch_kill_now(TSEL);
     preset_hinted();
     mixer_keep_save();
     ui.force = 1;
@@ -2853,6 +2857,7 @@ int sk_host_infekt_load_patch(const uint8_t *patch, uint32_t n)
         set_engine_of(TSEL, 0u);
     infekt_patch_load(TSEL, patch);
     TSEL->user = 0;
+    patch_kill_now(TSEL);
     preset_hinted();
     mixer_keep_save();
     ui.force = 1;

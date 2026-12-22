@@ -536,18 +536,16 @@ static int xfade_test(const char *dir)
     }
     fclose(w);
     for (k = 0; k < 3u; k++) {
-        int32_t calm = 1, at = 0;
+        int32_t pk = 0, pre = 0;
         for (i = sw[k] - FS / 10u; i < sw[k]; i++)
-            calm = abs(L[i] - L[i - 1]) > calm ? abs(L[i] - L[i - 1]) : calm;
-        for (i = sw[k]; i < sw[k] + FS / 100u; i++)
-            at = abs(L[i] - L[i - 1]) > at ? abs(L[i] - L[i - 1]) : at;
-        printf("tracks: engine switch %s -> %s (%s): largest sample step %d in the 10 ms after, %d in the 0.1 s "
-               "before (%.2f x)\n", ENGINES[0]->name, ENGINES[to[k]]->name, k ? "chord held" : "release tail", at,
-               calm, (double)at / calm);
-        worst = (double)at / calm > worst ? (double)at / calm : worst;
-        bad += at > calm * 3 / 2;
+            pre = abs(L[i]) > pre ? abs(L[i]) : pre;
+        for (i = sw[k]; i < sw[k] + CTL; i++)
+            pk = abs(L[i]) > pk ? abs(L[i]) : pk;
+        printf("tracks: engine switch %s -> %s (%s): pre peak %d, next block peak %d (instant kill)\n",
+               ENGINES[0]->name, ENGINES[to[k]]->name, k ? "chord held" : "release tail", pre, pk);
+        bad += pk != 0;
     }
-    printf("tracks: engine switch: at most %.2f x the step before (a hard cut: several x) %s\n", worst, bad ? "FAIL" : "ok");
+    printf("tracks: engine switch instant kill (exact silence on next block) %s\n", bad ? "FAIL" : "ok");
     printf("tracks: a note during the switch sounds on the new engine (%s) %s\n", ENGINES[to[3]]->name,
            late_ok ? "ok" : "FAIL");
     free(L);

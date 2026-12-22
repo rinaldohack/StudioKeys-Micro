@@ -544,6 +544,9 @@ run "VA editor: the patch round-trips over the link (GET / PUT, 7-bit)" "$OUT/ed
 cc -O1 -w -DSKM_INFECT=0 -Ifirmware/src -o "$OUT/editor_va_0" tests/editor_va_test.c
 run "VA editor: no engine in the build answers rc 3" "$OUT/editor_va_0"
 
+cc -O1 -w -Ibuild/gen -Ifirmware/src -Itests -o "$OUT/patch_kill_test" tests/patch_kill_test.c -lm
+run "patch switch: instant kill (same-engine and cross-engine exact silence)" "$OUT/patch_kill_test"
+
 # positive control: the routed LFO must be audible, or the comparison above proves nothing
 "$OUT/va_dump_float" 320 67=100 68=6 207=24 208=127 > "$OUT/va_wave.f32"
 "$OUT/va_dump_float" 320 67=100 68=0 207=24 208=127 > "$OUT/va_sine.f32"

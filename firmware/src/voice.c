@@ -668,47 +668,57 @@ static void trk_all_off(track_t *t)
         ENGINES[t->engine]->panic(t);
 }
 
-/* engine switch, at each block start (events_block), before any note of the block. The UI writes
- * eng_req and the new engine's P_E0..P_E7 together (IRQ off). The part's sounding voices (released by
- * the preset change) then fade out over XF_BLOCKS blocks on the old engine, rendered with its own
- * parameters (pe_old: an engine never reads another engine's values, which index its tables); only
- * then the engine switches and the notes that came during the fade start on it. A part with nothing
- * sounding switches at once. */
-#define XF_BLOCKS 4u                                    /* 4 x 32 samples: 2.9 ms */
-static void engine_block(track_t *t)
+/* Optional FX kill hook registered by fx.c so TUs linking voice.c alone (e.g. va_fw_test.c) stay self-contained. */
+static void (*patch_fx_kill_cb)(void);
+static int32_t midi_bend_q8[NTRK], midi_bend_target[NTRK];
+
+/* Instant patch kill: silence all voices of t (and engine-owned polyphony), drop ARP/mono/bend/crossfade,
+ * snap t->engine = eng_idx(t->eng_req), and invoke fx_kill() when registered. */
+static void patch_kill_voices(track_t *t)
 {
-    uint32_t i, any = 0;
-    if (t->xf_on || t->eng_req != t->engine) {
-        if (!t->xf_on) {
-            for (i = 0; i < VOICE_POOL; i++)
-                any |= vpool[i].part == (uint8_t)(t - trk) && vpool[i].active;
-            if (any) {
-                t->xf_on = 1;
-                t->xf = XF_BLOCKS;
-                return;
-            }
-        } else if (t->xf) {
-            return;                                     /* still fading (track_render counts down) */
-        }
-        for (i = 0; i < VOICE_POOL; i++) {              /* faded to 0: the pool takes them back */
-            voice_t *v = &vpool[i];
-            if (v->part != (uint8_t)(t - trk))
-                continue;
+    uint32_t i, ti = (uint32_t)(t - trk);
+    for (i = 0; i < VOICE_POOL; i++) {
+        voice_t *v = &vpool[i];
+        if (NPART == 1u || v->part == (uint8_t)ti) {
             memset(v, 0, sizeof *v);
             v->part = VOICE_FREE;
         }
-        if (ENGINES[t->engine]->panic)                  /* the old engine's own voices go with it */
-            ENGINES[t->engine]->panic(t);
-        t->engine = eng_idx(t->eng_req);
-        t->xf_on = 0;
-        t->nmono = 0;
-        t->mono_note = 0;
-        {
-            uint32_t n = t->xp_n;
-            t->xp_n = 0;
-            for (i = 0; i < n; i++)
-                trk_note_on(t, t->xp_note[i], t->xp_vel[i]);
-        }
+    }
+    if (ENGINES[t->engine]->panic)
+        ENGINES[t->engine]->panic(t);
+    t->nmono = 0;
+    t->mono_note = 0;
+    t->xp_n = 0;
+    t->xf_on = 0;
+    t->xf = 0;
+    t->nheld = 0;
+    t->arp_phys = 0;
+    t->arp_note = 0;
+    t->latched = 0;
+    t->tail = 0;
+    t->lfo_val = 0;
+    t->lfo_fade = 0;
+    midi_bend_q8[ti] = 0;
+    midi_bend_target[ti] = 0;
+    t->engine = eng_idx(t->eng_req);
+    if (ENGINES[t->engine]->panic)
+        ENGINES[t->engine]->panic(t);
+    for (i = 0; i < 12u; i++)
+        t->pe_old[i] = t->p[P_E0 + i];
+    if (t->engine != ENGI_FM6)
+        fm6_eff_drop(t);
+    if (patch_fx_kill_cb)
+        patch_fx_kill_cb();
+}
+
+/* Engine switch at block start: kill sounding voices and FX tails immediately (no crossfade). */
+#define XF_BLOCKS 4u
+static void engine_block(track_t *t)
+{
+    uint32_t i;
+    if (t->xf_on || t->eng_req != t->engine) {
+        patch_kill_voices(t);
+        return;
     }
     if (t->engine != ENGI_FM6)                          /* the audio-owned effective patch expires outside FM6 (#315) */
         fm6_eff_drop(t);
@@ -754,8 +764,7 @@ static int32_t env_tick(track_t *t, voice_t *v)
 
 /* render one block of a part into out (cleared here); returns the voices rendered. side: the part's
  * stereo side signal (S = L - R) for an engine with render_stereo, 0 = the mono path only. */
-/* Channel bend is live performance state, outside projects/presets. Q8 semitones. */
-static int32_t midi_bend_q8[NTRK], midi_bend_target[NTRK];
+/* Channel bend is live performance state, outside projects/presets. Q8 semitones (declared above engine_block). */
 static uint32_t track_render(track_t *t, int32_t *out, int32_t *side, uint32_t n)
 {
     const engine_t *e = ENGINES[t->engine];

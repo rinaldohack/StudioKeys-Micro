@@ -71,6 +71,18 @@ static void slicer_start(void)   /* seq_start: the next block starts step 0 of e
     }
 }
 
+/* Instant patch kill: clear stutter buffer and gain/recording states (clock continues). */
+static void slicer_kill(void)
+{
+    uint32_t k;
+    memset(sl_buf, 0, sizeof sl_buf);
+    for (k = 0; k < NTRK; k++) {
+        sl[k].rp = sl[k].loop = sl[k].rec = 0;
+        sl[k].gc = sl[k].w = sl[k].half = 0;
+        sl[k].rec_on = 0;
+    }
+}
+
 static uint32_t sl_pattern(const track_t *t) { return SL_PAT[(uint32_t)(t->p[P_SLPAT] - 1) % SL_NPAT]; }
 
 /* the step clock enters the next step */

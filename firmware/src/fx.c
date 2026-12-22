@@ -498,10 +498,44 @@ static void metro_out(int32_t *out, uint32_t n)
     }
 }
 
+/* Instant patch kill: silence every FX bus, delay/reverb/chorus tank, distortion tail, limiter,
+ * DC/lowcut/BASS+ filter, slicer stutter buffer, and perform buffer synchronously. */
+static void fx_kill(void)
+{
+    uint8_t rtype = fx.rtype;
+    uint32_t i;
+    memset(dly_buf, 0, sizeof dly_buf);
+    memset(cho_buf, 0, sizeof cho_buf);
+    memset(rev_comb, 0, sizeof rev_comb);
+    memset(&rev_u, 0, sizeof rev_u);
+    memset(&fx, 0, sizeof fx);
+    fx.rtype = rtype;
+    lim_env = LIM_T;
+    lc_l1 = lc_l2 = lc_r1 = lc_r2 = 0;
+    dc_l = dc_r = dce_l = dce_r = 0;
+    memset(lce, 0, sizeof lce);
+    sb_lp1 = sb_lp2 = sb_lp3 = sb_lp4 = sb_env = sb_h1 = sb_h2 = sb_hl = 0;
+    for (i = 0; i < NTRK; i++) {
+        trk[i].dist_hp = trk[i].dist_lp1 = trk[i].dist_lp2 = 0;
+        trk[i].tail = 0;
+    }
+    slicer_kill();
+    perf_kill_now();
+}
+
+static void patch_kill_now(track_t *t)
+{
+    patch_fx_kill_cb = fx_kill;
+    patch_kill_voices(t);
+    fx_kill();
+}
+
 static void mix_block(int32_t *out, uint32_t n){
     uint32_t i;
     int perf;
     int32_t mg = fx_usb_fixed ? MASTER_FULL : (int32_t)song.master_q12;   /* (USB LEVEL FIXED: MASTER after) */
+    if (!patch_fx_kill_cb)
+        patch_fx_kill_cb = fx_kill;
     for (i = 0; i < n; i++)
         send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
     events_block(n);
