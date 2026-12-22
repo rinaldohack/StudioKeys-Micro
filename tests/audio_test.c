@@ -165,7 +165,7 @@ static double usb_run(uint32_t fixed, uint32_t master, int dac_is_tap_scaled_ok[
     for (b = 0; b < 400u; b++) {                       /* ~0.3 s */
         audio_block(out, 32);
         for (i = 0; i < 64u; i++) {
-            int32_t want = fixed ? ((host_tap[i] * (int32_t)master) >> 12) << OUT_SHIFT : host_tap[i] << OUT_SHIFT;
+int32_t want = fixed ? ((host_tap[i] * (int32_t)master) >> 12) * (1 << OUT_SHIFT) : host_tap[i] * (1 << OUT_SHIFT);   /* x 2^n: the values may be negative */
             if (out[i] != want) dac_is_tap_scaled_ok[0] = 0;
         }
         if (b >= 100u) { usb += block_rms(host_tap, 32); dac += block_rms(out, 32) / (1 << OUT_SHIFT); }
