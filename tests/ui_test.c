@@ -132,7 +132,6 @@ static void ui_power_on(void)
     memset(&favorites, 0, sizeof favorites);
     split_set(0, 0, 0);                           /* (the key split lives in the favorites bytes: power-on has none) */
     memset(&undo, 0, sizeof undo);
-    memset(pat_last, 0, sizeof pat_last);
     memset(proj_slot, 0, sizeof proj_slot);
     memset(up_bank, 0, sizeof up_bank);
     for (i = 0; i < G_COUNT; i++)
@@ -660,27 +659,28 @@ static uint32_t oct_leds_seen(int all)            /* over 1 s: the OCT LED bits 
     return all ? every : any;
 }
 
-/* the action pages: the knobs pick, OCT+ does it, OCT- cancels / goes HOME; the LEDs; chords */
+/* the action pages: the knobs pick, OCT+ does it, OCT- cancels / goes HOME; the LEDs; the dialogs */
 static int test_actions(void)
 {
     int bad = 0;
     track_t *t = &trk[0];
+    int16_t e0;
     ui_power_on();
     press(B_OCTUP);
     bad += check("HOME: OCT+ shifts the octave (lit)", song.octave == 1 && oct_leds() == 2u);
-    go_page(GR_PATS);
-    bad += check("PATTERNS: OCT+ breathes (a pattern to load), OCT- lit", oct_leds_seen(0) == (1u | OCT_BREATH) &&
-                 oct_leds_seen(1) == (1u | OCT_BREATH));
-    press(B_OCTUP);
-    bad += check("..OCT+ loads it, the octave stays", steps_are(t, 0) && song.octave == 1 && !ui.home);
-    bad += check("..the same pattern again would change nothing: OCT+ dark", oct_leds_seen(0) == 1u);
+    /* TOOLS: INIT is picked by the knob, not done by it */
+    go_page(GR_TOOLS);
+    bad += check("TOOLS: nothing picked, OCT+ dark", act_cols() == 1u && act_col() == 0u && oct_leds_seen(0) == 1u);
     turn(EN_K1, 1);
-    bad += check("..another one picked: OCT+ breathes again", oct_leds_seen(0) == (1u | OCT_BREATH));
+    bad += check("KNOB 1 picks INIT: OCT+ breathes", ui.act == 1u && oct_leds_seen(0) == (1u | OCT_BREATH));
     {
         char a[16], b[16];
         foot_hint(a, b);
-        bad += check("..the footer: OCT+ LOAD / OCT- BACK", str_eq(a, "OCT+ LOAD") && str_eq(b, "OCT- BACK"));
+        bad += check("..the footer: OCT+ INIT / OCT- CANCEL", str_eq(a, "OCT+ INIT") && str_eq(b, "OCT- CANCEL"));
     }
+    turn(EN_K1, -1);
+    bad += check("KNOB 1 left drops it", ui.act == 0u);
+    turn(EN_K1, 1);
     fm1_in.buttons |= 1u << panel.btn[B_OCTUP];   /* both together (the UPDATE MODE hold): nothing */
     host_pressed |= 1u << panel.btn[B_OCTUP];
     frame();
@@ -691,91 +691,45 @@ static int test_actions(void)
     frame();
     fm1_in.buttons &= ~(1u << panel.btn[B_OCTDN]);
     frame();
-    bad += check("OCT- + OCT+ together: no load, no HOME, no octave change", steps_are(t, 0) && !ui.home && song.octave == 1);
+    bad += check("OCT- + OCT+ together: no drop, no INIT, no HOME, no octave change",
+                 ui.act == 1u && ui.confirm == CF_NONE && !ui.home && song.octave == 1);
+    press(B_OCTDN);
+    bad += check("OCT- cancels the pick (still on TOOLS)", ui.act == 0u && !ui.home);
     go_home();
-    fm1_in.buttons |= 1u << panel.btn[B_OCTUP];   /* pressed on HOME, let go on PATTERNS: no load */
+    fm1_in.buttons |= 1u << panel.btn[B_OCTUP];   /* pressed on HOME, let go on TOOLS: no pick */
     host_pressed |= 1u << panel.btn[B_OCTUP];
     frame();
-    go_page(GR_PATS);
+    go_page(GR_TOOLS);
     fm1_in.buttons &= ~(1u << panel.btn[B_OCTUP]);
     frame();
-    bad += check("a press that began elsewhere does not load", steps_are(t, 0) && song.octave == 2);
+    bad += check("a press that began elsewhere does not pick", !ui.act && song.octave == 2);
     press(B_OCTDN);
-    bad += check("PATTERNS: OCT- goes HOME (the octave stays)", ui.home && song.octave == 2);
-    /* TOOLS: CLRSQ and INIT are picked, not done, by their knobs */
-    my_steps(t);
-    go_title("TOOLS");
-    bad += check("TOOLS: nothing picked, OCT+ dark", act_cols() == 15u && act_col() == 0u && oct_leds_seen(0) == 1u);
-    turn(EN_K1, 3);
-    bad += check("KNOB 1 picks CLEAR, the steps stay; OCT+ breathes", ui.act == 1u && !seq_is_empty(t) &&
-                 oct_leds_seen(0) == (1u | OCT_BREATH));
-    {
-        char a[16], b[16];
-        foot_hint(a, b);
-        bad += check("..the footer: OCT+ CLEAR / OCT- CANCEL", str_eq(a, "OCT+ CLEAR") && str_eq(b, "OCT- CANCEL"));
-    }
-    turn(EN_K1, -1);
-    bad += check("KNOB 1 left drops it", ui.act == 0u);
+    bad += check("TOOLS: OCT- with nothing picked goes HOME (the octave stays)", ui.home && song.octave == 2);
+    /* INIT first asks: the dialog answers on release */
+    go_page(GR_TOOLS);
     turn(EN_K1, 1);
-    press(B_OCTDN);
-    bad += check("OCT- cancels the pick (still on TOOLS)", ui.act == 0u && !ui.home && !seq_is_empty(t));
-    turn(EN_K1, 1);
+    e0 = t->p[P_E0];
+    t->p[P_E0] = (int16_t)(e0 + 1);
     press(B_OCTUP);
-    bad += check("TOOLS CLEAR first asks confirmation", ui.confirm == CF_CLEAR_SEQ && !seq_is_empty(t));
-    press(B_OCTUP);
-    bad += check("OCT+ clears the pattern, the pick dropped", seq_is_empty(t) && msg_is("PATTERN CLEARED") && ui.act == 0u);
-    turn(EN_K1, 1);
-    bad += check("nothing to clear: OCT+ dark", oct_leds_seen(0) == 1u);
-    turn(EN_K2, 1);
-    t->p[P_E0] = (int16_t)(t->p[P_E0] + 1);
-    press(B_OCTUP);
-    bad += check("TOOLS INIT first asks confirmation", ui.confirm == CF_INIT_SOUND);
-    press(B_OCTUP);
-    bad += check("KNOB 2 INIT, OCT+: SOUND INIT", msg_is("SOUND INIT") && ui.act == 0u);
-    press(B_OCTDN);
-    bad += check("OCT- with nothing picked: HOME", ui.home);
-    /* the dialogs and the menu */
-    open_family(FAM_SEQ);
-    my_steps(t);
-    confirm_open(CF_CLEAR_SEQ, song.sel);
-    frame();
-    bad += check("a dialog: OCT+ breathes, OCT- lit", ui.confirm == CF_CLEAR_SEQ && oct_leds_seen(0) == (1u | OCT_BREATH) &&
+    bad += check("TOOLS INIT first asks confirmation", ui.confirm == CF_INIT_SOUND && t->p[P_E0] == e0 + 1);
+    bad += check("a dialog: OCT+ breathes, OCT- lit", oct_leds_seen(0) == (1u | OCT_BREATH) &&
                  oct_leds_seen(1) == (1u | OCT_BREATH));
     fm1_in.buttons |= 1u << panel.btn[B_OCTUP];
     host_pressed |= 1u << panel.btn[B_OCTUP];
     frame();
-    bad += check("..it answers on release, not on the press", ui.confirm == CF_CLEAR_SEQ && !seq_is_empty(t));
+    bad += check("..it answers on release, not on the press", ui.confirm == CF_INIT_SOUND && t->p[P_E0] == e0 + 1);
     fm1_in.buttons &= ~(1u << panel.btn[B_OCTUP]);
     frame();
-    bad += check("..OCT+ let go: cleared", ui.confirm == CF_NONE && seq_is_empty(t));
-    bad += check("back on SEQ: the octave LEDs again", oct_leds() == 2u);
+    bad += check("..OCT+ let go: SOUND INIT, the pick dropped", ui.confirm == CF_NONE && msg_is("SOUND INIT") &&
+                 ui.act == 0u);
+    go_home();
+    frame();
+    bad += check("back on HOME: the octave LEDs again", oct_leds() == 2u);
     return bad;
 }
 
-static int test_tracks(void)
-{
-    int bad = 0;
-    track_t before;
-    ui_power_on();
-    open_family(FAM_TRK);
-    before = trk[0];
-    preset_turn( 1);
-    bad += check("#94 MIXER: the PRESETS knob loads the next sound; the steps and the mix stay",
-                 trk[0].preset != before.preset && !memcmp(trk[0].step, before.step, sizeof before.step) &&
-                 trk[0].p[P_LEVEL] == before.p[P_LEVEL] && cur_page()->graph == GR_TRK);
-    hold_save_undo();
-    bad += check("#94 MIXER: SAVE held undoes it", trk[0].preset == before.preset && !memcmp(trk[0].p, before.p, sizeof before.p));
-    turn(EN_K4, 1);
-    bad += check("MIXER KNOB 4 raises the delay send (mute is not a knob)", trk[0].p[P_DLY] == before.p[P_DLY] + 1 &&
-                 trk[0].p[P_MUTE] == before.p[P_MUTE] && song.sel == 0);
-    turn(EN_K1, -3);
-    bad += check("KNOB 1 changes LEVEL only", trk[0].p[P_LEVEL] == before.p[P_LEVEL] - 3 && trk[0].p[P_DLY] == before.p[P_DLY] + 1);
-    turn(EN_K2, 2);
-    bad += check("KNOB 2 changes PAN", trk[0].p[P_PAN] == before.p[P_PAN] + 2);
-    tap_extra(SMK_X_RIGHT);                           /* `>` is one of the SKM-37's extra matrix keys */
-    bad += check("the > button selects the next track (the row is the cards: no track knob)", song.sel == 1);
-    return bad;
-}
+/* test_tracks is gone with the MIXER page (NPART 1): the patch's own LEVEL / PAN / DLY / REV live on
+ * the GLO layer's four knobs, covered by the layer tests below. */
 
 /* key k of colour black (1) / white (0) at place p (seq.c key_place) */
 static uint32_t key_at(int black, uint32_t p)
@@ -794,13 +748,7 @@ static void tap_key(uint32_t k)                   /* a key down for a frame, the
     fm1_in.notes &= ~(1u << k);
     frame();
 }
-static uint32_t lane_steps(const track_t *t, uint32_t l)   /* bit i: lane l strikes at step i (0..31) */
-{
-    uint32_t i, m = 0;
-    for (i = 0; i < 32u; i++)
-        m |= ((step_lanes(&t->step[i]) >> l) & 1u) << i;
-    return m;
-}
+/* lane_steps (the grid lanes of a step) is gone with the step data (stage: NPART 1) */
 
 /* test_grid (the DRUM grid on STEP) is gone with the DRUM engine (Stage 3): the grid key mode needs a
  * DRUM track (ui.c grid_on), so no engine can enter it now. */
@@ -829,14 +777,13 @@ static int test_favorites(void)
     uint32_t total, pos;
     track_t before;
     ui_power_on();
-    my_steps(TSEL);
     TSEL->p[P_AMODE] = 2;
     go_page(GR_BROWSE);
     before = *TSEL;
     turn(EN_K3, 1);
     turn(EN_K4, 1);
     pos = preset_pos(&total);
-    bad += check("FAV and LIST mark/filter the current sound without loading or touching its steps",
+    bad += check("FAV and LIST mark/filter the current sound without loading or touching it",
                  preset_favorite() && favorites.filter && total == 1 && pos == 0 &&
                  !memcmp(TSEL, &before, sizeof before));
     bad += check("one favorite occupies one display row, without repeated copies",
@@ -844,12 +791,11 @@ static int test_favorites(void)
     select_engine(ENGI_WHEEL);
     before = *TSEL;
     turn(EN_K3, 1);
-    bad += check("a sound can be a favorite on any track", preset_favorite() &&
+    bad += check("a sound can be a favorite on any engine", preset_favorite() &&
                  favorite_has(ENGI_WHEEL, 0) && !memcmp(TSEL, &before, sizeof before));
     preset_turn( 1);
-    bad += check("filtered browsing crosses engines while retaining the track's pattern and ARP",
-                 TSEL->eng_req == 0 && preset_favorite() && !memcmp(TSEL->step, before.step, sizeof before.step) &&
-                 TSEL->p[P_AMODE] == 2);
+    bad += check("filtered browsing crosses engines while retaining the patch's ARP",
+                 TSEL->eng_req == 0 && preset_favorite() && TSEL->p[P_AMODE] == 2);
     turn(EN_K3, -1);
     pos = preset_pos(&total);
     bad += check("unmarking the current sound leaves it loaded even when outside the filtered list",
@@ -859,7 +805,7 @@ static int test_favorites(void)
     turn(EN_K3, -1);
     before = *TSEL;
     preset_turn( 1);
-    bad += check("empty favorites explains LIST ALL and retains the current sound and steps",
+    bad += check("empty favorites explains LIST ALL and retains the current sound",
                  msg_is("NO FAVORITES") && !memcmp(TSEL, &before, sizeof before));
     turn(EN_K4, -1);
     preset_pos(&total);
@@ -1446,7 +1392,7 @@ static int mono_screens(uint32_t pal, int (*chk)(void), uint32_t *n)
         if (!eng_ok(e))
             continue;                               /* (DIGITAL without SKM_FM4: never a track's) */
         for (i = 0; i < NPAGES; i++) {
-            ui_power_on(); set_engine_of(TSEL, e); song.playing = 1; song.rec = 1;
+            ui_power_on(); set_engine_of(TSEL, e); song.playing = 1;
             ui.home = 0; ui.page = (uint8_t)i; page_entered();
             if (!page_visible(i)) continue;
             settings.palette = pal; palette_set(pal);
@@ -1460,7 +1406,7 @@ static int mono_screens(uint32_t pal, int (*chk)(void), uint32_t *n)
         ui.force = 1; ui_draw(); ok &= chk();
     }
     for (i = 0; i < 4u; i++) {
-        ui_power_on(); song.rec = 3;
+        ui_power_on();
         settings.palette = pal; palette_set(pal);
         if (i < 2u) { ui.menu = (uint8_t)(i + 1u); ui.menu_scroll = 300; }
         else if (i == 2u) ui.confirm = CF_OVR_PROJ;
@@ -1704,11 +1650,8 @@ static int test_soak_cards(void)
 #undef SOAK_RND
     if (old || stale || cmp < 500u) printf("  soak: %u old rolls, %u stale cards in %u checks\n", old, stale, cmp);
     stop_transport();
-    memset(&motion, 0, sizeof motion);                  /* (what it recorded: the tests below start without) */
-    memset(motion_active, 0, sizeof motion_active);
-    motion_base_valid = motion_full = 0;
     ui_power_on();
-    return check("#63 soak: 150000 random frames, wrapping clocks, motion: no roll lasts, cards = a forced redraw",
+    return check("#63 soak: 150000 random frames, wrapping clocks: no roll lasts, cards = a forced redraw",
                  !old && !stale && cmp >= 500u);
 }
 
@@ -1730,219 +1673,11 @@ static void screen_save(const char *dir, const char *name)
     }
     fclose(f);
 }
-static void chain_screens(const char *dir)
-{
-    uint32_t k;
-    ui_power_on();
-    go_page(GR_SONG);
-    screen_save(dir, "song-empty");
-    for (k = 0; k < 2u; k++) { my_steps(&trk[0]); project_save(k); }
-    chain_config.count = 3;
-    chain_config.row[0] = (chain_row_t){0, 2};
-    chain_config.row[1] = (chain_row_t){1, 4};
-    chain_config.row[2] = (chain_row_t){0, 1};
-    ui.song_row = 1;
-    screen_save(dir, "song-ready");
-    chain_prepare(); events_block(32);
-    screen_save(dir, "song-playing");
-    seq_stop();
-}
-
-static int test_chain(void)
-{
-    uint32_t i, k, period, last, n = 32u;
-    int bad = 0, ok;
-    step_t before[NTRK][NSTEP];
-    int16_t timing[NTRK][4], sounds[NTRK][P_COUNT];
-    ui_power_on();
-    bad += check("SONG empty: PLAY does not start", chain_prepare() == 1 && !transport_req);
-    for (k = 0; k < 2u; k++) {
-        for (i = 0; i < NTRK; i++) {
-            track_defaults_steps(&trk[i]);
-            trk[i].p[P_SLEN] = (int16_t)(2u + k);
-            trk[i].step[0] = (step_t){{(uint8_t)(60u + 5u * k), 0, 0, 0}, 1, ST_NOTE, 0, 96, 0, 0};
-        }
-        project_save(k);
-    }
-    for (i = 0; i < NTRK; i++) {
-        my_steps(&trk[i]);
-        trk[i].p[P_SLEN] = 9;
-        memcpy(before[i], trk[i].step, sizeof before[i]);
-        memcpy(timing[i], &trk[i].p[P_SLEN], sizeof timing[i]);
-        memcpy(sounds[i], trk[i].p, sizeof sounds[i]);
-    }
-    chain_config.count = 2;
-    chain_config.row[0] = (chain_row_t){0, 2};
-    chain_config.row[1] = (chain_row_t){3, 1};
-    bad += check("SONG missing source: refuses before changing any track", chain_prepare() == 6 && !chain.armed &&
-        !memcmp(trk[0].step, before[0], sizeof before[0]));
-    chain_config.row[1].slot = 1;
-    project_save(2);
-    chain_defaults(&chain_config);
-    project_load(2);
-    bad += check("SONG rows saved and loaded with their project", chain_config.count == 2 &&
-        chain_config.row[0].repeat == 2 && chain_config.row[1].slot == 1);
-    song.rec = 3;
-    bad += check("SONG prepares while stopped, no starts over a pending start", chain_prepare() == 0 && chain_prepare() == 2);
-    events_block(n);
-    bad += check("SONG starts all tracks at source step 0, recording paused", chain.running && song.playing &&
-        !song.rec && trk[0].seq_idx == 0 && seq_steps(&trk[0])[0].note[0] == 60 && trk[0].seq_notes[0] == 60);
-    period = div_samples((uint32_t)trk[0].p[P_SDIV]);
-    events_block(period);
-    events_block(period);
-    bad += check("SONG first row repeats without a gap", chain.row == 0 && chain.remaining == 1 && trk[0].seq_idx == 0);
-    events_block(period);
-    events_block(period);
-    ok = chain.row == 1 && chain.remaining == 1;
-    for (i = 0; i < NTRK; i++) {
-        ok &= trk[i].seq_idx == 0 && trk[i].p[P_SLEN] == 3 && seq_steps(&trk[i])[0].note[0] == 65;
-        for (k = 0; k < P_COUNT; k++)
-            if (k < P_SLEN || k > P_SGATE) ok &= trk[i].p[k] == sounds[i][k];
-    }
-    bad += check("SONG row change: four tracks together, sounds unchanged", ok);
-    open_family(FAM_SEQ);
-    for (k = 0; k < NPAGES && cur_page()->scope != SC_STEP; k++) open_family(FAM_SEQ);
-    turn(EN_K2, 1); press(B_EDIT); hold(B_REC); hold_save_undo();
-    bad += check("SONG playing: step edits, clears, recording and undo are blocked", !memcmp(trk[0].step, before[0], sizeof before[0]) && !ui.confirm);
-    events_block(period);
-    events_block(period);
-    events_block(period);
-    ok = !song.playing && !chain.running && song.rec == 3;
-    for (i = 0; i < NTRK; i++) ok &= !trk[i].seq_n && !memcmp(trk[i].step, before[i], sizeof before[i]) &&
-        !memcmp(&trk[i].p[P_SLEN], timing[i], sizeof timing[i]);
-    bad += check("SONG end: stops and restores editable patterns, timing and record arms", ok);
-    bad += check("SONG source projects stay unchanged", project_used(0) && project_used(1) && stored_note(0, 0, 0) == 60);
-    chain_config.row[0].repeat = 1;
-    chain_prepare(); events_block(n);
-    trk[0].seq_idx = 1;
-    last = step_samples(&trk[0], div_samples((uint32_t)trk[0].p[P_SDIV]), 1);
-    trk[0].seq_pos = last - n + 19u;
-    events_block(n);
-    ok = chain.row == 1;
-    for (i = 0; i < NTRK; i++) ok &= trk[i].seq_pos == 19u && trk[i].seq_idx == 0;
-    bad += check("SONG transition preserves fractional block time on all tracks", ok);
-    transport_req = 2; events_block(n);
-    bad += check("SONG manual STOP restores the previous pattern", !chain.running && !song.playing && !memcmp(trk[0].step, before[0], sizeof before[0]));
-    chain_prepare(); events_block(n);
-    project_load(0);
-    bad += check("PROJECT load during SONG stops it before loading new timing", !chain.running && !song.playing &&
-        trk[0].p[P_SLEN] == 2 && trk[0].step[0].note[0] == 60 && !chain_config.count);
-    ui_power_on();
-    open_family(FAM_SEQ);
-    for (k = 0; k < NPAGES && cur_page()->graph != GR_SONG; k++) open_family(FAM_SEQ);
-    press(B_PLAY);
-    bad += check("SONG page empty PLAY explains how to start", msg_is("ADD A SONG ROW") && !transport_req);
-    turn(EN_K2, 1);
-    bad += check("SONG SLOT knob adds the first row with one repeat", chain_config.count == 1 && !chain_config.row[0].slot && chain_config.row[0].repeat == 1);
-    turn(EN_K1, 1); turn(EN_K2, 1); turn(EN_K2, 1); turn(EN_K3, 2);
-    bad += check("SONG row, slot and repeat knobs build a chain", chain_config.count == 2 && ui.song_row == 1 &&
-        chain_config.row[1].slot == 1 && chain_config.row[1].repeat == 3);
-    turn(EN_K4, 30);
-    project_save(0);
-    chain_config.count = 1;
-    chain_config.row[0] = (chain_row_t){0, 1};
-    fm1_in.buttons |= (1u << panel.btn[B_OCTUP]) | (1u << panel.btn[B_OCTDN]);
-    host_pressed |= fm1_in.buttons; frame();
-    fm1_in.buttons = 0; frame();
-    bad += check("SONG OCT chord does not start playback or leave the page", !transport_req && !ui.home);
-    press(B_OCTUP);
-    bad += check("SONG OCT+ on release starts, pending start blocks SAVE", chain.armed && transport_req == 1);
-    project_save(3);
-    bad += check("SONG pending start cannot write a project", msg_is("STOP TO SAVE") && !project_used(3));
-    press(B_PLAY); events_block(32);
-    bad += check("SONG PLAY cancels a pending start", !chain.running && !chain.armed && !song.playing);
-    uint32_t old_count = chain_config.count;
-    turn(EN_K4, 30);
-    bad += check("SONG unused K4 cannot accidentally add or clear rows", chain_config.count == old_count);
-    for (k = chain_config.count; k < CHAIN_ROWS; k++) { turn(EN_K1, 1); turn(EN_K2, 1); }
-    bad += check("SONG append row stays bounded at 16", chain_config.count == CHAIN_ROWS && chain_valid(&chain_config));
-    go_title("TOOLS"); turn(EN_K4, 1); press(B_OCTUP);
-    bad += check("CLEAR SONG requires explicit confirmation", ui.confirm == CF_CLEAR_SONG && chain_config.count == CHAIN_ROWS);
-    press(B_OCTDN);
-    bad += check("cancel preserves the full song", chain_config.count == CHAIN_ROWS);
-    turn(EN_K4, 1); press(B_OCTUP); press(B_OCTUP);
-    bad += check("confirmed CLEAR SONG keeps musical steps", !chain_config.count && !ui.song_row);
-    return bad;
-}
+/* chain_screens, test_chain and test_rec_hold_clear go with the song chain and the recorder
+ * (chain.c, seq.c's step data, REC inert since NPART 1): no page or button reaches them any more. */
 
 /* Product controls are exercised through the actual button/encoder handlers
  * and canvas, including all pages, both fonts and every shipped palette. */
-/* Discussion #91: REC held 0.7 s on SEQ > STEP / PATTERN / CHANCE / the DRUM grid asks "CLEAR Tn SEQUENCE?" (TOOLS'
- * dialog): OCT+ clears, OCT- cancels, SAVE held undoes the clear; the arming never changes on a hold (REC acts
- * when let go: a tap); a tap there arms as before; elsewhere (HOME, PHRASES, SONG, AUTOMATION, ENV) a hold is a tap;
- * an empty pattern says NOTHING TO CLEAR; a song playing STOP TO EDIT */
-static int test_rec_hold_clear(void)
-{
-    static const uint8_t SEQ_G[3] = {GR_ROLL, GR_STEPS, GR_CHANCE};
-    static const uint8_t ELSE_G[4] = {GR_PATS, GR_SONG, GR_MOTION, GR_ADSR};
-    int bad = 0, ok = 1;
-    uint32_t k;
-    step_t before[NSTEP];
-    for (k = 0; k < 3u; k++) {
-        ui_power_on();
-        song.sel = 1;
-        my_steps(&trk[1]);
-        go_page(SEQ_G[k]);
-        frame();
-        hold(B_REC);
-        ok &= ui.confirm == CF_CLEAR_SEQ && ui.confirm_trk == 1u && song.rec == 0u && !transport_req;
-    }
-    bad += check("#91 REC held on STEP, PATTERN, CHANCE: CLEAR T2 SEQUENCE?, nothing armed or started", ok);
-    memcpy(before, trk[1].step, sizeof before);
-    press(B_OCTDN);
-    bad += check("#91 OCT- cancels: the steps stay", !ui.confirm && !memcmp(trk[1].step, before, sizeof before));
-    hold(B_REC);
-    press(B_OCTUP);
-    bad += check("#91 OCT+ clears the pattern", !ui.confirm && seq_is_empty(&trk[1]) && msg_is("PATTERN CLEARED") &&
-                 song.rec == 0u);
-    hold_save_undo();
-    bad += check("#91 SAVE held undoes the clear", !memcmp(trk[1].step, before, sizeof before));
-    ui_power_on();
-    song.sel = 0;
-    track_defaults_steps(&trk[0]);
-    go_page(GR_ROLL);
-    frame();
-    hold(B_REC);
-    bad += check("#91 an empty pattern: NOTHING TO CLEAR, no dialog, not armed",
-                 !ui.confirm && msg_is("NOTHING TO CLEAR") && song.rec == 0u);
-    my_steps(&trk[0]);
-    press(B_REC);
-    bad += check("#91 a REC tap on STEP still arms (PLAY starts)", song.rec == 1u && transport_req == 1u && !ui.confirm);
-    song.playing = 1;
-    transport_req = 0;
-    hold(B_REC);
-    bad += check("#91 armed and playing: a hold asks, the arming and the transport stay",
-                 ui.confirm == CF_CLEAR_SEQ && song.rec == 1u && song.playing);
-    press(B_OCTDN);
-    press(B_REC);
-    bad += check("#91 a tap after it disarms as before", song.rec == 0u && !ui.confirm);
-    song.playing = 0;
-    ui_power_on();
-    set_engine_of(TSEL, ENGI_DRUM);
-    TSEL->engine = TSEL->eng_req;
-    TSEL->step[2] = (step_t){.hit = 1u << DV_KICK, .time = ST_NOTE};
-    go_page(GR_ROLL);
-    frame();
-    ok = grid_on();
-    hold(B_REC);
-    bad += check("#91 the DRUM grid: REC held asks too", ok && ui.confirm == CF_CLEAR_SEQ && song.rec == 0u);
-    press(B_OCTUP);
-    bad += check("#91   OCT+ clears its hits", seq_is_empty(TSEL));
-    ok = 1;
-    for (k = 0; k < 5u; k++) {
-        ui_power_on();
-        my_steps(TSEL);
-        if (k < 4u)
-            go_page(ELSE_G[k]);
-        frame();
-        hold(B_REC);
-        ok &= !ui.confirm && !seq_is_empty(TSEL) &&
-              (ELSE_G[k % 4u] == GR_SONG && k < 4u ? song.rec == 0u : song.rec == 1u);
-    }
-    bad += check("#91 elsewhere (PHRASES, SONG, AUTOMATION, ENV, HOME) a REC hold is a tap, as before; no clear", ok);
-    return bad;
-}
-
 /* P5h (#92 / #94 retired): the PRESETS knob is gone — the printed row is the page's cards, so card 1 is whatever
  * the page's first card is and no knob anywhere loads a sound (PATCH's first card does). KNOB 8 is a card too on the
  * pages that have eight. The presets' own doors keep working: PATCH's card 1, and the menu's row */
@@ -1953,8 +1688,6 @@ static int test_presets_knob(void)
     track_t before;
     for (i = 0; i < NPAGES; i++) {
         ui_power_on();
-        song.sel = 0;
-        my_steps(TSEL);
         ui.home = 0; ui.page = (uint8_t)i; page_entered();
         if (!page_visible(i) || PAGES[i].graph == GR_BROWSE)   /* (the browser: its card 1 loads) */
             continue;
@@ -2026,31 +1759,30 @@ static int test_product_ux(void)
         if (!page_visible(i))
             continue;
         press(B_REC);
-        if (PAGES[i].graph == GR_SONG)
-            ok &= song.rec == 0 && !transport_req && msg_is("[SEQ] TO RECORD");
-        else ok &= song.rec == 1 && transport_req == 1 && ui.page == i && !ui.home;
+        ok &= !transport_req && ui.page == i && !ui.home && !ui.confirm;
     }
-    bad += check("REC stays on every page, SONG stopped asks for pattern recording", ok);
+    bad += check("REC is inert on every page (the recorder went with NPART 1): no arm, no page, no dialog", ok);
     ui_power_on(); hold(B_HOME); press(B_REC);
-    bad += check("REC in the MENU does nothing (the menu stays, no arm, no transport start)",
-                 ui.menu == 1 && song.rec == 0 && !transport_req);
+    bad += check("REC in the MENU does nothing (the menu stays, no transport start)",
+                 ui.menu == 1 && !transport_req);
     ui.menu_sel = MI_ABOUT; press(B_OCTUP); press(B_REC);
     bad += check("REC in ABOUT does nothing (the document and its scroll stay)",
-                 ui.menu == 2 && !ui.menu_scroll && song.rec == 0 && !transport_req);
+                 ui.menu == 2 && !ui.menu_scroll && !transport_req);
     ui_power_on(); press(B_GLO);
-    bad += check("GLO directly opens the four-channel MIXER", cur_page()->graph == GR_TRK);
-    int16_t len = TSEL->p[P_SLEN], send = TSEL->p[P_REV];
-    turn(EN_K3, 1);
-    bad += check("MIXER K3 edits reverb, never sequence length", TSEL->p[P_SLEN] == len && TSEL->p[P_REV] == send + 1);
+    bad += check("GLO opens GLOBAL (the patch's own tempo, swing, clock, tune)",
+                 cur_page()->fam == FAM_GLO && str_eq(cur_page()->title, "GLOBAL"));
+    ok = 1;
+    for (i = 0; i < NPAGES; i++)
+        if (page_visible(i) && PAGES[i].graph == GR_TRK)
+            ok = 0;                                    /* (the MIXER page is gone with the other parts) */
     frames(320);                                       /* (taps further apart than a double tap: #83) */
-    press(B_GLO); frames(320); ok = cur_page()->fam == FAM_GLO && str_eq(cur_page()->title, "GLOBAL");
     press(B_GLO); frames(320); ok &= str_eq(cur_page()->title, "SYSTEM");
-    press(B_GLO); ok &= cur_page()->graph == GR_TRK;
-    bad += check("GLO cycles MIXER > GLOBAL > SYSTEM > MIXER", ok);
+    press(B_GLO); ok &= str_eq(cur_page()->title, "GLOBAL");
+    bad += check("GLO cycles GLOBAL > SYSTEM > GLOBAL (no MIXER with NPART 1)", ok);
     go_home(); hold(B_SEQ);
-    bad += check("long SEQ goes directly to SONG with no tap on release", cur_page()->graph == GR_SONG);
-    song.rec = 1; chain.armed = 1; press(B_REC);
-    bad += check("REC cannot write borrowed patterns while SONG is armed", song.rec == 1 && msg_is("STOP TO RECORD"));
+    bad += check("long SEQ opens the USER presets, with no tap on release", cur_page()->graph == GR_USER);
+    press(B_SEQ);
+    bad += check("SEQ tapped: the PERFORM page", cur_page()->graph == GR_PERF);
     ui_power_on(); open_family(FAM_EDIT);
     ok = 1;
     for (i = 0; i < 8u; i++) { open_family(FAM_EDIT); ok &= page_visible(ui.page) && !(cur_page()->id[0] >= P_FM1_ATK && cur_page()->id[0] <= P_FM4_LEVEL); }
@@ -2061,8 +1793,6 @@ static int test_product_ux(void)
     bad += check("DIGITAL exposes four envelopes and independent operator levels", ok);
     go_title("OP1 ENV"); turn(EN_K1, 4);
     bad += check("operator envelope K1 edits only OP1 attack", TSEL->p[P_FM1_ATK] == 4 && !TSEL->p[P_FM2_ATK]);
-    track_select(2); frame();
-    bad += check("changing to a non-FM track leaves the stale operator page", page_visible(ui.page) && cur_page()->id[0] == P_E0);
 #else
     set_engine_of(TSEL, ENGI_DIGITAL); open_family(FAM_EDIT); ok = TSEL->eng_req == ENGI_FM6;
     for (i = 0; i < 12u; i++) { ok &= !(cur_page()->id[0] >= P_FM1_ATK && cur_page()->id[0] <= P_FM4_LEVEL); open_family(FAM_EDIT); }
@@ -2071,73 +1801,14 @@ static int test_product_ux(void)
             ok &= !page_visible(i);
     bad += check("DIGITAL retired: engine 1 asked for loads FM6; the OP ENV / OP LEVEL pages never show", ok);
 #endif
-    ui_power_on(); go_page(GR_CHANCE); turn(EN_K2, -35);
-    bad += check("CHANCE is per step and starts at backward-compatible 100 percent", step_chance(&TSEL->step[0]) == 65 && step_chance(&TSEL->step[1]) == 100);
-    turn(EN_K2, -1000); ok = step_chance(&TSEL->step[0]) == 0;
-    turn(EN_K2, 1000); ok &= step_chance(&TSEL->step[0]) == 100;
-    bad += check("CHANCE controls clamp to 0..100 without changing adjacent steps", ok);
-    ui_power_on(); song.rec = 1; seq_start(); go_home();
-    int16_t baseline = TSEL->p[P_E0]; turn(EN_K1, 1);
-    bad += check("REC plus a sound knob records motion through the UI", motion_count(TSEL) == 1 && motion_enabled(TSEL));
-    press(B_PLAY); events_block(32);
-    bad += check("stopping returns the original sound after a recorded knob gesture", TSEL->p[P_E0] == baseline);
-    go_page(GR_MOTION); turn(EN_K1, -1);
-    bad += check("#93 the page is AUTOMATION (GR_MOTION inside)", str_eq(cur_page()->title, "AUTOMATION"));
-    bad += check("MOTION playback OFF preserves its stored events", !motion_enabled(TSEL) && motion_count(TSEL) == 1);
-    turn(EN_K4, 1); press(B_OCTUP);
-    bad += check("MOTION clear always asks confirmation", ui.confirm == CF_CLEAR_MOTION && motion_count(TSEL) == 1);
-    {
-        char qa[24], qb[24];
-        confirm_text(qa, qb);
-        bad += check("#93   the dialog asks CLEAR T1 AUTOMATION?", str_eq(qa, "CLEAR T1 AUTOMATION?"));
-    }
-    press(B_OCTDN); turn(EN_K4, 1); press(B_OCTUP); press(B_OCTUP);
-    bad += check("confirmed MOTION clear removes events and SAVE hold restores them", motion_count(TSEL) == 0 &&
-                 msg_is("AUTOMATION CLEARED"));
-    hold_save_undo();
-    bad += check("motion-clear UNDO restores the recorded events", motion_count(TSEL) == 1);
-    motion_full = 1; frame();
-    bad += check("#93 the events used up: AUTOMATION FULL", msg_is("AUTOMATION FULL") && !motion_full);
-    {   /* #63: a card shows MOTION's icon while the track's motion changes its parameter */
-        uint32_t id = ENGINES[TSEL->eng_req]->knob[0];
-        uint32_t card = panel.enc[EN_K1];            /* HOME bank slot of that physical encoder */
-        ui_power_on(); go_home(); frame();
-        ok = !card_motion(0) && !card_motion(1);
-        song.rec = 1; seq_start(); go_home(); turn(EN_K1, 1); frame();
-        ok &= card_motion(card) && (card == 0 || !card_motion(0)) && (card == 1 || !card_motion(1)) &&
-              (card == 2 || !card_motion(2)) && (card == 3 || !card_motion(3));
-        bad += check("MOTION: a recorded knob marks its HOME card (and no other)", ok && motion_count(TSEL) == 1);
-        song.rec = 0; press(B_PLAY); events_block(32); frame();
-        ok = card_motion(card);
-        go_page(GR_MOTION); turn(EN_K1, -1); go_home(); frame();
-        ok &= !card_motion(card) && motion_count(TSEL) == 1;
-        bad += check("MOTION: PLAY OFF takes the icon off the card, the events stay", ok);
-        go_page(GR_MOTION); turn(EN_K1, 1); go_home(); frame();
-        ok = card_motion(card);
-        track_select(1); frame();
-        ok &= !card_motion(card);                        /* (another track: its own motion, none) */
-        track_select(0); frame();
-        ok &= card_motion(card);
-        bad += check("MOTION: PLAY ON again shows it; only on the track that has the motion", ok);
-        go_page(GR_TRK); frame();
-        ok = !card_motion(0) && !card_motion(1) && !card_motion(2);
-        motion_set_event(TSEL, 3, P_PAN, 20); frame();
-        ok &= card_motion(1) && !card_motion(0) && !card_motion(2) && !card_motion(3);
-        bad += check("MOTION: a mix parameter's event marks its MIXER card (PAN)", ok);
-        go_page(GR_MOTION); turn(EN_K4, 1); press(B_OCTUP); press(B_OCTUP);
-        ok = motion_count(TSEL) == 0;
-        go_home(); frame();
-        ok &= !card_motion(0) && !card_motion(1);
-        go_page(GR_TRK); frame();
-        ok &= !card_motion(1);
-        bad += check("MOTION: CLEAR takes the icon off every card", ok && id < P_COUNT);
-    }
+    /* CHANCE and MOTION (GR_CHANCE / GR_MOTION pages, the per-step chance, the recorded knob events and their
+     * card icons) are gone with the sequencer: no page reaches them any more. */
     ui_power_on(); ui_leds();
     memset(led_pos, 0xFF, sizeof led_pos);
     led_pos[panel.btn[B_PLAY]] = 1; led_pos[panel.btn[B_REC]] = 2;
-    song.playing = song.rec = 1; ok = 1;
-    for (i = 0; i < 120u; i++) { fm1_ms += 17; ui_leds(); ok &= (fm1_led[0] & 6u) == 4u && (fm1_led[8] & 2u); }
-    bad += check("PLAY's green and REC LEDs stay lit across time and audio block phase", ok);
+    song.playing = 1; ok = 1;
+    for (i = 0; i < 120u; i++) { fm1_ms += 17; ui_leds(); ok &= !(fm1_led[0] & 6u) && (fm1_led[8] & 2u); }
+    bad += check("PLAY's green stays lit across time and audio block phase; the REC lamp stays dark", ok);
     led_pos_init();
     ok = 1;
     for (p = 0; p < NPALETTES; p++) for (b = 0; b < 1u; b++) {

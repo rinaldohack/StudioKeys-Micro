@@ -28,11 +28,9 @@
 #                   screen in FLAT and LINE and every palette, over every value it can show; 1 px off or more fails
 #                   (build/ui_new/align.txt). MENU > LARGE: every screen again (FLAT, LINE, every palette) and the page / value
 #                   sweep with the tall cards, the same lint and alignment; sheet_LARGE_GREY.png, sheet_LARGE_MONO.png.
-# UI (tests/ui_test.c): the UI sources against stub display / buttons / knobs: sound loads keep the steps and
-#                   the track's ARP / SCL / SLICER, the SEQ > PATTERNS loader and its REPLACE? dialog, the
-#                   one-step undo of both (SAVE held), REC on TRACKS / SEQ / ARP, STEP and ARP while recording,
-#                   MIDI IN ROUT, saves refused while playing and the OVERWRITE? dialog, MUTE on TRACKS KNOB 1,
-#                   the DRUM grid (keys, knobs, LEDs, pages, live recording into it, BEAT from PATTERNS).
+# UI (tests/ui_test.c): the UI sources against stub display / buttons / knobs: a loaded sound keeps the
+#                   patch's ARP / SCL / SLICER, the one-step undo of it (SAVE held), MIDI IN ROUT, saves
+#                   refused while playing and the OVERWRITE? dialog, MUTE.
 # BLE-MIDI (tests/midi_ble_test.c): the Apple BLE-MIDI 1.0 codec and the radio adapter with
 #                   SKM_BLE_MIDI=1: packet framing (7- and 13-bit timestamps), running status inside and
 #                   across packets, realtime, SysEx, the malformed packets, the 64-byte ring and its
@@ -195,8 +193,8 @@ if [ -f build/gen/skm_tables.h ]; then
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/speaker_test" tests/speaker_test.c -lm
     run "SPEAKER EQ: FLAT / LOWCUT / BASS+ responses, BASS+ harmonics of the bass, the sub cut, no offset after" "$OUT/speaker_test"
     run "DSP render (ANALOG preset 0)" "$OUT/hostsim" 0 0 1 "$OUT/render.wav"
-    mkdir -p build/tracks_demo
-    run "TRACKS: 4-track pattern, live recording (lengths, swing), voice budget, engine switch, cost" env TRACKS=build/tracks_demo "$OUT/hostsim" 0 0 1 "$OUT/tracks.wav"
+    mkdir -p build/patch_probes
+    run "PATCH: voice stealing inside the one patch, instant engine switch, TRS MIDI IN routing, cost per engine" env PATCH=build/patch_probes "$OUT/hostsim" 0 0 1 "$OUT/patch.wav"
     $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/project_test" tests/project_test.c -lm
     run "project formats (FUN1..FUN5 -> FUN6, the grid and song chain; DIGITAL tracks -> FM6; DRUM -> SAMPLE set 0)" "$OUT/project_test"
     $CC -O1 -w -Ibuild/gen -Ifirmware/src -o "$OUT/motion_test" tests/motion_test.c -lm
@@ -243,7 +241,7 @@ if [ -f build/gen/skm_tables.h ]; then
     $CC -O1 -w -Ibuild/gen -o "$OUT/settings_test" tests/settings_test.c
     run "settings: PER1..PER4 migration, palette ids and preference preservation" "$OUT/settings_test"
     $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/ui_test" tests/ui_test.c -lm
-    run "UI: sounds keep steps, undo, recording, MIDI overflow, pending saves, panel recovery, drum grid, song chain, GREY gray, MONO neutral" "$OUT/ui_test"
+    run "UI: loaded sounds keep ARP / SCL, undo, MIDI overflow, pending saves, panel recovery, GREY gray, MONO neutral" "$OUT/ui_test"
     $CC -O1 -w -Ibuild/gen -Ifirmware/src -Itests -o "$OUT/pages_test" tests/pages_test.c -lm
     run "P17: SCL / CHORD / ARP pages - tailored pad maps, direct picks, LED colours, pad capture" "$OUT/pages_test"
     $CC -O1 -w -Ibuild/gen -Ifirmware/src -Itests -o "$OUT/ui_render" tests/ui_render.c -lm

@@ -320,6 +320,7 @@ static int patch_switch_test(const char *dir)
     const uint32_t sw[4] = {11u * B, 23u * B, 29u * B + 7u * CTL, 33u * B};
     const uint32_t on[3] = {B, 15u * B, 25u * B}, sine[3] = {14u * B, 24u * B, 32u * B};
     const uint8_t to[4] = {1, 2, 3, 4};
+    uint8_t landed[4] = {0};                          /* what the request became: DIGITAL loads as FM6 */
     char path[512];
     FILE *w;
     int32_t *L = calloc(frames, sizeof *L);
@@ -346,6 +347,7 @@ static int patch_switch_test(const char *dir)
         for (k = 0; k < 4u; k++)
             if (f == sw[k]) {
                 host_preset_req(t, to[k], 0);
+                landed[k] = t->eng_req;
                 t->p[P_DIST] = t->p[P_CHOR] = t->p[P_DLY] = t->p[P_REV] = 0;
                 panic_req |= 1u;
             } else if (k == 3u && f == sw[k] + CTL) {
@@ -372,8 +374,9 @@ static int patch_switch_test(const char *dir)
             pre = abs(L[i]) > pre ? abs(L[i]) : pre;
         for (i = sw[k]; i < sw[k] + CTL; i++)
             pk = abs(L[i]) > pk ? abs(L[i]) : pk;
-        printf("patch: engine switch %s -> %s (%s): pre peak %d, next block peak %d (instant kill)\n",
-               ENGINES[0]->name, ENGINES[to[k]]->name, k ? "chord held" : "release tail", pre, pk);
+        printf("patch: engine switch %s -> %s%s (%s): pre peak %d, next block peak %d (instant kill)\n",
+               ENGINES[0]->name, ENGINES[landed[k]]->name, to[k] != landed[k] ? " (requested DIGITAL)" : "",
+               k ? "chord held" : "release tail", pre, pk);
         bad += pk != 0;
     }
     printf("patch: engine switch instant kill (exact silence on next block) %s\n", bad ? "FAIL" : "ok");
@@ -390,8 +393,8 @@ static int patch_switch_test(const char *dir)
  * outright: no drum channel either. ROUT SEL (1) plays the patch from every channel, none of them mapped.
  * Running status, a realtime byte inside a message, note-on velocity 0 as a note-off, and a note-off that
  * names the sent note while OCT+ moved the map in between (midi_release / midi_kb_map) are the parser's
- * own; switching back to MULTI must let go of what SEL's extra channels held (midi_route_multi), or an
- * unplugged cable leaves the patch sounding. */
+ * own; switching back to MULTI must let go of what SEL's extra channels held (midi_route_multi), so a channel
+ * that stops being heard cannot leave the patch sounding on its own. */
 static int trs_held(const track_t *t, uint32_t note)
 {
     uint32_t v;
@@ -455,7 +458,7 @@ static int trs_test(const char *dir)
            "and leaves ch 2 as sent %s; note-offs 0x8n / velocity 0, naming the sent note %s\n",
            ok_map ? "ok" : "FAIL", ok_off ? "ok" : "FAIL");
     printf("patch: TRS MIDI IN on SEL: every channel plays the patch, as sent and un-mapped %s; back on MULTI "
-           "the dropped channels let go, ch 1 keeps its note and stays the only map one hears %s\n",
+           "the dropped channels let go, ch 1 keeps its note and is the only one mapped again %s\n",
            ok_sel ? "ok" : "FAIL", ok_release ? "ok" : "FAIL");
     return !ok_kb + !ok_multi + !ok_map + !ok_off + !ok_sel + !ok_release;
 }
@@ -517,9 +520,10 @@ static int patch_test(const char *dir)
          * the master cost when the instrument only idles (the floor the voice budget is spent above) */
         idle = patch_cost(worst_e, worst_p, 0, &bm2);
         full = patch_cost(worst_e, worst_p, 8, &bm);
-        printf("patch: worst preset: %s %s %.1f ns; the same patch holding nothing (buses, master) %.1f ns "
-               "(%.2f x the idle), %u voices sounding\n", ENGINES[worst_e]->name,
-               ENGINES[worst_e]->presets[worst_p].name, full, idle, idle > 0 ? full / idle : 0.0, bm);
+        printf("patch: worst preset: %s %s, %.1f ns in the sweep and %.1f ns re-measured; the same patch holding "
+               "nothing (buses, master) %.1f ns, so the voices are %.2f x the idle; %u sounding\n",
+               ENGINES[worst_e]->name, ENGINES[worst_e]->presets[worst_p].name, worst, full, idle,
+               idle > 0 ? full / idle : 0.0, bm);
         if (bm > NVOICE || bm2 > NVOICE)
             fail++;
     }
