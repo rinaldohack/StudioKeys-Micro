@@ -206,7 +206,7 @@ static void wt_note_on(track_t *t, voice_t *v)
     v->ph[0] = 0;
     v->ph[1] = 0x20000000u;              /* a little apart: the two oscs do not start in phase */
     v->s[0] = v->s[1] = 0;               /* the filter */
-    v->s[2] = v->s[4] = v->s[5] = 0;     /* the LFO's phase and held value; the pink noise's state */
+    v->s[2] = v->s[4] = v->s[5] = v->s[6] = 0;   /* the LFO's phase and held value; the noise's two words */
     v->s[3] = -1;                       /* a step number no phase has: the first sample takes one */
 }
 
@@ -269,7 +269,7 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         }
         v->ph[0] += m->inc;
         v->ph[1] += binc;
-        sub = wt_sub((uint32_t)p[P_E5], v->ph[0] / 2u, &v->s[5]) * p[P_E4] / 256;
+        sub = wt_sub((uint32_t)p[P_E5], v->ph[0] / 2u, &v->s[5]) * p[P_E4] / 256;   /* PINK uses s[5] and s[6] */
     }
 }
 
