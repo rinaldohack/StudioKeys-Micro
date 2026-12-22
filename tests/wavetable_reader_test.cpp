@@ -542,6 +542,17 @@ int main()
           std::abs(all_dry - 0.2f) < 1e-6f && std::abs(all_aux + 0.6f) < 1e-6f && std::abs(joined + 0.1f) < 1e-6f);
   }
 
+  {   // the phaser's four all-pass stages keep four states (one shared state collapses them to one)
+    skwt::FxRack rx;
+    rx.slot[0].module = skwt::FxModule::Phaser;
+    rx.slot[0].on = true;
+    rx.slot[0].move = 0.7f;
+    for (int i = 0; i < 64; i++) rx.Run((i & 1) ? 0.5f : -0.5f);
+    bool all = true;
+    for (int k = 0; k < 4; k++) all &= rx.slot[0].ap[k] != 0.f;
+    check("fx: PHASER runs four independent all-pass stages", all);
+  }
+
   std::printf("%s\n", fails ? "WAVETABLE READER TEST FAILED" : "wavetable reader test passed");
   return fails ? 1 : 0;
 }

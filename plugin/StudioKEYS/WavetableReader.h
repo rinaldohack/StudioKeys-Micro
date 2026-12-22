@@ -516,7 +516,8 @@ struct FxSlot
   float move = 0.5f;      // the amount, 0..1 (each module reads it its own way)
   bool on = false;
   // per-slot state
-  float z1 = 0, z2 = 0;   // one-pole / all-pass state
+  float z1 = 0, z2 = 0;   // one-pole / follower state
+  float ap[4] = {};       // the phaser's four all-pass states (one each, or they collapse)
   float line[2][128] = {};   // the short delay line (delay, chorus, flanger, phaser)
   uint32_t pos = 0;
   float ph = 0;
@@ -561,13 +562,13 @@ struct FxRack
         if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
         return 0.5f * (x + s.line[0][j]);
       }
-      case FxModule::Phaser: {     // a chain of all-pass, summed with the dry
+      case FxModule::Phaser: {     // a chain of four all-pass stages, summed with the dry
         const float a = 0.2f + 0.7f * m * (0.5f + 0.5f * std::sin(s.ph));
         float y = x;
         for (int k = 0; k < 4; k++)
         {
-          const float o = -a * y + s.z1;
-          s.z1 = y + a * o;
+          const float o = -a * y + s.ap[k];            // each stage its own state
+          s.ap[k] = y + a * o;
           y = o;
         }
         s.ph = s.ph + 0.001f;
