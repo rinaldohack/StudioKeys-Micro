@@ -157,6 +157,9 @@ int main()
           skwt::RemapAt(skwt::Remap::Chirp, 0.1f) < 0.1f);
     check("remap: REVERSE reads the cycle backwards",
           std::abs(skwt::RemapAt(skwt::Remap::Reverse, 0.25f) - 0.75f) < 1e-6f);
+    check("remap: the harmonic cap is 1 at amount 0, deeper for a repeating curve",
+          skwt::WarpHarmCap(skwt::Remap::S8Saw, 0.f) == 1u && skwt::WarpHarmCap(skwt::Remap::S8Saw, 1.f) == 7u &&
+          skwt::WarpHarmCap(skwt::Remap::Sin3, 1.f) == 2u && skwt::WarpHarmCap(skwt::Remap::Reverse, 1.f) == 1u);
     {   // every remap stays in 0..1 over the cycle
       bool ok = true;
       for (uint32_t c = 0; c < (uint32_t) skwt::Remap::Count; c++)

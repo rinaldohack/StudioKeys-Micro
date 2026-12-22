@@ -213,6 +213,26 @@ inline float RemapAt(Remap c, float x)
     default: return x;
   }
 }
+inline float PosSlope(Remap c, float amount, float x)
+{
+  const float e = 1.f / 1024.f, a = x - e < 0 ? 0 : x - e, b = x + e > 0.999999f ? 0.999999f : x + e;
+  const float ab = x + (RemapAt(c, b) - b) * amount, aa = x + (RemapAt(c, a) - a) * amount;   // as RemapWarp
+  return (ab - aa) / (b - a);
+}
+/** The highest harmonic a warp keeps below the rate's half: the fundamental is harmonic 1 and
+ *  harmonic k is k cycles a cycle, so the warped read's fastest slope (in cycles per cycle) is the
+ *  cap. A warp that squeezes the wave (SYNC at full amount: 2x) aliases its upper harmonics unless
+ *  the oscillator stops at this one. Interpolated remaps stay near 1 (they fold, they do not speed up). */
+inline uint32_t WarpHarmCap(Remap c, float amount)
+{
+  float mx = 0;
+  for (int i = 0; i < 64; i++) {
+    const float sl = PosSlope(c, amount, ((float) i + 0.5f) / 64.f);
+    mx = sl > mx ? sl : mx;
+  }
+  return mx < 1.f ? 1u : (uint32_t) mx;
+}
+
 /** A REMAP warp: amount 0 leaves the position, 1 is the curve. */
 inline float RemapWarp(Remap c, float amount, float x)
 {
