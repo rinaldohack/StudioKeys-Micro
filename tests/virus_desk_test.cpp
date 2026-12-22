@@ -67,6 +67,17 @@ int main()
   check("page 1 gathers its runs, and the cap holds (4 asked for, at most 4 given)",
         r16 > 0 && r16 <= 16 && r4 <= 4 && r16 >= r4);
 
+  {   // a byte reset: to INIT's value, reported once, and onEdit runs
+    DeskState rs;
+    int edits = 0;
+    rs.onEdit = [&edits]() { edits++; };
+    rs.patch[40] = 3;
+    const bool moved = ResetByte(rs, 40), again = ResetByte(rs, 40);
+    check("ResetByte: back to INIT's value, reported once, and the edit fires",
+          moved && !again && rs.patch[40] == InitPatch()[40] && edits == 1 &&
+          !ResetByte(rs, 300));
+  }
+
   std::printf("%s\n", fails ? "VIRUS DESK TEST FAILED" : "virus desk test passed");
   return fails;
 }

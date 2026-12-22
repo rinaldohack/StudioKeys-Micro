@@ -7,6 +7,7 @@
  * C++ with no iPlug2, so the host suite can test it (tests/virus_desk_test.cpp). */
 
 #include "VirusParams.gen.h"
+#include "init_patch.h"
 
 #include <array>
 #include <cstdint>
@@ -38,6 +39,19 @@ inline const int* EasyBytes(int* n)
   static const int kEasy[] = {17, 26, 33, 37, 40, 42, 49, 46, 59, 60, 61, 63};
   *n = (int) (sizeof kEasy / sizeof kEasy[0]);
   return kEasy;
+}
+
+/** The patch a reset starts from: the engine's INIT (init_patch.h), not the TI model's defaults -
+ *  the two disagree on 46 bytes, and INIT is what the engine is actually loaded with. */
+inline const uint8_t* InitPatch() { return INIT_PATCH; }
+
+/** Reset one byte to INIT's and report whether it moved (the desk's knob reset). */
+inline bool ResetByte(DeskState& st, int byte)
+{
+  if (byte < 0 || byte > 255 || st.patch[(size_t) byte] == INIT_PATCH[byte]) return false;
+  st.patch[(size_t) byte] = INIT_PATCH[byte];
+  if (st.onEdit) st.onEdit();
+  return true;
 }
 
 /** The bytes a desk page shows, in order (at most 16): the Easy Edit's on page 0, else the page's

@@ -64,7 +64,14 @@ public:
     g.DrawText(valText, full, mRECT.GetFromBottom(valH));
   }
 
-  void OnMouseDown(float, float, const IMouseMod&) override { mDrag = 0.f; }
+  void OnMouseDown(float, float, const IMouseMod& mod) override
+  {
+    if (mod.R) {                       // a right click: the byte back to INIT's
+      if (ResetByte(mState, mByte)) SetDirty(false);
+      return;
+    }
+    mDrag = 0.f;
+  }
 
   void OnMouseDrag(float, float, float, float dY, const IMouseMod&) override
   {
