@@ -6093,6 +6093,25 @@ static int test_wt_loaded(void)
             bad += check("WT warp: the render hears it (E10 0, SYNC and REVERSE differ)",
                          memcmp(off, sync, sizeof off) != 0 && memcmp(off, revd, sizeof off) != 0 &&
                          memcmp(sync, revd, sizeof sync) != 0);
+            {   /* the (B) warps (11..14): with OSC B audible and a last sample set, each changes
+                 * the render against OFF (the state is reseeded each run) */
+                int w, bw_ok = 1;
+                int32_t base[64], cur[64];
+                t->p[P_E8] = 100;                           /* OSC B audible */
+                t->p[P_E10] = 0;
+                v->ph[0] = v->ph[1] = 0x23456789u; v->s[0] = v->s[1] = 0;
+                v->s[7] = 0x4000; v->ph[2] = 0x4000u;
+                wt_render(t, v, base, 64, &m);
+                for (w = 11; w <= 14; w++) {
+                    t->p[P_E10] = (int16_t)w;
+                    v->ph[0] = v->ph[1] = 0x23456789u; v->s[0] = v->s[1] = 0;
+                    v->s[7] = 0x4000; v->ph[2] = 0x4000u;
+                    wt_render(t, v, cur, 64, &m);
+                    bw_ok &= memcmp(base, cur, sizeof base) != 0;
+                }
+                t->p[P_E10] = 0;
+                bad += check("WT warp: each (B) warp changes the render (PD, FM, AM, RM)", bw_ok);
+            }
         }
     }
     {   /* the LFO's four shapes (E11's bits 3+): each bounded and bipolar over a cycle */

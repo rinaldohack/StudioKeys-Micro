@@ -17,10 +17,11 @@ static const char *const N_WT_FMODE[] = {
     "LP SAW", "BP SAW", "HP SAW", "NT SAW", "PK SAW"};
 static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE", "WHITE", "PINK"};
 /* the warps, in the stored order (new ones append: a stored E10 keeps its meaning).
- * The first seven are monotone or a fold; the rest follow the guide's names */
+ * The first seven are monotone or a fold; the rest follow the guide's names.
+ * 11..14 read OSC B ("(B)" in the guide): the caller passes B's last sample as `other` */
 static const char *const N_WT_WARP[] = {"OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD", "REV",
-                                       "PWM", "ASYM+", "ASYM-", "QNTZ"};
-#define WT_NWARP 11u
+                                       "PWM", "ASYM+", "ASYM-", "QNTZ", "PD (B)", "FM (B)", "AM (B)", "RM (B)"};
+#define WT_NWARP 15u
 
 /* a phase warp (E10): the wave read at a reshaped position. ph Q32, amt 0..127 (0: ph itself).
  * The warps are the first few the SHRUB guide names; each is monotone or a fold, and wraps */
@@ -280,8 +281,20 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
     for (i = 0; i < n; i++) {
         int32_t a = 0, b;
-        const uint32_t pha = wt_warp((uint32_t)p[P_E10], v->ph[0], 127u),   /* the warp at its full amount */
-                         phb = wt_warp((uint32_t)p[P_E10], v->ph[1], 127u);
+        /* the (B) warps (11..14) read the other osc's last sample (the host's Osc::Tick):
+         * PD / FM bend the phase, AM / RM scale the output. last_a is s[7], last_b is ph[2] */
+        const uint32_t wp = (uint32_t)p[P_E10] % WT_NWARP;
+        uint32_t phw0 = v->ph[0], phw1 = v->ph[1];
+        if (wp >= 11u && wp <= 14u) {
+            if (wp <= 12u) {                       /* PD 0.5, FM 0.25 of the other's value as phase */
+                const int32_t bend = wp == 11u ? v->s[7] : (int32_t)v->ph[2];
+                const int64_t d = (int64_t)bend * (wp == 11u ? 0x40000000ll : 0x20000000ll) >> 16;
+                phw0 += (uint32_t)d;
+                phw1 += (uint32_t)d;
+            }
+        }
+        const uint32_t pha = wt_warp(wp <= 14u && wp >= 11u ? 0u : wp, phw0, 127u),   /* the warp at its full amount */
+                         phb = wt_warp(wp <= 14u && wp >= 11u ? 0u : wp, phw1, 127u);
         if (wt_frames) {    /* the loaded table (Gate W): E3 sweeps its frames */
             uint32_t u;
             const float fpos_a = (float)pha / 4294967296.f;
@@ -314,9 +327,15 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             case 4: out[i] = lp - (x - lp); break;                                      /* PEAK (lp + hp = 2 lp - x) */
             default: out[i] = lp;
             }
+            if (wp == 13u)                              /* AM: scaled by the other osc's value */
+                out[i] += (out[i] * (v->ph[2] >> 4) - out[i]) >> 7;
+            else if (wp == 14u)                         /* RM: blended into the product */
+                out[i] += ((out[i] * (int64_t)(v->ph[2] >> 4) >> 15) - out[i]) >> 1;
+            v->s[7] = lp;                               /* OSC A's last (the (B) warps read it) */
         }
         v->ph[0] += m->inc;
         v->ph[1] += binc;
+        v->ph[2] = (uint32_t)b;                          /* OSC B's last */
         sub = wt_sub((uint32_t)p[P_E5], v->ph[0] / 2u, &v->s[5]) * p[P_E4] / 256;   /* PINK uses s[5] and s[6] */
     }
 }
@@ -362,7 +381,7 @@ static const engine_t ENG_WT = {
         {"ENV>F", F_PCT, 0, 127, 0, 0, 0},     /* E7: ENV 2 to cutoff */
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */
         {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},  /* E9 */
-        {"WARP", F_ENUM, 0, 10, 0, N_WT_WARP, 0},   /* E10 (the LFO's depth is fixed now) */
+        {"WARP", F_ENUM, 0, 14, 0, N_WT_WARP, 0},   /* E10 (the LFO's depth is fixed now) */
         {"FMODE", F_ENUM, 0, 19, 0, N_WT_FMODE, 0},   /* E11 */
     },
     .presets = WT_PRESETS,
