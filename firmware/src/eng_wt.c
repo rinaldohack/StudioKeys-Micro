@@ -262,6 +262,10 @@ static const preset_t WT_PRESETS[] = {
                                                          /* the resonant peak (E11 = PEAK) */
     {"WT SYNC", {127, 0, 127, 64, 0, 0, 40, 0, 0, 20, 1, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
                                                          /* the SYNC warp (E10 = SYNC) */
+    {"WT BEND-", {127, 0, 127, 64, 0, 0, 40, 0, 0, 20, 3, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                                                         /* BEND- (E10 = 3) */
+    {"WT FOLD", {127, 0, 127, 64, 0, 0, 40, 0, 0, 20, 5, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                                                         /* the FOLD warp (E10 = 5) */
 };
 
 static const engine_t ENG_WT = {
