@@ -328,7 +328,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
             uint32_t ri = (uint32_t)r >> 8;
             int32_t f = r & 255, c0 = cho_buf[(fx.cho_w - ri) & (CHO_LEN - 1u)];
             int32_t c1 = cho_buf[(fx.cho_w - ri - 1u) & (CHO_LEN - 1u)];
-            y += (c0 + (((c1 - c0) * f) >> 8)) << 1;
+            y += (c0 + (((c1 - c0) * f) >> 8)) * 2;      /* x2 (a shift of a negative value is undefined) */
         }
         fx.cho_w++;
         /* delay with a low-passed feedback */
@@ -337,7 +337,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         dly_buf[fx.dly_w & (DLY_LEN - 1u)] =
             (int16_t)clamp((dly_in[i] >> 1) + mulq15(fx.dly_lp, fb), -32768, 32767);
         fx.dly_w++;
-        y += mulq15(x << 1, dmix);
+        y += mulq15(x * 2, dmix);
         wet_l[i] = y;
         wet_r[i] = y;
     }

@@ -380,9 +380,9 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 aa = 16000 + (softclip((aa - 16000) * 2) >> 1);
                 y = y < 0 ? -aa : aa;
             }
-            s = y << 1;
+            s = y * 2;                  /* x2 (a shift of a negative value is undefined) */
         }
-        out[i] += voice_amp(s, m, i) << 1;
+        out[i] += voice_amp(s, m, i) * 2;
     }
     v->ph[0] = ph0;
     v->ph[1] = ph1;
