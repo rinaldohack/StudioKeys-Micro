@@ -115,9 +115,10 @@ INIT, INFO.
 - Wavetable storage on device (Gate W, decided 2026-12-21): the **samples area**, not the store.
   The store is exactly full (50 sectors; OTA staging is fixed by the SPL); the samples area
   (0xE5000..0xEDFFF: one usable 36 KiB slot, XIP-read) is where tables live, sharing the slot with
-  user samples. As built (firmware/src/eng_wt.c): an "FSWT" header in user sample slot 0 and up to
-  16 frames of **8-bit, 2048 samples** at offset 512 (the editor upload's write window), read
-  straight from flash - no RAM copy - with the mip strategy replaced by a read-time box average
-  whose width follows the pitch (capped for cost). Still open: 16-bit precision, more frames, a
-  RAM mip chain (the DSP sees only ~8 KiB of pooled headroom), and an allocation record if a
-  table ever outgrows one slot.
+  user samples. As built (firmware/src/eng_wt.c): an "FSWT" header in user sample slot 0 and
+  frames of 2048 samples at offset 512 (the editor upload's write window), read straight from
+  flash - no RAM copy - with the mip strategy replaced by a read-time box average whose width
+  follows the pitch (capped for cost). The header's version byte picks the width: **1 = 8-bit
+  signed, up to 16 frames**; **2 = 16-bit little-endian, up to 8 frames** (both read on the int8
+  scale, a 16-bit sample as int16 >> 8). Still open: more frames, a RAM mip chain (the DSP sees
+  only ~8 KiB of pooled headroom), and an allocation record if a table ever outgrows one slot.
