@@ -668,6 +668,7 @@ struct FxSlot
   bool link = false;                 // DELAY: LINK (the filtered feedback)
   float feedback = 0.f;              // FLANGER: how much of the wet returns
   float hyperUni = 0.f, hyperRate = 0.f, hyperDet = 0.f;   // HYPER: UNISON, RATE, DETUNE
+  float phMix = 1.f;                 // PHASER: dry/wet
   float dlyFreq = 0.5f, dlyBw = 0.5f; // DELAY: FREQ / BW of the feedback filter
   float fat2 = 0.f, wid = 0.f;        // FX FILTER: FAT (resonance) and STEREO
   float revLow = 0.f, revHigh = 0.f;  // its LOW CUT / HIGH CUT
@@ -795,7 +796,10 @@ struct FxRack
         const uint32_t syn = FxRack::Beats(1.f, bpm, rate);
         s.ph = s.ph + (syn ? 6.2831853f / (float)syn : 0.001f);
         if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
-        return 0.5f * (x + y);
+        /* MIX dry/wet; WIDTH blends the wet back toward the dry on a second tap (a wider swirl) */
+        const float wet = y * (1.f - 0.5f * s.wid);
+        return x + (wet - x) * s.phMix;               // MIX: 0 dry, 1 wet
+
       }
       case FxModule::Chorus: {     // a slow, deeper sweep
         const uint32_t n = 1u + (uint32_t)(8.f * m * (0.5f + 0.5f * std::sin(s.ph)));

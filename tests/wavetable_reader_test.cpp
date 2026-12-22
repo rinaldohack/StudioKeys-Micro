@@ -1307,6 +1307,21 @@ int main()
       };
       check("fx: HYPER's UNISON and DETUNE change the output", hyRun(0.f, 0.f) != hyRun(1.f, 0.f) && hyRun(1.f, 0.f) != hyRun(1.f, 1.f));
     }
+    {   // the PHASER's WIDTH and MIX: both change the output
+      auto ph2 = [](float wid, float mix) {
+        skwt::FxRack px2;
+        px2.slot[0].module = skwt::FxModule::Phaser;
+        px2.slot[0].on = true;
+        px2.slot[0].move = 0.6f;
+        px2.slot[0].wid = wid;
+        px2.slot[0].phMix = mix;
+        double acc = 0;
+        for (int i = 0; i < 256; i++)
+          acc += std::abs(px2.Run(0.5f * std::sin((float) i * 0.2f)));
+        return acc;
+      };
+      check("fx: the PHASER's WIDTH and MIX change the output", ph2(0.f, 0.5f) != ph2(1.f, 0.5f) && ph2(0.f, 0.5f) != ph2(0.f, 1.f));
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
