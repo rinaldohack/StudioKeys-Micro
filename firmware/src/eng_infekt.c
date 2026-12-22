@@ -158,10 +158,10 @@ static void infekt_patch_load(track_t *t, const uint8_t *patch)
 
 static int infekt_patch_get(track_t *t, uint8_t *patch)
 {
-    const uint32_t i = (uint32_t)(t - trk);
     if (!t || !patch)
         return 0;
-    memcpy(patch, va_patch[i], 256);
+    va_get(t);                         /* an unstarted instance holds zeros: a silent patch */
+    memcpy(patch, va_patch[(uint32_t)(t - trk)], 256);
     return 1;
 }
 
