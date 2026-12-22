@@ -821,6 +821,21 @@ struct Voice
   float vel = 0.5f;                  // the matrix's VELOCITY (0..1) and the wheel sources, set by the caller
   float wheel = 0.f, aftertouch = 0.f, bend = 0.f;
   float macros[4] = {};
+  /* what each macro drives (HOME's "M1: CUTOFF" readout): filled from the matrix's slots whose
+   * source is that macro, at most kMacroTargets each */
+  static constexpr uint32_t kMacroTargets = 4u;
+  Dst macroTargets[4][kMacroTargets] = {};
+  uint32_t nMacroTargets[4] = {};
+  void ScanMacroTargets()
+  {
+    for (uint32_t k = 0; k < 4u; k++) nMacroTargets[k] = 0;
+    for (const ModSlot& sl : slots) {
+      const int mk = (int) sl.src - (int) Source::Macro1;
+      if (mk < 0 || mk > 3 || nMacroTargets[mk] >= kMacroTargets)
+        continue;
+      macroTargets[mk][nMacroTargets[mk]++] = sl.dst;
+    }
+  }
   int note = 60;
   // the voice-control steps (the guide: up to 8 steps of PAN, TUNE and MOD, the last the matrix's
   // VOICE MOD source, -64..+64): the note takes the next step

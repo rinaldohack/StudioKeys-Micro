@@ -478,6 +478,17 @@ int main()
       const float curved = skwt::ModRun(sl, val);
       sl.auxInvert = true;
       const float inv = skwt::ModRun(sl, val);
+      {   // the macro target list: each slot a macro's source lands in its list, capped
+        skwt::Voice mvv;
+        mvv.slots[0].src = skwt::Source::Macro2; mvv.slots[0].dst = skwt::Dst::Cutoff;
+        mvv.slots[1].src = skwt::Source::Macro2; mvv.slots[1].dst = skwt::Dst::Warp;
+        mvv.slots[2].src = skwt::Source::Macro1; mvv.slots[2].dst = skwt::Dst::Pitch;
+        mvv.ScanMacroTargets();
+        check("macro targets: the slots a macro feeds are listed per macro",
+              mvv.nMacroTargets[1] == 2u && mvv.macroTargets[1][0] == skwt::Dst::Cutoff &&
+              mvv.macroTargets[1][1] == skwt::Dst::Warp && mvv.nMacroTargets[0] == 1u &&
+              mvv.macroTargets[0][0] == skwt::Dst::Pitch && mvv.nMacroTargets[3] == 0u);
+      }
       check("matrix: the AUX source's curve and invert both apply",
             std::abs(plain - 0.5f) < 1e-6f && std::abs(curved - 0.25f) < 1e-6f && inv == 0.f);   // the curve clamps 0..1
     }
