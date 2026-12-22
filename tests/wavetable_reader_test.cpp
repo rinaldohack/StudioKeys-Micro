@@ -357,6 +357,18 @@ int main()
           pp |= std::abs(sr[i]) > std::abs(pl3[i]);  // hard right: the right channel is louder
         }
         check("voice: the step's TUNE shifts the pitch, its PAN moves the pair", pt && pp);
+        {   // RAND CUT / TUN / PAN / VOL: with amounts set a note gets offsets, which the render uses
+          static float rl[256], rr[256];
+          skwt::Voice rw2;
+          rw2.randAmount[0] = rw2.randAmount[1] = rw2.randAmount[2] = rw2.randAmount[3] = 0.5f;
+          rw2.outR = rr;
+          rw2.NoteOn();
+          const bool got = (rw2.rndTune != 0.f || rw2.rndPan != 0.f || rw2.rndVol != 0.f || rw2.rndCut != 0.f);
+          rw2.Render(pl, pl, rl, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+          bool chan = false;
+          for (int i = 0; i < 256; i++) chan |= rr[i] != rl[i];
+          check("voice: the per-note random offsets are drawn and reach the render", got && chan);
+        }
         {   // STEREO spreads the cutoff: the right channel differs from the left
           static float str[256];
           skwt::Voice stv;

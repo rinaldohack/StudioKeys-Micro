@@ -981,7 +981,7 @@ struct Voice
     const double koct = std::pow(2.0, (double) oct + (double) semi / 12.0 + (double) fine / 1200.0);   // OCT/SEMI/FINE
     const double ksub = std::pow(2.0, (double) subOct + (double) subPitch / 12.0);                    // SUB OCT / PITCH
     /* PAN: the voice's knob plus this note's voice-control step (VOICING page 3) */
-    const float pstep = step().pan;
+    const float pstep = step().pan + rndPan;         // the step's PAN + the note's random pan
     const float pnet = pan + pstep < -1 ? -1 : pan + pstep > 1 ? 1 : pan + pstep;
     const float gl = pnet > 0 ? 1.f - pnet : 1.f, gr = pnet < 0 ? 1.f + pnet : 1.f;
     for (uint32_t i = 0; i < n; i++)
@@ -1030,7 +1030,7 @@ struct Voice
         }
       }
       const float cut = cutoff + mod + env2ToCutoff * Env2().level + rndCut;
-      const double pmul = (1.0 + mpitch) * std::pow(2.0, (double) step().tune / 12.0);   // + the step's TUNE (semitones)
+      const double pmul = (1.0 + mpitch) * std::pow(2.0, (double) step().tune / 12.0 + (double) rndTune);   // the step's TUNE + the note's random tune
       frame += mframe;                               // its frame position, shared by both oscs
       if (frame < 0) frame = 0;
       a.frame = b.frame = posBase + frame;            // WT POS, then the matrix on top
