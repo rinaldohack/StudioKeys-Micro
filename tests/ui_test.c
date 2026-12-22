@@ -6047,14 +6047,14 @@ static int test_wt_loaded(void)
         {   /* every shape on one scale: SINE was osc_sine (+-32767) while the rest are +-4096 */
             int32_t mx = 0;
             uint32_t sh;
-            for (sh = 0; sh < 8u; sh++)
+            for (sh = 0; sh < 13u; sh++)
                 for (uint32_t q = 0; q < 64u; q++) {
                     int32_t pk2[2] = {0, 0};                 /* PINK writes two words */
                     const int32_t y = wt_sub(sh, q << 26, pk2);
                     const int32_t ay = y < 0 ? -y : y;
                     mx = ay > mx ? ay : mx;
                 }
-            bad += check("WT sub: all eight shapes stay within the +-4096 scale", mx <= 4096);
+            bad += check("WT sub: all thirteen shapes stay within the +-4096 scale", mx <= 4096);
         }
     }
     {   /* the phase warps (E10): amt 0 is the plain phase; at full amount each warp reshapes

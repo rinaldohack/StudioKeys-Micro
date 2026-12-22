@@ -15,7 +15,8 @@ static const char *const N_WT_FMODE[] = {
     "LP SIN", "BP SIN", "HP SIN", "NT SIN", "PK SIN",
     "LP TRI", "BP TRI", "HP TRI", "NT TRI", "PK TRI",
     "LP SAW", "BP SAW", "HP SAW", "NT SAW", "PK SAW"};
-static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE", "WHITE", "PINK"};
+static const char *const N_WT_SUB[] = {"SIN", "TRI", "SQR", "SAW", "RRECT", "PULSE", "WHITE", "PINK",
+                                      "BROWN", "BLUE", "CRUSH", "RADIO", "SID"};
 /* the warps, in the stored order (new ones append: a stored E10 keeps its meaning).
  * The first seven are monotone or a fold; the rest follow the guide's names.
  * 11..14 read OSC B ("(B)" in the guide): the caller passes B's last sample as `other` */
@@ -68,10 +69,11 @@ static inline uint32_t wt_warp(uint32_t warp, uint32_t ph, uint32_t amt)
     }
 }
 
-/* the sub oscillator's shape (E5, as the SHRUB guide lists them): ph Q32, one cycle */
+/* the sub oscillator's shape (E5, as the SHRUB guide lists them): ph Q32, one cycle.
+ * pink_state[0] is the LCG, [1] PINK's one-pole, and [1] holds BROWN / BLUE / CRUSH / RADIO's state too */
 static inline int32_t wt_sub(uint32_t shape, uint32_t ph, int32_t *pink_state)
 {
-    switch (shape % 8u) {
+    switch (shape % 13u) {
     case 1: {                                     /* TRIANGLE: like the sine, 0 rising at 0 */
         const int32_t a = ((int32_t)(ph >> 16) + 16384) & 0xFFFF;   /* peak at 1/4, trough at 3/4 */
         return ((a < 32768 ? a : 65535 - a) - 16384) / 4;          /* one scale: +-4096 */
@@ -93,6 +95,37 @@ static inline int32_t wt_sub(uint32_t shape, uint32_t ph, int32_t *pink_state)
         *pink_state = (int32_t)((uint32_t)*pink_state * 1664525u + 1013904223u);
         pink_state[1] += (((int32_t)((uint32_t)*pink_state >> 19) - 4096) - pink_state[1]) >> 2;
         return pink_state[1] * 2;
+    }
+    case 8: {                                     /* BROWN: an integrated (leaky) white */
+        *pink_state = (int32_t)((uint32_t)*pink_state * 1664525u + 1013904223u);
+        pink_state[1] = (pink_state[1] + (((int32_t)((uint32_t)*pink_state >> 19) - 4096) >> 3)) * 255 / 256;
+        return pink_state[1];
+    }
+    case 9: {                                     /* BLUE: the difference (the high hiss) */
+        const int32_t w = (int32_t)((uint32_t)*pink_state >> 19) - 4096;
+        *pink_state = (int32_t)((uint32_t)*pink_state * 1664525u + 1013904223u);
+        pink_state[1] = (w - pink_state[1]) / 2;
+        return pink_state[1];
+    }
+    case 10:                                      /* CRUSH: a held, quantized sample */
+        if (((uint32_t)pink_state[1]++ & 7u) == 0u)
+            *pink_state = (int32_t)((uint32_t)*pink_state * 1664525u + 1013904223u);
+        return ((*pink_state >> 19) & ~511) - 4096;
+    case 11:                                      /* RADIO: bursts of white, gated slowly */
+        *pink_state = (int32_t)((uint32_t)*pink_state * 1664525u + 1013904223u);
+        return (((uint32_t)pink_state[1]++ >> 9) & 1u) ? ((int32_t)((uint32_t)*pink_state >> 19) - 4096)
+                                                      : ((int32_t)((uint32_t)*pink_state >> 19) - 4096) / 16;
+    case 12: {                                    /* SID: a clocked 16-bit LFSR, the chiptune crunch */
+        uint32_t st = (uint32_t)pink_state[1];
+        if ((st & 3u) == 0u) {
+            uint32_t l = st >> 2 ? st >> 2 : 1u;   /* the LFSR is never all zeros */
+            l = (l >> 1) ^ ((l & 1u) ? 0xB400u : 0u);
+            st = (l << 2) | 1u;
+        } else {
+            st++;
+        }
+        pink_state[1] = (int32_t)st;
+        return ((st >> 2) & 1u) ? 3072 : -3072;
     }
     default: return osc_sine(ph) >> 3;                                          /* SINE: one scale with the rest */
     }
@@ -376,7 +409,7 @@ static const engine_t ENG_WT = {
         {"MIX", F_PCT, 0, 127, 127, 0, 0},     /* E2 */
         {"B OFF", F_PCT, 0, 127, 60, 0, 0},    /* E3 */
         {"SUB", F_PCT, 0, 127, 0, 0, 0},       /* E4 */
-        {"SUB SH", F_ENUM, 0, 7, 0, N_WT_SUB, 0},   /* E5 (6/7: white / pink noise) */
+        {"SUB SH", F_ENUM, 0, 12, 0, N_WT_SUB, 0},  /* E5 (6+: the noise colours) */
         {"RES", F_PCT, 0, 127, 40, 0, 0},      /* E6 */
         {"ENV>F", F_PCT, 0, 127, 0, 0, 0},     /* E7: ENV 2 to cutoff */
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},   /* E8: OSC B's level (B plays A's table) */
