@@ -271,36 +271,33 @@ int main(void)
         bad += check("UP_PUT of SAMPLE PERC -> SAMPLE set 0", ok);
     }
 
-    /* SLICE (engine 13, retired in Stage 3) -> SAMPLE, E0 kept (its SRC, a sample source in SAMPLE's numbering),
-     * the rest of the engine block defaulted (core.h slice_to_sample); from a bank and by UP_PUT; idempotent */
+    /* engine 13 is the WAVETABLE's now: it loads as itself, its engine block kept (the SLICE migration
+     * ended, Stage 6c); from a bank and by UP_PUT; up_migrate leaves it alone */
     {
         up_rec_t d = r, before;
         uint32_t k;
-        d.engine = ENGI_SLICE;
+        d.engine = 13;
         for (k = 0; k < 12u; k++)
-            up_set_value(&d, P_E0 + k, (int16_t)(k == 0 ? 2 : 40 + k));   /* SRC USR2, DIV..TONE */
+            up_set_value(&d, P_E0 + k, (int16_t)(40 + k));
         *up_rec(24) = d;
         st_save(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]);
         memset(up_bank, 0, sizeof up_bank);
         up_bank_check(1, st_load(OBJ_UPRESET0 + 1, &up_bank[1], sizeof up_bank[1]));
-        ok = up_used(24) && up_rec(24)->engine == ENGI_SAMPLE && up_value(up_rec(24), P_E0) == 2;
-        for (k = 1; k < 12u; k++)
-            ok &= up_value(up_rec(24), P_E0 + k) == 0;
-        for (k = 0; k < P_E0; k++)
-            ok &= up_value(up_rec(24), k) == up_value(&d, k);
-        bad += check("bank load: SLICE -> SAMPLE, E0 kept, E1..E11 default", ok);
+        ok = up_used(24) && up_rec(24)->engine == 13;
+        for (k = 0; k < 12u; k++)
+            ok &= up_value(up_rec(24), P_E0 + k) == 40 + (int16_t)k;
+        bad += check("bank load: engine 13 (WAVETABLE) keeps its engine and E block", ok);
         before = *up_rec(24);
         up_migrate(up_rec(24));
-        bad += check("  migrated again: as it is", !memcmp(up_rec(24), &before, sizeof before));
-        n = put_frame(a, 4, ENGI_SLICE, "Old slice", 0);
+        bad += (uint32_t)check("  migrated: as it is", !memcmp(up_rec(24), &before, sizeof before));
+        n = put_frame(a, 4, 13, "WT slice!", 0);
         {
-            uint32_t at = 3u + 9u + 1u + 2u * P_E0, u = (uint32_t)(2 + 8192);   /* E0 of the frame: SRC USR2 */
+            uint32_t at = 3u + 9u + 1u + 2u * P_E0, u = (uint32_t)(2 + 8192);
             a[at - 1u] = u & 127u;
             a[at] = (u >> 7) & 127u;
         }
-        ok = up_parse(a, n, &got, &slot) == 0 && got.engine == ENGI_SAMPLE && up_value(&got, P_E0) == 2 &&
-             up_value(&got, P_E1) == 0;
-        bad += check("UP_PUT of SLICE -> SAMPLE, E0 kept", ok);
+        ok = up_parse(a, n, &got, &slot) == 0 && got.engine == 13 && up_value(&got, P_E0) == 2;
+        bad += (uint32_t)check("UP_PUT of engine 13: WAVETABLE, E0 kept", ok);
     }
 
     /* map by count: a record from a build with 2 common parameters fewer than P_E0 + 8 (the engine block

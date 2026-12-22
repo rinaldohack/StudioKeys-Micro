@@ -42,6 +42,18 @@
 #error "PH8 must never be UART RX on the SMK-37: SKM_UART stays 0 (MIDI OUT only)"
 #endif
 
+/* Host tests replace these four accesses, not the drain policy or MIDI parser. */
+#ifndef FM1_UART1_CON_READ
+#define FM1_UART1_CON_READ() (FM1_UT1_CON0)
+#define FM1_UART1_CON_WRITE(v) (FM1_UT1_CON0 = (uint16_t)(v))
+#define FM1_UART1_COUNT_READ() (FM1_UT1_HRXCNT)
+#ifdef SKM_ON_DEVICE
+#define FM1_UART1_SYNC() FM1_BARRIER()
+#else
+#define FM1_UART1_SYNC() __asm__ volatile("" ::: "memory")   /* host: the device barrier is MIPS-only */
+#endif
+#endif
+
 FM1_INLINE void fm1_uart1_midi_init(volatile uint8_t *ring, uint32_t len)
 {
     FM1_UT1_CON0 = 0x3400u;                            /* off, pendings cleared */
@@ -59,19 +71,11 @@ FM1_INLINE void fm1_uart1_midi_init(volatile uint8_t *ring, uint32_t len)
     FM1_UT1_RXCNT = len < FM1_UART1_RX_FRAME ? len : FM1_UART1_RX_FRAME;
     FM1_UT1_BAUD = 48000000u / 31250u / 4u - 1u;       /* 383 */
     FM1_UT1_OTCNT = 60000u;
-    __asm__ volatile("csync" ::: "memory");
+    FM1_UART1_SYNC();
     FM1_UT1_CON0 = 0x40u | 0x80u | 0x1000u | 0x400u;   /* RXDMA, RDC, clear R/OT; no IEs */
-    __asm__ volatile("csync" ::: "memory");
+    FM1_UART1_SYNC();
     FM1_UT1_CON0 |= 1u;                                /* UTEN last */
 }
-
-/* Host tests replace these four accesses, not the drain policy or MIDI parser. */
-#ifndef FM1_UART1_CON_READ
-#define FM1_UART1_CON_READ() (FM1_UT1_CON0)
-#define FM1_UART1_CON_WRITE(v) (FM1_UT1_CON0 = (uint16_t)(v))
-#define FM1_UART1_COUNT_READ() (FM1_UT1_HRXCNT)
-#define FM1_UART1_SYNC() __asm__ volatile("csync" ::: "memory")
-#endif
 
 FM1_INLINE uint32_t fm1_uart1_rx_take(void)
 {
@@ -113,9 +117,9 @@ static void fm1_uart1_tx_init(void)
     FM1_PR(FM1_PC, FM1_HD) |= 1u << 7;
     FM1_UT1_CON0 = 0x3400u;
     FM1_UT1_BAUD = 383u;                                  /* 48 MHz / 31250 / 4 - 1 */
-    __asm__ volatile("csync" ::: "memory");
+    FM1_BARRIER();
     FM1_UT1_CON0 |= 0x24u;                                /* TX DMA, as the stock init does */
-    __asm__ volatile("csync" ::: "memory");
+    FM1_BARRIER();
     FM1_UT1_CON0 |= 1u;
 }
 
@@ -149,7 +153,7 @@ static void fm1_uart1_tx_pump(void)
     if (!n)
         return;
     FM1_UT1_TXADR = (uint32_t)(uintptr_t)fm1_txbuf;
-    __asm__ volatile("csync" ::: "memory");
+    FM1_BARRIER();
     FM1_UT1_TXCNT = (uint16_t)n;
     fm1_tx_until = fm1_ticks() + n * 8640u;               /* 360 us, 10 bits at 31250 baud */
 }

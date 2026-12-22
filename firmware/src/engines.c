@@ -50,7 +50,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_NOISE,                  /* 11 */
     &ENG_FM6,                    /* 12 (ENGI_FM6) */
     &ENG_WT,                     /* 13: the WAVETABLE engine (SLICE retired here in Stage 3, its sounds load
-                                  * as SAMPLE: core.h slice_to_sample) */
+                                  * as SAMPLE: core.h drum_to_sample); 13 is WTABLE */
 };
 
 

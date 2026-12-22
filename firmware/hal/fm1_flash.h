@@ -69,7 +69,7 @@ static inline void *fl_far(void *p) { void *volatile q = p; return q; }
 
 typedef struct { uint32_t sfc_con, spi_con; } fl_saved_t;
 
-RAMINL void fl_csync(void) { __asm__ volatile("csync" ::: "memory"); }
+RAMINL void fl_csync(void) { FM1_BARRIER(); }
 RAMINL void fl_cache_idle(void) { while (!(CACHE_CON & 0x4000u)) ; }
 RAMINL void fl_delay(uint32_t n) { volatile uint32_t i = n; while (i--) ; }
 

@@ -231,15 +231,14 @@ static void proj_grid(project_t *q)
     q->sum = proj_sum(q);
 }
 
-/* DRUM and SLICE retired (Stage 3): their tracks load as SAMPLE set 0 (DRUM) or SAMPLE keeping E0 (SLICE)
- * (core.h drum_to_sample, slice_to_sample), the stored record untouched until saved again. On every path
- * that brings a project in: the importers and a RAM slot's restore. Idempotent */
+/* DRUM retired (Stage 3): its tracks load as SAMPLE set 0 (core.h drum_to_sample), the stored record
+ * untouched until saved again. On every path that brings a project in: the importers and a RAM slot's
+ * restore. Idempotent */
 static void proj_eng_retired(project_t *q)
 {
     uint32_t k, hit = 0;
     for (k = 0; k < NTRK; k++)
-        if (drum_to_sample(q->t[k].engine, &q->t[k].p[P_E0]) ||
-            slice_to_sample(q->t[k].engine, &q->t[k].p[P_E0])) {
+        if (drum_to_sample(q->t[k].engine, &q->t[k].p[P_E0])) {
             q->t[k].engine = ENGI_SAMPLE;
             if (q->t[k].preset < PROJ_DEF_KEEP)
                 q->t[k].preset = 0;

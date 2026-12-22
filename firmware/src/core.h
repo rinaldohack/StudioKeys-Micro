@@ -5,7 +5,7 @@
  * Four tracks, each a synth part: its own engine, preset, parameters, voices and 64-step
  * pattern. The parts share one budget of NVOICE sounding voices (voice.c). The drum lanes of a
  * step play GM notes on any engine (eng_grid.c); the SAMPLE engine's PERC set is retired
- * (drum_from_perc). The DRUM and SLICE engines are retired (Stage 3: drum_to_sample, slice_to_sample).
+ * (drum_from_perc). The DRUM engine is retired (Stage 3: drum_to_sample); 13 is the WAVETABLE's.
  * Sections: sizes, parameters, voices and engines, tracks and the song, system. */
 #include <stdint.h>
 
@@ -36,7 +36,7 @@
 #endif
 #define NENGINES 14              /* SLICE (13) retired, DRUM (10) a tombstone: 13 is the WAVETABLE's (Stage 6c) */
 #define ENGI_DIGITAL 1u          /* reserved without SKM_FM4: never selectable (eng_ok), its sounds load as FM6 */
-#define ENGI_SLICE 13u           /* retired (Stage 3): its stored sounds load as SAMPLE, slice_to_sample */
+/* 13 was SLICE (retired Stage 3); it is the WAVETABLE engine's now (ENG_WT, engines.c) */
 #define NENG_SHOWN (NENGINES - !SKM_FM4 - 1)   /* the engines one can pick (-1: DRUM retired, Stage 3; SLICE is
                                                   * outside NENGINES now): PRESETS, the EDIT layer, the editor, in
                                                   * engines.c ENGINE_ORDER order */
@@ -221,21 +221,9 @@ static int drum_to_sample(uint32_t engine, int16_t *e)
     return 1;
 }
 
-/* The SLICE engine retired (Stage 3): a stored SLICE sound loads as SAMPLE. SLICE's E0 is its SRC, a
- * sample source in SAMPLE's own numbering (SET: 0 the sampled material, 1..3 USR1..3, eng_slice.c
- * slc_src_of), so E0 is kept and the rest of the E values go: the slice grid / start / mode / reverse
- * have no SAMPLE meaning (they were DIV START PTCH MODE REV DCAY TONE). The rest of the sound stays;
- * the stored MAN slice tables in the user slots are left untouched (slice_store.c is no longer
- * compiled: read-only one round). Idempotent; engine 13 stays reserved */
-static int slice_to_sample(uint32_t engine, int16_t *e)
-{
-    uint32_t i;
-    if (engine != ENGI_SLICE)
-        return 0;
-    for (i = 1; i < 12u; i++)
-        e[i] = 0;
-    return 1;
-}
+/* SLICE's SAMPLE migration ended: engine 13 is the WAVETABLE's now (Stage 6c), so a stored 13 is a
+ * WAVETABLE sound and must never be rewritten. A pre-Stage-3 SLICE preset would simply load as
+ * WAVETABLE; the E values are read by its own map. */
 
 /* ------------------------------------------------- voices, engines --- */
 enum { V_POLY, V_MONO, V_LEGATO, V_UNISON };   /* P_VOICE */

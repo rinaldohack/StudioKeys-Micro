@@ -286,16 +286,15 @@ int main(void)
                      q2.t[0].p[P_E0] == 0 && q2.t[1].engine == 8 &&
                      q2.t[2].p[P_M2AMT] == -17 && q2.t[0].step[0].n == 2u && q2.t[0].step[0].hit == 1u << DV_SNARE);
     }
-    /* a SLICE track (engine 13, retired in Stage 3): it loads as SAMPLE, E0 (its SRC) kept, E1..E11 defaulted and
-     * the checksum refreshed (core.h slice_to_sample) */
-    q.t[0].engine = ENGI_SLICE;
-    q.t[0].p[P_E0] = 2;                                 /* SRC USR2 */
-    q.t[0].p[P_E1] = 3;                                 /* DIV */
+    /* engine 13 is the WAVETABLE's now: it is NOT migrated (the SLICE migration ended, Stage 6c) */
+    q.t[0].engine = 13;
+    q.t[0].p[P_E0] = 2;
+    q.t[0].p[P_E1] = 3;
     q.sum = proj_sum(&q);
     memcpy(&buf, &q, sizeof q);
-    bad += check("FUN6 -> FUN6: a SLICE track is SAMPLE, E0 kept, E1.. default",
-                 proj_import(&q2, &buf, (int)sizeof q) && proj_ok(&q2) && q2.t[0].engine == ENGI_SAMPLE &&
-                 q2.t[0].p[P_E0] == 2 && q2.t[0].p[P_E1] == 0 && q2.sum == proj_sum(&q2));
+    bad += (uint32_t)check("FUN6 -> FUN6: engine 13 (WAVETABLE) keeps its engine and E values",
+                 proj_import(&q2, &buf, (int)sizeof q) && proj_ok(&q2) && q2.t[0].engine == 13 &&
+                 q2.t[0].p[P_E0] == 2 && q2.t[0].p[P_E1] == 3);
     q.t[0].engine = 3;
     q.t[0].p[P_E0] = q.t[1].p[P_E0];
     q.t[0].p[P_E1] = q.t[1].p[P_E1];

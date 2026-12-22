@@ -9,3 +9,14 @@
 #pragma once
 
 #define FM1_INLINE static inline __attribute__((always_inline))
+
+/* The SFR ordering barrier (MIPS csync/ssync on the SMK-37). Host tests compile the
+ * same headers for the PC, whose assembler knows no csync: there it is a compiler
+ * barrier only, which keeps the same statement ordering without the device opcode. */
+#ifdef SKM_ON_DEVICE
+#define FM1_BARRIER() __asm__ volatile("csync" ::: "memory")
+#define FM1_RX_BARRIER() __asm__ volatile("ssync" ::: "memory")
+#else
+#define FM1_BARRIER() __asm__ volatile("" ::: "memory")
+#define FM1_RX_BARRIER() __asm__ volatile("" ::: "memory")
+#endif

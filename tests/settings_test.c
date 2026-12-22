@@ -10,7 +10,7 @@
 #define UP_FAV_WORDS ((UP_SLOTS + 31u) / 32u)
 #define ENGI_SAMPLE 4u                           /* (core.h: SAMPLE, DRUM, the retired PERC set) */
 #define ENGI_DRUM 10u
-#define ENGI_SLICE 13u                           /* (core.h: SLICE, retired in Stage 3) */
+#define ENGI_SLICE 13u                           /* (core.h: 13, the WAVETABLE now; was SLICE) */
 #define SMP_SET_PERC 4u
 static uint8_t fx_lowcut;
 static void fm1_led_key(unsigned k, int on) { (void)k; (void)on; }
