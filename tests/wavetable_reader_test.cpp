@@ -302,6 +302,16 @@ int main()
         differs |= uni[i] != plain[i];
       }
       check("voice: 4 unison voices with detune change the sound and stay bounded", bounded && differs);
+      {   // BLEND 1 is the centre voice alone: it differs from the spread average
+        static float bl[256];
+        skwt::Voice bw;
+        bw.a.voices = 4; bw.a.detune = 0.3f; bw.a.blend = 1.f;
+        bw.NoteOn();
+        bw.Render(pl, pl, bl, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+        bool d2 = false;
+        for (int i = 0; i < 256; i++) d2 |= bl[i] != uni[i];
+        check("voice: BLEND pulls toward the centre voice", d2);
+      }
     }
     {   // OCT/SEMI/FINE move the pitch; PAN splits the pair; PHASE RAND starts off zero
       static float up[256], ur[256];

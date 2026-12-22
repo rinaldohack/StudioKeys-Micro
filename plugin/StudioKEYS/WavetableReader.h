@@ -308,6 +308,7 @@ struct Osc
   Svf filt;
   uint32_t voices = 1;    // VOICES: unison copies, detuned around the pitch a spread
   float detune = 0.f;    // DETUNE: the spread, as a fraction of the pitch step
+  float blend = 0.f;    // BLEND: the centre voice against the detuned copies
 
   /** One sample; inc is the phase step (frequency / rate), wave the table. */
   float Tick(const Play& p, double inc, skwt::Remap warp, float warpAmt, float cutoff, float res)
@@ -331,6 +332,12 @@ struct Osc
         x += p.Sample(warpAmt > 0 ? skwt::RemapWarp(warp, warpAmt, (float) ph) : ph, frame, lv);
       }
       x /= (float) voices;
+      /* BLEND: 0 the detuned copies alone, 1 the centre voice alone (the guide's page 2) */
+      if (blend != 0.f)
+      {
+        const float centre = p.Sample(phase, frame, lv);
+        x = x + (centre - x) * blend;
+      }
     }
     float lp, bp, hp;
     filt.Run(x, cutoff, res, lp, bp, hp);
