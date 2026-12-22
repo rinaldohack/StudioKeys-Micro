@@ -117,7 +117,7 @@ static void wt_scan(void)
  * at the seam) instead of reading one - the cheap anti-alias of a full-rate table. 1 = one read */
 static inline int32_t wt_loaded(float pos, float frame, uint32_t span)
 {
-    uint32_t f0, f1, i, j, k, n = span < 1u ? 1u : span > 32u ? 32u : span;
+    uint32_t f0, f1, i, j, k, n = span < 1u ? 1u : span > 8u ? 8u : span;   /* the cost cap */
     float a, x;
     int32_t acc0 = 0, acc1 = 0;
     if (frame < 0) frame = 0;
@@ -204,7 +204,9 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         if (wt_frames) {    /* the loaded table (Gate W): E3 sweeps its frames */
             uint32_t u;
             const float fpos_a = (float)pha / 4294967296.f;
-            const uint32_t span = (m->inc >> 16) ? 32768u / (m->inc >> 16) : 1u;   /* half a cycle in samples (the table spans 2048) */
+            /* the table samples one output sample spans: 2048 / (65536 / (inc >> 16)) = (inc >> 16) / 32.
+             * Averaging over that is the anti-alias; capped at 8 so a very high note stays cheap */
+            const uint32_t span = (m->inc >> 16) / 32u;
             for (u = 0; u < nu; u++)
                 a += wt_loaded(fpos_a + (float)((int32_t)(2 * u) - (int32_t)(nu - 1)) * (WT_DET / 4096.f), frame_a, span);
             a /= (int32_t)nu;
