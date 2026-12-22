@@ -143,6 +143,7 @@ typedef struct {
     char name[8][5];
     char tc[12];
   uint8_t lcd_off;
+  uint8_t meter[8];
 } sk_hui_t;
 static sk_live_t sk_live_host;
 static sk_hui_t sk_hui_host;

@@ -1274,6 +1274,12 @@ static void draw_remote(void)
             str_cpy(line + str_len(line), h->name[i], sizeof line - str_len(line));
             str_cpy(line + str_len(line), h->mute[i] ? " M" : "  ", sizeof line - str_len(line));
             str_cpy(line + str_len(line), h->solo[i] ? "S" : " ", sizeof line - str_len(line));
+            {   /* the host's meter: one block per ~16 of its 0..127 level */
+                uint32_t lv = h->meter[i] / 16u, q;
+                str_cpy(line + str_len(line), " ", sizeof line - str_len(line));
+                for (q = 0; q < lv && str_len(line) + 1u < sizeof line; q++)
+                    str_cpy(line + str_len(line), "|", sizeof line - str_len(line));
+            }
             draw_text_box(4, y, 232, &AF_S, line, i >= base && i < base + 4u ? T_TEXT : T_MID, 0);
         }
         draw_text_box(0, 220, 240, &AF_S, "Hold FADER BANK to leave", T_MID, 1);

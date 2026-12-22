@@ -34,6 +34,7 @@ typedef struct {
     uint8_t bank;                /* DAW window offset display (steps of 8 via bank L/R) */
     uint8_t mute[8], solo[8], rec[8], sel[8];
     uint8_t fader[8];
+    uint8_t meter[8];           /* the host's meter levels (channel pressure per strip), 0..127 */
     char name[8][5];
     char tc[12];
     uint8_t playing, recording;
@@ -237,6 +238,13 @@ static void sk_hui_usb_msg(uint32_t pkt)
         uint32_t ch = st & 7u;
         sk_hui.fader[ch] = (uint8_t)((d1 | (d2 << 7)) >> 7);
         sk_hui.dirty = 1;
+        return;
+    }
+    if ((st & 0xF0u) == 0xD0u) {                      /* channel pressure: strip ch's meter level */
+        if ((st & 0x0Fu) < 8u) {
+            sk_hui.meter[st & 0x0Fu] = (uint8_t)d1;
+            sk_hui.dirty = 1;
+        }
         return;
     }
     if ((st & 0xF0u) == 0xB0u) {

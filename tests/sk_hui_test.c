@@ -133,8 +133,10 @@ int main(void)
     bad += (uint32_t)check("DAW in: rec / solo / mute / sel 0, play and record armed",
         h->rec[0] && h->solo[0] && h->mute[0] && h->sel[0] && h->playing && h->recording);
     put(pkt2(8u, 0x80u, 0x5Eu, 0u));          /* play released */
+    put(pkt2(3u, 0xD3u, 90u, 0u));            /* strip 3's meter (channel pressure) */
     frame(0);
-    bad += (uint32_t)check("DAW in: a note-off releases play", !h->playing);
+    bad += (uint32_t)check("DAW in: a note-off releases play, channel pressure sets strip 3's meter",
+        !h->playing && h->meter[3] == 90u);
 
     /* the 7-segment timecode: CC 0x40 is the rightmost digit, CC 0x47 the leftmost of HH:MM:SS:FF */
     clear();
