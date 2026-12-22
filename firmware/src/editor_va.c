@@ -26,8 +26,8 @@ static void ed_va_handle(uint32_t cmd, const uint8_t *a)
         }
         return;
     }
-    for (i = 0; i < 256u; i++)
-        p[i] = (uint8_t)((a[2u * i] | (uint32_t)a[2u * i + 1u] << 7) & 0x7Fu);
+    for (i = 0; i < 256u; i++)                       /* each field is 7-bit: the mask per field, not the sum */
+        p[i] = (uint8_t)((a[2u * i] & 0x7Fu) | ((uint32_t)(a[2u * i + 1u] & 0x7Fu) << 7));
     infekt_patch_load(TSEL, p);
     ui.force = 1;
     ed_b(rc);

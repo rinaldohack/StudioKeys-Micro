@@ -536,6 +536,13 @@ else
     fail=$((fail + 1))
 fi
 
+# editor_va.c: the ANALOG (InfeKt) patch over the editor link, both builds - the 512-byte 7-bit
+# packing round-trips (and the high byte survives) with the engine in, and rc 3 without it.
+cc -O1 -w -DSKM_INFECT=1 -Ifirmware/src -o "$OUT/editor_va_1" tests/editor_va_test.c
+run "VA editor: the patch round-trips over the link (GET / PUT, 7-bit)" "$OUT/editor_va_1"
+cc -O1 -w -DSKM_INFECT=0 -Ifirmware/src -o "$OUT/editor_va_0" tests/editor_va_test.c
+run "VA editor: no engine in the build answers rc 3" "$OUT/editor_va_0"
+
 # positive control: the routed LFO must be audible, or the comparison above proves nothing
 "$OUT/va_dump_float" 320 67=100 68=6 207=24 208=127 > "$OUT/va_wave.f32"
 "$OUT/va_dump_float" 320 67=100 68=0 207=24 208=127 > "$OUT/va_sine.f32"
