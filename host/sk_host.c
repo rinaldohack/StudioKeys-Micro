@@ -1305,6 +1305,46 @@ int sk_host_load_wt_fswt(const uint8_t *data, uint32_t len)
     return (wt_frames && wt_nf == nf && wt_w == w) ? 0 : -4;
 }
 
+int sk_host_wt_patch_get(uint8_t *out, uint32_t cap)
+{
+    int rc;
+    if (!out || cap < SK_WT_PATCH_BYTES)
+        return -1;
+    pthread_mutex_lock(&sk_audio_mtx);
+    rc = wt_patch_get(TSEL, out, cap);
+    pthread_mutex_unlock(&sk_audio_mtx);
+    return rc;
+}
+
+int sk_host_wt_patch_set(const uint8_t *in, uint32_t len)
+{
+    int rc;
+    if (!in || len < SK_WT_PATCH_BYTES)
+        return -1;
+    pthread_mutex_lock(&sk_audio_mtx);
+    rc = wt_patch_load(TSEL, in, len);
+    if (rc == 0)
+        ui.force = 1;
+    pthread_mutex_unlock(&sk_audio_mtx);
+    return rc;
+}
+
+int sk_host_wt_eval_frame(uint32_t table_id, uint32_t frame_pos, uint32_t warp, uint32_t warp_amt,
+                          float *out, uint32_t n)
+{
+    int16_t tmp[256];
+    uint32_t i, count;
+    if (!out || !n)
+        return -1;
+    count = n > 256u ? 256u : n;
+    pthread_mutex_lock(&sk_audio_mtx);
+    wt_eval_display_frame(table_id, frame_pos & 127u, warp, warp_amt & 127u, tmp, count);
+    pthread_mutex_unlock(&sk_audio_mtx);
+    for (i = 0; i < count; i++)
+        out[i] = (float)tmp[i] / 32768.0f;
+    return (int)count;
+}
+
 int sk_host_sample_slot_used(uint32_t k) { return k < SK_HOST_SAMPLE_SLOTS ? usr_nz[k] != 0 : 0; }
 
 const char *sk_host_sample_slot_name(uint32_t k)

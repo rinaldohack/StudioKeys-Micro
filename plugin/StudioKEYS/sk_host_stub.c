@@ -688,6 +688,30 @@ int sk_host_load_wt_fswt(const uint8_t *data, uint32_t len)
   (void) data; (void) len; return -1;
 }
 
+int sk_host_wt_patch_get(uint8_t *out, uint32_t cap)
+{
+  if (!out || cap < 64u) return -1;
+  __builtin_memset(out, 0, 64u);
+  out[0] = 1u; out[5] = 96u; out[6] = 1u; out[7] = 40u; out[8] = 75u; out[9] = 96u;
+  out[14] = 127u; out[34] = 40u; out[37] = 127u; out[39] = 0x0Fu;
+  return 64;
+}
+
+int sk_host_wt_patch_set(const uint8_t *in, uint32_t len)
+{
+  (void) in; (void) len; return 0;
+}
+
+int sk_host_wt_eval_frame(uint32_t table_id, uint32_t frame_pos, uint32_t warp, uint32_t warp_amt,
+                          float *out, uint32_t n)
+{
+  uint32_t i;
+  (void) table_id; (void) frame_pos; (void) warp; (void) warp_amt;
+  if (!out || !n) return -1;
+  for (i = 0; i < n; i++) out[i] = 0.f;
+  return (int) n;
+}
+
 int sk_host_format_param(uint32_t id, int32_t val, char *buf, uint32_t cap)
 {
   if (!buf || !cap) return 0;
