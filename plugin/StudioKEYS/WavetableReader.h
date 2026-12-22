@@ -574,12 +574,13 @@ struct Chaos
   enum Kind : uint8_t { Lorenz, Rossler } kind = Lorenz;
   float x = 0.1f, y = 0.f, z = 0.f;   // the state (Lorenz: x,y,z; Rossler: x,y,z)
   float rate = 0.02f;                // the step (per Tick): bigger wanders faster
+  float bpm = 0.f;                  // BPM sync: 0 free, else the step scales with the tempo (120 = the base)
   float ox = 0, oy = 0;              // the attractor's centre, taken from the first state
   bool started = false;
   /** one step: a Lorenz (sigma 10, rho 28, beta 8/3) or Rossler (a 0.2, b 0.2, c 5.7) step */
   void Tick()
   {
-    const float dt = rate;
+    const float dt = rate * (bpm > 0.f ? bpm / 120.f : 1.f);   // BPM: faster tempo, faster wander
     if (kind == Lorenz)
     {
       const float dx = 10.f * (y - x), dy = x * (28.f - z) - y, dz = x * y - (8.f / 3.f) * z;

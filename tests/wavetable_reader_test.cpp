@@ -780,6 +780,19 @@ int main()
     check("random: deterministic from its seed, in -1..1", same && rng);
   }
 
+  {   // BPM sync: the same attractor wanders faster at a faster tempo
+    skwt::Chaos slow, fast;
+    slow.bpm = 120.f;
+    fast.bpm = 240.f;
+    float dSlow = 0, dFast = 0;
+    float sx = 0, fx = 0;
+    for (int i = 0; i < 200; i++) {
+      slow.Tick(); fast.Tick();
+      if (i > 0) { dSlow += std::abs(slow.X() - sx); dFast += std::abs(fast.X() - fx); }
+      sx = slow.X(); fx = fast.X();
+    }
+    check("chaos: BPM sync - a faster tempo moves the attractor further", dFast > dSlow * 1.5f);
+  }
   {   // the chaos sources: bounded, moving, X and Y apart, deterministic
     for (uint8_t k = 0; k < 2; k++)
     {
