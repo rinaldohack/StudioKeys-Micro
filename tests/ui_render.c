@@ -605,7 +605,7 @@ enum { S_HOME, S_HOME_WHEEL, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NO
        S_USER_FOOT,
        S_PERF_P0, S_PERF_P1, S_PERF_P5,
        S_DIAG,
-       S_MOCK_HOME, S_MOCK_PRESETS, S_MOCK_SEQ, S_MOCK_DIALOG, S_MOCK_MENU, S_COUNT };
+       S_MOCK_HOME, S_MOCK_PRESETS, S_MOCK_DIALOG, S_MOCK_MENU, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_wheel", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "phrases", "project", "tools", "song_empty", "song", "step", "pattern", "chance", "motion", 
     "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
@@ -639,28 +639,14 @@ static void mock_state(int s)
     scope_w = 0;
     song.playing = 1;
     song.g[G_BPM] = 124;
-    for (i = 0; i < NTRK; i++) trk[i].seq_idx = 5;
-    load_pat16(&trk[0], PATTERNS[0].note, PATTERNS[0].flags);
-    load_pat16(&trk[1], PATTERNS[4].note, PATTERNS[4].flags);
-    for (i = 0; i < 16u; i++) {
-        step_t *st = &trk[3].step[i];
-        memset(st, 0, sizeof *st);
-        st->time = ST_NOTE; st->vel = 100;
-        if (i % 4u == 0u) st->hit |= 1u;
-        if (i == 4u || i == 12u) st->hit |= 2u, st->acc |= 2u;
-        if (i == 10u) st->hit |= 4u;
-        if (i % 2u == 0u) st->hit |= 8u;
-        if (i == 14u) st->hit |= 16u;
-        if (i == 7u || i == 15u) st->hit |= 32u;
-        if (i == 3u) st->hit |= 64u;
-        if (i == 0u) st->hit |= 128u, st->acc |= 128u;
-    }
-    trk[3].p[P_SLEN] = 32;
+    TSEL->p[P_VOICE] = V_POLY;
+    input_on(TSEL, 60, 100);                         /* notes held, not steps and patterns */
+    input_on(TSEL, 64, 100);
+    input_on(TSEL, 67, 100);
     switch (s) {
     case S_MOCK_HOME: ui.home = 1; ui.hot_col = 1; ui.hot_t = 30; break;
     case S_MOCK_PRESETS: go_page(GR_BROWSE); break;
-    case S_MOCK_SEQ: song.sel = 0; song.rec = 1; go_page(GR_ROLL); ui.cursor = 6; ui.hot_col = 0; ui.hot_t = 30; break;
-    case S_MOCK_DIALOG: ui.confirm = CF_OVR_PROJ; ui.confirm_trk = 0; go_page(GR_PATS); break;
+    case S_MOCK_DIALOG: ui.confirm = CF_OVR_PROJ; ui.confirm_trk = 0; go_page(GR_SLOTS); break;
     case S_MOCK_MENU: ui.menu = 1; ui.menu_sel = 0; break;
     default: break;
     }
@@ -1431,7 +1417,7 @@ int main(int argc, char **argv)
     al_off = 1;                                     /* (the alignment check is not timed) */
     /* draw cost: a full redraw of a screen (all strips), and HOME frame by frame (the scope, every other frame) */
     {
-        static const int COST[] = {S_HOME, S_PRESETS, S_STEP, S_ROLL_CHORDS, S_MENU, S_ABOUT_CREDITS, S_CONFIRM_PROJ};
+        static const int COST[] = {S_HOME, S_PRESETS, S_STEP, S_MENU, S_ABOUT_CREDITS, S_CONFIRM_PROJ};
         enum { N = 200 };
         uint32_t i, k;
         fprintf(rep, "\ndraw cost on the host (cc -O1; only the ratios mean anything on the device):\n");
