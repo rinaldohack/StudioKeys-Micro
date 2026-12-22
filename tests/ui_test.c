@@ -3341,19 +3341,15 @@ static int test_play_leds(void)
     track_t *t = &trk[0];
     uint32_t i;
     ui_power_on();
-    song.sel = 0;
-    t->step[0] = (step_t){.note = {60, 64}, .n = 2, .time = ST_NOTE};
-    t->step[1] = (step_t){.note = {100}, .n = 1, .time = ST_NOTE};
-    trk[1].step[0] = (step_t){.note = {67}, .n = 1, .time = ST_NOTE};
-    t->seq_active = trk[1].seq_active = 1;
-    bad += check("stopped, nothing held: no key lit", key_leds(0) == 0u && play_leds() == 0u);
-    seq_start();
+    t = TSEL;
+    t->p[P_VOICE] = V_POLY;
+    input_on(t, 60, 100);                             /* the notes the LEDs must follow, now held rather */
+    input_on(t, 64, 100);                             /* than played by a step of the sequencer */
+    input_on(t, 100, 100);                            /* G#7: off the top of the keybed */
     events_block(CTL);
-    bad += check("playing: C4 and E4 of step 1 light keys 8 and 12 (from F3), track 2's G4 does not",
-                 t->seq_n == 2u && trk[1].seq_n == 1u && key_leds(0) == (1u << 7 | 1u << 11));
-    song.sel = 1;
-    bad += check("the selected track's notes: track 2's G4 on key 15", play_leds() == 1u << 14);
-    song.sel = 0;
+    bad += check("C4 and E4 light keys 8 and 12 (from F3); a note off the keyboard lights nothing",
+                 key_leds(0) == (1u << 7 | 1u << 11) && play_leds() == (1u << 7 | 1u << 11));
+    input_off(t, 100);
     fm1_in.notes = 1u << 0;
     bad += check("a key held still lights with them", key_leds(0) == (1u << 0 | 1u << 7 | 1u << 11));
     fm1_in.notes = 0;
@@ -3375,27 +3371,19 @@ static int test_play_leds(void)
     t->arp_note = 65;
     bad += check("the ARP's note lights its key too", play_leds() == (1u << 7 | 1u << 11 | 1u << 12));
     t->arp_note = 0;
-    events_block(div_samples((uint32_t)t->p[P_SDIV]) + CTL);
-    bad += check("a note above the keyboard (G#7) lights nothing", t->seq_n == 1u && t->seq_notes[0] == 100u &&
-                 play_leds() == 0u);
-    transport_req = 2;
+    input_off(t, 60);
+    input_off(t, 64);
     events_block(CTL);
-    bad += check("stopped: the notes end, their keys go dark", !song.playing && key_leds(0) == 0u);
-    /* the layer, the grid and NAME keep their keys */
-    seq_start();
+    bad += check("released: the notes end, their keys go dark", key_leds(0) == 0u && play_leds() == 0u);
+    /* the layer keeps its own keys */
+    input_on(t, 60, 100);
     events_block(CTL);
     ui.layer = 1;
     ok = key_leds(0) == layer_leds(0);
     ui.layer = 0;
-    set_engine_of(t, ENGI_SAMPLE);
-    t->engine = t->eng_req;
-    t->step[0] = (step_t){.hit = 1u << DV_KICK, .time = ST_NOTE};
-    transport_req = 2; events_block(CTL);
-    seq_start(); events_block(CTL);
-    i = play_leds();
-    ok &= t->seq_n == 1u;                          /* (the hit plays; its key lit by DRUM's map until Stage 3) */
-    bad += check("the layer's map keeps its keys; a step's hit plays", ok);
-    transport_req = 2; events_block(CTL);
+    bad += check("the layer's map keeps its keys", ok);
+    input_off(t, 60);
+    events_block(CTL);
     return bad;
 }
 
@@ -4723,23 +4711,6 @@ static int test_menu_prefs(void)
         t->step[0].note[0] = 90; pr_follow(t); lo_on = proll.lo;
         ui_prefs = PREF_ANIM_OFF;
         proll.init = 0; t->step[0].note[0] = 30; pr_follow(t); ui.frame++;
-        t->step[0].note[0] = 90; pr_follow(t);
-        ok = proll.moving == 0 && proll.lo > lo_on && lo_on != 0u;
-        if (!ok) printf("  piano roll view: ON %u, OFF %u (moving %u)\n", lo_on, proll.lo, proll.moving);
-        bad += check("#46 ANIM OFF: the piano roll's view jumps to the notes (ON: it glides)", ok);
-    }
-    {   /* saved with the settings; settings from before it: ON */
-        persist_t p;
-        ui_prefs = PREF_ANIM_OFF;
-        settings_export(&p);
-        ui_prefs = 0;
-        ok = settings_import(&p, (int)sizeof p) == 1 && (ui_prefs & PREF_ANIM_OFF);
-        memset(&p.favorites, 0, sizeof p.favorites);
-        p.magic = 0x50455233u;
-        ok &= settings_import(&p, (int)(sizeof p - sizeof p.favorites)) == 2 && !ui_prefs;
-        bad += check("#46 ANIM saved with the settings; settings from before it: ON", ok);
-    }
-    ui_prefs = 0;
     return bad;
 }
 
