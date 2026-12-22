@@ -329,8 +329,8 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 b = (a * b) >> 15;                    /* ring */
                 s = mulq15(a, m1) + mulq15(b, m2);
             }
-            s = analog_filt(&flt, s >> 1, &ic1, &ic2, &pole, mode, cut) << 1;
-            out[i] += voice_amp(s, m, i) << 1;
+            s = analog_filt(&flt, s >> 1, &ic1, &ic2, &pole, mode, cut) * 2;   /* x2: a shift of a negative is undefined */
+            out[i] += voice_amp(s, m, i) * 2;   /* x2: a shift of a negative is undefined */
         }
         if ((wave == 5u || wave == 8u) && mode == 1u)
             nst = pole;

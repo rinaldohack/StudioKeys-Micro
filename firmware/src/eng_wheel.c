@@ -369,7 +369,7 @@ static void wheel_voice(track_t *t, voice_t *v, int32_t *out, int32_t *side, uin
     }
     if (!side) {
         for (i = 0; i < n; i++)                         /* acc: Q15 with headroom to 4.0 */
-            out[i] += voice_amp(acc[i] >> 1, m, i) << 1;
+            out[i] += voice_amp(acc[i] >> 1, m, i) * 2;
         return;
     }
     /* stereo: M = (L + R) / 2, S = (L - R) / 2 from the two rotors' sums and the mics' gains,
@@ -394,7 +394,7 @@ static void wheel_voice(track_t *t, voice_t *v, int32_t *out, int32_t *side, uin
             int32_t a = amp_at(m, i);
             int32_t ma = mulq15(mo, a);
             int32_t sa = mulq15(so, a);
-            out[i] += mulq15(ma, VOICE_FS) << 1;
+            out[i] += mulq15(ma, VOICE_FS) * 2;
             side[i] += mulq15(sa, VOICE_FS) << 1;
         }
     }

@@ -133,7 +133,7 @@ static void sl_seg(const track_t *t, sl_t *s, int16_t *buf, int32_t *b, uint32_t
             int32_t r = buf[rp >> 1];
             if (rp & 1u)
                 r = (r + buf[((rp >> 1) + 1u) & (SL_LEN - 1u)]) >> 1;
-            r <<= 2;
+            r *= 4;                                     /* x4: a shift of a negative is undefined */
             if (rp < e)
                 e = rp;
             if (left - 1u < e)
