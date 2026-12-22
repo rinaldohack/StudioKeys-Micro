@@ -139,6 +139,20 @@ int main(void)
     check("the surface ring holds 64, the 65th is dropped",
           usb_surf_w - usb_surf_r == 64u && usb_surf_pop(&p) && p == ev(1u, 9u, 0x90u, 0u, 1u));
 
+    /* ---- OUTBOUND: cable nibbles on midi_out_event ------------------------ */
+    usb.config = 1;
+    mo_r = mo_w = 0;
+    midi_out_event(ev(0u, 9u, 0x90u, 60u, 100u));
+    midi_out_event(ev(1u, 11u, 0xB0u, 41u, 64u));
+    midi_out_event(ev(2u, 14u, 0xE0u, 0u, 64u));
+    midi_out_event(ev(3u, 4u, 0xF0u, 0x7Du, 0x53u));
+    check("outbound: midi_out_event preserves cable nibbles 0/1/2/3",
+          mo_w - mo_r == 4u &&
+          ((midi_out_q[(mo_r + 0u) % MQ] >> 4) & 0xFu) == 0u &&
+          ((midi_out_q[(mo_r + 1u) % MQ] >> 4) & 0xFu) == 1u &&
+          ((midi_out_q[(mo_r + 2u) % MQ] >> 4) & 0xFu) == 2u &&
+          ((midi_out_q[(mo_r + 3u) % MQ] >> 4) & 0xFu) == 3u);
+
     printf(fails ? "USB MIDI TEST FAILED (%d)\n" : "usb_midi: all ok\n", fails);
     return fails != 0;
 }

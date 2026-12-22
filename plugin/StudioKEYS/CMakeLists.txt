@@ -45,6 +45,7 @@ set(STUDIOKEYS_SOURCES
   SkMint.h
   SkPanelControls.h
   Fm6Desk.h
+  VirusDesk.h
   EngineDeskUI.h
   SettingsDesk.h
   WheelDesk.h
@@ -55,7 +56,6 @@ set(STUDIOKEYS_SOURCES
   GrainDesk.h
   PhysDesk.h
   NoiseDesk.h
-  DrumDesk.h
   PatchOverlays.h
   resources/resource.h
   resources/fonts/RobotoRegular.c

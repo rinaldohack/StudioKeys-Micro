@@ -412,7 +412,10 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
     {
       const uint8_t vel = (ev == SkPadEvent::Hit) ? (uint8_t) kPadFixedVelocity : 0;
       std::string refuse;
-      if (!mSurf.SendLiveNote(note, vel, mMidi, refuse))
+      const bool ok = mSurf.GetMode() == sksurface::Mode::Hui
+        ? mSurf.SendHuiNote(note, vel, mMidi, refuse)
+        : mSurf.SendLiveNote(note, vel, mMidi, refuse);
+      if (!ok)
         UpdateSurfaceStatus(refuse.c_str());
       return;
     }
@@ -1075,6 +1078,9 @@ void StudioKEYS::UpdateSurfaceStatus(const char* msg)
     return;
   if (auto* c = g->GetControlWithTag(kCtrlTagSurfaceStatus))
     c->As<ITextControl>()->SetStr(msg);
+  if (msg[0])
+    if (auto* s = g->GetControlWithTag(kCtrlTagStatus))
+      s->As<ITextControl>()->SetStr(msg);
 }
 
 void StudioKEYS::UpdateStatusText()

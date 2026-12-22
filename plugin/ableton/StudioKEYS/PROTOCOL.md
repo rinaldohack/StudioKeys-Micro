@@ -44,8 +44,8 @@ SysEx header `F0 7D 53 4B 4D` (`7D` + `SKM`):
 ## Hardware holds
 
 - Hold **&gt;** ≈ 0.5 s — enter/leave Ableton Live (cable 1)
-- Hold **Fader Bank** ≈ 0.5 s — enter/leave Mackie HUI (cable 2)
+- Hold **Fader Bank** ≈ 0.5 s — enter/leave Mackie MCU (cable 2)
 
-## HUI (cable 2)
+## Mackie MCU (cable 2)
 
-Standard Mackie HUI: pitch-bend faders ch 1–8, V-pot CC 0x10–0x17, strip notes (rec/solo/mute/select), transport 0x4B–0x4F, bank 0x2E/0x2F, jog CC 0x0C, SysEx `F0 00 00 66 05 …`. Physical faders bank by 4 inside the eight-strip window (Fader Bank tap).
+Standard Mackie Control Universal (replaced earlier HUI spec, owner's call): channel 0 pitch-bend faders (strips 1–8), V-pot CC `0x10–0x17`, strip notes (rec `0x00–0x07`, solo `0x08–0x0F`, mute `0x10–0x17`, select `0x18–0x1F`), bank `0x2E/0x2F`, channel `0x30/0x31`, transport `0x5B–0x5F` (REW/FF/STOP/PLAY/REC), jog CC `0x3C`, meter channel pressure `0xDn`, 7-segment timecode CC `0x40–0x47`, SysEx `F0 00 00 66 14 …` (handshake `0x00–0x03`, backlight `0x0B`, LCD `0x12`, version `0x13/0x14`, all-LEDs-off `0x62`). Physical faders bank by 4 inside the eight-strip window (Fader Bank tap).

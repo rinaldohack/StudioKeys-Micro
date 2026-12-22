@@ -176,6 +176,9 @@ EOF
         tests/usb_desc_test.c
     run "USB descriptors: CDC $t_cdc (presented $t_on), UAC $t_uac, layout $t_lay" "$OUT/usb_desc_test"
 done
+$CC -DT_CDC=1 -DT_UAC=1 -DT_LAYOUT=0 -DT_ON=1 -DT_PLAY=1 -DT_PORTS=4 -DT_PRODUCT=1 -o "$OUT/usb_desc_test_play4" \
+    tests/usb_desc_test.c
+run "USB descriptors: 4 MIDI ports + playback + StudioKEYS strings" "$OUT/usb_desc_test_play4"
 
 [ -f build/studiokeys.fwsc ] || { echo "run ./build.sh first"; exit 1; }
 

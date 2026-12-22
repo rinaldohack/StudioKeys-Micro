@@ -25,6 +25,29 @@
 #define SKM_UAC T_UAC
 #define SKM_USB_LAYOUT T_LAYOUT
 #define SKM_CDC_DEFAULT T_ON
+#ifndef T_PLAY
+#define T_PLAY 0
+#endif
+#ifndef T_PORTS
+#define T_PORTS 1
+#endif
+#ifndef T_PRODUCT
+#define T_PRODUCT 0
+#endif
+#if T_PLAY
+#define SKM_UAC_PLAY 1
+#define SKM_AUDIO_IN 1
+static void skm_in_reset(void) {}
+static uint32_t skm_in_put_packed(const uint32_t *p, uint32_t n) { (void)p; return n; }
+#endif
+#if T_PORTS > 1
+#define SK_MIDI_PORTS T_PORTS
+#endif
+#if T_PRODUCT
+#define SK_PRODUCT 1
+#define SK_USB_VID 0x4353u
+#define SKM_USB_PID 0x4B4Du
+#endif
 static void fm1_delay_ms(uint32_t ms) { (void)ms; }
 #pragma GCC diagnostic ignored "-Wint-to-pointer-cast"   /* SIE register macros (never touched here) */
 #include "../firmware/src/usb.c"
@@ -53,7 +76,8 @@ int main(void)
     int cm_ok = !CDC_SHOWN, coll_ok = 0;
     int cur_if = -1, cur_neps = 0, got = 0, iad_next = -1, iad_cls = 0, iad_sub = 0;
     uint8_t if_class[16], if_sub[16], in_iad[16], seen[16], coll[4], ncoll = 0, eps[16];
-    int aud_if = -1, midi_if = -1, as_if = -1, comm_if = -1, data_if = -1;
+    int aud_if = -1, midi_if = -1, as_if = -1, as_play_if = -1, comm_if = -1, data_if = -1;
+    uint32_t n_in_jack = 0, n_out_jack = 0;
     char name[128];
 
     memset(if_class, 0, sizeof if_class);
@@ -75,9 +99,10 @@ int main(void)
         check(T_LAYOUT == 2 ? "bcdUSB 2.00, class 00 00 01" : "bcdUSB 2.00, class 00 00 00",
               le16(dev + 2) == 0x0200 && !dev[4] && !dev[5] && dev[6] == (T_LAYOUT == 2));
     check("VID 1209 PID 0001, strings 1 2, one configuration",
-          le16(dev + 8) == 0x1209 && le16(dev + 10) == 1 && dev[14] == 1 && dev[15] == 2 && dev[17] == 1);
-    snprintf(name, sizeof name, "bcdDevice 3.%02X", 0x1C * T_UAC + (CDC_SHOWN ? 1 + 2 * T_LAYOUT : 0));
-    check(name, le16(dev + 12) == 0x300u + 0x1C * T_UAC + (CDC_SHOWN ? 1 + 2 * T_LAYOUT : 0));
+          T_PRODUCT ? (le16(dev + 8) == 0x4353 && le16(dev + 10) == 0x4B4D && dev[14] == 1 && dev[15] == 2 && dev[17] == 1)
+                    : (le16(dev + 8) == 0x1209 && le16(dev + 10) == 1 && dev[14] == 1 && dev[15] == 2 && dev[17] == 1));
+    snprintf(name, sizeof name, "bcdDevice 3.%02X", 0x1C * T_UAC + 0x02 * T_PLAY + (CDC_SHOWN ? 1 + 2 * T_LAYOUT : 0));
+    check(name, le16(dev + 12) == 0x300u + 0x1C * T_UAC + 0x02 * T_PLAY + (CDC_SHOWN ? 1 + 2 * T_LAYOUT : 0));
 
     /* ---- the configuration, walked as a host does ---- */
     check("wTotalLength = the bytes sent", le16(c + 2) == n);
@@ -132,8 +157,12 @@ int main(void)
                 aud_if = d[2];
             if (d[5] == 1 && d[6] == 3)
                 midi_if = d[2];
-            if (d[5] == 1 && d[6] == 2)
-                as_if = d[2];
+            if (d[5] == 1 && d[6] == 2) {
+                if (as_if < 0)
+                    as_if = d[2];
+                else if (d[2] != as_if)
+                    as_play_if = d[2];
+            }
             if (d[5] == 2 && d[6] == 2)
                 comm_if = d[2];
             if (d[5] == 10)
@@ -149,6 +178,8 @@ int main(void)
             if ((d[2] == 0x01 || d[2] == 0x81) && !(d[3] == 2 && cur_if == midi_if))
                 eps_ok = 0;
             if (d[2] == 0x84 && !(d[3] == 5 && cur_if == as_if))
+                eps_ok = 0;
+            if (d[2] == 0x04 && !(d[3] == 5 && cur_if == as_play_if))
                 eps_ok = 0;
             if (d[2] == 0x82 && !(d[3] == 3 && cur_if == comm_if))
                 eps_ok = 0;
@@ -166,41 +197,72 @@ int main(void)
                 union_ok = d[0] == 5 && d[3] == comm_if && d[4] == comm_if + 1;
             if (cur_if == comm_if && d[2] == 0x01)     /* call management: the data interface */
                 cm_ok = d[0] == 5 && d[4] == comm_if + 1;
+            if (cur_if == midi_if && d[2] == 0x02)     /* MIDI IN jack */
+                n_in_jack++;
+            if (cur_if == midi_if && d[2] == 0x03)     /* MIDI OUT jack */
+                n_out_jack++;
             break;
         }
         off += d[0];
     }
     if (cur_if >= 0 && got != cur_neps)
         eps_ok = 0;
-    coll_ok = ncoll == 1 + T_UAC && (T_UAC ? coll[0] == as_if && coll[1] == midi_if : coll[0] == midi_if);
+    coll_ok = ncoll == 1 + T_UAC + T_PLAY &&
+              (T_PLAY ? coll[0] == as_if && coll[1] == as_play_if && coll[2] == midi_if
+                      : T_UAC ? coll[0] == as_if && coll[1] == midi_if : coll[0] == midi_if);
 
     check("descriptor lengths add up to wTotalLength", lens_ok && off == n);
     snprintf(name, sizeof name, "bNumInterfaces %u = the interfaces, numbered 0..n-1 in order", (unsigned)c[4]);
-    check(name, order_ok && c[4] == nif && nif == 2u + T_UAC + 2u * CDC_SHOWN);
+    check(name, order_ok && c[4] == nif && nif == 2u + T_UAC + T_PLAY + 2u * CDC_SHOWN);
     check("each setting has bNumEndpoints endpoints, each on its interface", eps_ok);
     snprintf(name, sizeof name, "endpoint addresses unique (%u: MIDI 01 81%s%s)", (unsigned)eps_n,
              CDC_SHOWN ? ", CDC 82 03 83" : "", T_UAC ? ", audio 84" : "");
-    check(name, dup_ok && eps_n == 2u + 3u * CDC_SHOWN + T_UAC);
+    check(name, dup_ok && eps_n == 2u + 3u * CDC_SHOWN + T_UAC + T_PLAY);
     if (CDC_SHOWN) {
         snprintf(name, sizeof name, "IADs: audio IF %d-%d, CDC IF %d-%d, before their first interface", aud_if,
-                 aud_if + 1 + T_UAC, comm_if, comm_if + 1);
+                 aud_if + 1 + T_UAC + T_PLAY, comm_if, comm_if + 1);
         check(name, iad_ok && niad == 2 && in_iad[aud_if] && in_iad[midi_if] == in_iad[aud_if] &&
-                        (!T_UAC || in_iad[as_if] == in_iad[aud_if]) && in_iad[comm_if] &&
+                        (!T_UAC || in_iad[as_if] == in_iad[aud_if]) &&
+                        (!T_PLAY || in_iad[as_play_if] == in_iad[aud_if]) && in_iad[comm_if] &&
                         in_iad[data_if] == in_iad[comm_if] && in_iad[comm_if] != in_iad[aud_if]);
         check(T_LAYOUT == 1 ? "CDC first: IF 0-1, audio from IF 2" : "audio from IF 0, CDC last",
-              T_LAYOUT == 1 ? comm_if == 0 && aud_if == 2 : aud_if == 0 && comm_if == 2 + T_UAC);
+              T_LAYOUT == 1 ? comm_if == 0 && aud_if == 2 : aud_if == 0 && comm_if == 2 + T_UAC + T_PLAY);
     } else {
         check("no IAD, audio from IF 0", niad == 0 && aud_if == 0);
     }
-    check("audio function: AC, AS, MIDI last (#67)",
-          T_UAC ? as_if == aud_if + 1 && midi_if == aud_if + 2 : midi_if == aud_if + 1);
+    check("audio function: AC, AS, [AS_PLAY,] MIDI last (#67)",
+          T_PLAY ? as_if == aud_if + 1 && as_play_if == aud_if + 2 && midi_if == aud_if + 3
+                 : T_UAC ? as_if == aud_if + 1 && midi_if == aud_if + 2 : midi_if == aud_if + 1);
     check("AC header 1.00, collection = the audio streaming (then MIDI) interfaces", ac_ok && coll_ok);
     check("UAC_AS_IF (SET_INTERFACE / GET_INTERFACE) = the audio streaming interface",
           !T_UAC || (int)UAC_AS_IF == as_if);
+    if (T_PORTS == 4 && T_PRODUCT) {
+        static const char *const want_str[4] = {
+            "StudioKEYS", "StudioKEYS Live", "StudioKEYS MCU", "StudioKEYS Link"};
+        int str_ok = 1;
+        uint32_t s;
+        check("MIDI streaming has 4 embedded IN + 4 embedded OUT jacks",
+              n_in_jack == 4u && n_out_jack == 4u);
+        for (s = 0; s < 4u; s++) {
+            const uint8_t *sd = 0;
+            uint16_t sl = 0;
+            const char *w = want_str[s];
+            uint32_t k, wl = (uint32_t)strlen(w);
+            if (!get_desc(0x0303u + s, &sd, &sl) || sl != 2u + 2u * wl || sd[1] != 3u) {
+                str_ok = 0;
+                break;
+            }
+            for (k = 0; k < wl; k++)
+                if (sd[2u + 2u * k] != (uint8_t)w[k] || sd[3u + 2u * k] != 0u)
+                    str_ok = 0;
+        }
+        check("MIDI jack strings 3..6 = StudioKEYS / Live / MCU / Link", str_ok);
+    }
     check("CDC union and call management name the data interface", union_ok && cm_ok &&
           (!CDC_SHOWN || (data_if == comm_if + 1 && if_class[data_if] == 10)));
 
     /* ---- the released bytes ---- */
+    if (!T_PLAY && T_PORTS == 1 && !T_PRODUCT) {
     if (CDC_SHOWN && T_LAYOUT == 0)
         check("layout 0 = StudioKEYS 1.0.10 byte for byte",
               T_UAC ? !memcmp(dev, V110_CDC_DEV, 18) && n == sizeof V110_CDC_CFG && !memcmp(c, V110_CDC_CFG, n)
@@ -210,6 +272,7 @@ int main(void)
         check("without the console = a SKM_CDC=0 build of 1.0.10 byte for byte",
               T_UAC ? !memcmp(dev, V110_NOCDC_DEV, 18) && n == sizeof V110_NOCDC_CFG && !memcmp(c, V110_NOCDC_CFG, n)
                     : !memcmp(dev, V110_MIDI_DEV, 18) && n == sizeof V110_MIDI_CFG && !memcmp(c, V110_MIDI_CFG, n));
+    }
 
     /* ---- macOS: the IOUSBHostDevice personalities (macOS 27.2 kext Info.plists; -1 = "*") ---- */
     {

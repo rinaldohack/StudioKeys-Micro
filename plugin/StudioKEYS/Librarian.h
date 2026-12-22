@@ -138,7 +138,7 @@ inline const char* FwEngineName(uint8_t e)
 {
   static const char* kNames[] = {
     "ANALOG", "DIGITAL", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL",
-    "GRAIN", "PHYS", "DRUM", "NOISE", "FM6", "SLICE"}; /* 10 and 13 retired: their stored sounds load as SAMPLE */
+    "GRAIN", "PHYS", "DRUM", "NOISE", "FM6", "WTABLE"}; /* 10 retired (loads as SAMPLE); 13 reused for WAVETABLE */
   if (e == 1u) /* DIGITAL → played as FM6 */
     return "FM6";
   if (e < sizeof(kNames) / sizeof(kNames[0]))

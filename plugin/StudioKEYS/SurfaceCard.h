@@ -125,7 +125,6 @@ public:
     sk_host_link_push(sx, sizeof sx);
     if (mWire)
       mWire(sx, sizeof sx);
-    midi.Enqueue(skmidi::Cable::Link, 0xF0, a, b);
     return true;
   }
 
