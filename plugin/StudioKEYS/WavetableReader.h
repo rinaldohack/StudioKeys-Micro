@@ -481,7 +481,10 @@ struct Osc
   /** One sample; inc is the phase step (frequency / rate), wave the table. */
   float Tick(const Play& p, double inc, skwt::Remap warp, float warpAmt, float cutoff, float res, float other = 0.f)
   {
-    const uint32_t lv = p.Level(1.0 / (inc > 0 ? inc : 1e-9));
+    /* the mip level for the note: a warp that squeezes the wave sweeps the table up to its cap
+     * faster, so the effective step (and the level) follows the warp too */
+    const double effInc = warpAmt > 0 ? inc * (double) WarpHarmCap(warp, warpAmt) : inc;
+    const uint32_t lv = p.Level(1.0 / (effInc > 0 ? effInc : 1e-9));
     float x, xr = 0.f;
     double ph = phase;
     if (bWarp != BOff && bWarpAmt > 0.f)

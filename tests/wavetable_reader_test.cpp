@@ -1397,6 +1397,20 @@ int main()
           }
         check("filter: every type is bounded and has its own impulse response", ok2);
       }
+      {   // the warp raises the mip level: a squeezing warp's faster read bands-limits like a higher note
+        skwt::Table bt;
+        bt.frames.assign(1, std::vector<float>(skwt::kFrame));
+        for (uint32_t i = 0; i < skwt::kFrame; i++)
+          bt.frames[0][i] = std::sin(6.2831853f * (float) i / (float) skwt::kFrame);
+        skwt::BuildMips(bt);
+        skwt::Play bp(bt);
+        const double inc = 1.0 / 640.0;        // a cycle of 640 samples: level 1 plain
+        const uint32_t cap = skwt::WarpHarmCap(skwt::Remap::S8Saw, 1.f);   // 7
+        const uint32_t l0 = bp.Level(1.0 / inc), l1 = bp.Level(1.0 / (inc * (double) cap)),
+                       l2 = bp.Level(1.0 / (inc / (double) cap));
+        check("osc: a squeezing warp selects the mip level of its faster read",
+              cap > 1u && l1 >= l0 && l2 <= l0 && !(l1 == l0 && l2 == l0));
+      }
       {   // RULE tables: RULE 30 from one live cell is asymmetric, RULE 90 is symmetric; ADDITIVE sums sines
         const skwt::Table r30 = skwt::RuleTable(30u, 8u), r90 = skwt::RuleTable(90u, 8u);
         auto symmetric = [](const std::vector<float>& f) {
