@@ -273,41 +273,44 @@ static int test_too_long(void)
     return bad;
 }
 
-/* ------------------------------------------------------------ the song --- */
+/* the song, as one patch: the ACID line, triggered on the 16ths of the 120 BPM below. It used to be three
+ * parts with their steps written here (acid, a tied pad, the DRUM kit map); the instrument has one patch
+ * and no steps, so the line is what is left of the scenario and the notes go in as the render runs. */
+static const uint8_t SONG_ACID[16] = {45, 45, 57, 45, 0, 48, 45, 55, 45, 0, 57, 52, 45, 48, 0, 50};
+static const uint8_t *song_notes;                    /* the line song_render triggers: 16 notes, 0 = rest */
 static void song_setup(void)
 {
-    static const uint8_t ACID[16] = {45, 45, 57, 45, 0, 48, 45, 55, 45, 0, 57, 52, 45, 48, 0, 50};
-    static const uint8_t AM[4] = {57, 60, 64, 67};
-    track_t *t1 = &trk[0], *t2 = &trk[1], *td = &trk[3];
-    uint32_t i;
+    track_t *t1 = &trk[0];
     memset(trk, 0, sizeof trk);
     host_tracks_init();
     perf_reset();
     song.g[G_BPM] = 120;
     host_preset(t1, 0, 4);
-    host_preset(t2, 1, 5);
-    host_drums(td);                                /* DRUM KIT (SAMPLE PERC until 1.0.2) */
-    for (i = 0; i < 16u; i++) {
-        uint8_t n = ACID[i], d[4], k = 0;
-        put_step(t1, i, n ? 1u : 0u, &n, n ? ST_NOTE : ST_REST, 0);
-        put_step(t2, i, i % 8u == 0u ? 4u : 0u, AM, i % 8u == 0u ? ST_NOTE : ST_TIE, 0);
-        if (i % 4u == 0u) d[k++] = 36;
-        if (i % 2u == 0u) d[k++] = 42;
-        if (i == 4u || i == 12u) d[k++] = 38;
-        put_step(td, i, k, d, k ? ST_NOTE : ST_REST, 0);
-    }
-    trk[0].p[P_PAN] = -40;                         /* the mix itself stereo */
-    trk[1].p[P_PAN] = 40;
+    t1->p[P_PAN] = -40;                            /* the mix itself stereo */
+    song_notes = SONG_ACID;
 }
 static int32_t song_l[NT], song_r[NT];
 static void song_render(uint32_t frames, void (*at)(uint32_t t))
 {
     uint32_t t, i;
+    uint32_t step = (uint32_t)((double)FS * 60.0 / (double)(song.g[G_BPM] > 0 ? song.g[G_BPM] : 120) / 4.0);
     int32_t o[2 * CTL];
+    uint8_t held = 0;
     transport_req = 1;
     for (t = 0; t < frames; t += CTL) {
         if (at)
             at(t);
+        if (t < frames - CTL && t % step < CTL) {
+            uint8_t n = song_notes[(t / step) % 16u];
+            if (held)
+                trk_note_off(&trk[0], held);
+            held = n;
+            if (n)
+                trk_note_on(&trk[0], n, 100);
+        } else if (held) {
+            trk_note_off(&trk[0], held);
+            held = 0;
+        }
         mix_block(o, CTL);
         for (i = 0; i < CTL; i++) {
             song_l[t + i] = o[2 * i];
@@ -552,8 +555,6 @@ static int test_misc(void)
         uint32_t f;
         int32_t before = 0, during = 0;
         song_setup();
-        trk[1].p[P_SLEN] = 1; trk[3].p[P_SLEN] = 1;
-        trk[1].step[0].n = 0; trk[3].step[0].n = 0;          /* only track 1 plays, dry */
         trk[0].p[P_CHOR] = trk[0].p[P_DLY] = trk[0].p[P_REV] = 0;
         transport_req = 1;
         for (f = 0; f < 2u * FS; f += CTL) {
@@ -822,8 +823,7 @@ static void harm_demos(const char *dir)
         perf_reset();
         song.g[G_BPM] = 110;
         host_preset(&trk[0], 0, 0);                       /* ANALOG SAW LEAD */
-        for (i = 0; i < 16u; i++)
-            put_step(&trk[0], i, MEL[i] ? 1u : 0u, &MEL[i], MEL[i] ? ST_NOTE : ST_REST, 0);
+        song_notes = MEL;
         hd_mode = m + 1u;
         song_render(frames, harm_at);
         hd_mode = 0;
