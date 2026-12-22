@@ -27,6 +27,7 @@
 #undef memcpy
 #undef memcmp
 #include "../firmware/src/core.h"
+#define SKM_VERSION "v7.6"   /* sk_hui.c's MCU version reply follows this (as sk_hui_test) */
 
 static struct { volatile uint32_t notes, buttons; } fm1_in;
 
