@@ -5,8 +5,10 @@
 /* Reads a Serum-style wavetable WAV (Stage 6d, docs/SHRUB_SPEC.md "Wavetable format"): a mono WAV of
  * stacked single-cycle frames, 2048 samples each, up to 64 frames (a longer one is thinned to 64
  * evenly spaced frames, as the reference does). The frame size comes from the file's "clm " chunk
- * when it states one (Serum's own exports do), else it must be 2048. Built on SkWav.h, which already
- * mixes any channel count to mono and accepts PCM and float WAVs. */
+ * when it states one (Serum's own exports do); a file that states none is taken at 2048, and a mono
+ * file that is not a whole number of frames keeps its trailing partial frame zero-filled. Built on
+ * SkWav.h, which already mixes any channel count to mono and accepts PCM (8/16/24/32-bit) and float
+ * WAVs. */
 
 #include "SkWav.h"
 
@@ -141,20 +143,21 @@ inline int Load(const char* path, Table& out, std::string& err)
   skwav::Audio a;
   if (!skwav::Load(path, a, err))
     return 0;
-  const uint32_t total = (uint32_t) a.mono.size() / kFrame;
+  const uint32_t total = ((uint32_t) a.mono.size() + kFrame - 1u) / kFrame;   // the last frame may be partial
   if (!total)
   {
     err = "shorter than one frame";
     return 0;
   }
   const uint32_t n = total > kMaxFrames ? kMaxFrames : total;   // thinned: the frame at i * total / n
-  out.frames.assign(n, {});
+  out.frames.assign(n, std::vector<float>(kFrame, 0.f));
   out.rate = a.rate;
   for (uint32_t i = 0; i < n; i++)
   {
     const uint32_t src = total > kMaxFrames ? (uint32_t) ((uint64_t) i * total / n) : i;
-    const float* p = a.mono.data() + (size_t) src * kFrame;
-    out.frames[i].assign(p, p + kFrame);
+    const size_t from = (size_t) src * kFrame, have = a.mono.size() - from < kFrame ? a.mono.size() - from : kFrame;
+    for (size_t j = 0; j < have; j++)
+      out.frames[i][j] = a.mono[from + j];
   }
   return 1;
 }
@@ -742,7 +745,7 @@ struct FxRack
         /* UNISON = the pair count, DETUNE how far apart, RATE the sweep's speed (the move scales all) */
         const uint32_t un = 1u + (uint32_t)(3.f * s.hyperUni);
         const float d = 0.5f + m * (1.f + 8.f * s.hyperDet);
-        const uint32_t n = (uint32_t) d, i = s.pos % 128u;
+        const uint32_t i = s.pos % 128u;
         s.line[0][i] = x;
         float y = x;
         for (uint32_t u = 0; u < un; u++) {
@@ -1005,6 +1008,7 @@ struct Voice
   enum NoiseKind : uint8_t { White, Pink, Brown, Blue, Crush, Radio, Sid, NoiseCount } kind = White;
   uint32_t crushHold = 0;          // CRUSH: the held sample and its counter
   float crushVal = 0.f;
+  uint32_t lfsr = 1u;              // SID: the 16-bit LFSR (a maximal-length Galois one, period 65535)
   SubNoise subNoise;                           // the noise shapes' LCG / pink state, per voice
   NoteRandom rnd;                              // per note: the seed changes on NoteOn
   float rndCut = 0, rndTune = 0, rndPan = 0, rndVol = 0;   // the last note's offsets (-1..1)
@@ -1277,13 +1281,15 @@ struct Voice
             noiseZ += (wn - noiseZ) * 0.0005f;
             nv = wn * (((crushHold++ >> 8) & 1u) ? 1.f : 0.05f);   /* bursts of white */
             break;
-          case Sid:                                   // a clocked LFSR, the chiptune crunch
+          case Sid: {                                 // a clocked LFSR, the chiptune crunch
             if ((crushHold++ & 3u) == 0u) {
-              const uint32_t bit = ((crushHold >> 3) ^ (crushHold >> 5)) & 1u;
-              crushVal = crushVal * 0.9f + (bit ? 4096.f : -4096.f) * 0.1f;
+              lfsr = (lfsr >> 1) ^ ((lfsr & 1u) ? 0xB400u : 0u);   // the 16-bit sequence, one bit per clock
+              crushVal = (lfsr & 1u) ? 3072.f : -3072.f;           // 0.75: a square is the loudest colour as it is
             }
-            nv = crushVal;
+            noiseZ += (crushVal - noiseZ) * cutf;      // the same one-pole as white: the edges toned
+            nv = noiseZ;
             break;
+          }
           default:                                    // WHITE
             noiseZ += (wn - noiseZ) * cutf;
             nv = noiseZ;

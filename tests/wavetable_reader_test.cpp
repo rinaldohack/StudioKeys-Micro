@@ -22,14 +22,16 @@ static void check(const char* what, bool ok)
 static void put32(std::vector<uint8_t>& d, uint32_t v) { for (int i = 0; i < 4; i++) d.push_back((uint8_t)(v >> (8 * i))); }
 static void put16(std::vector<uint8_t>& d, uint16_t v) { d.push_back((uint8_t)v); d.push_back((uint8_t)(v >> 8)); }
 
-// a mono 16-bit WAV of `frames` frames, each 2048 samples of a value that says its frame, plus an
-// optional "clm " chunk with `clm` text
-static std::string writeWav(const char* path, uint32_t frames, const char* clm)
+// a mono 16-bit WAV of `frames` frames, each 2048 samples of a value that says its frame, plus
+// `extra` samples after them (a partial last frame), and an optional "clm " chunk with `clm` text
+static std::string writeWav(const char* path, uint32_t frames, const char* clm, uint32_t extra = 0)
 {
   std::vector<uint8_t> data;
   for (uint32_t f = 0; f < frames; f++)
     for (uint32_t i = 0; i < 2048; i++)
       put16(data, (uint16_t)((f * 4u + (i % 4u)) * 100u));   // within int16 up to 70 frames
+  for (uint32_t i = 0; i < extra; i++)
+    put16(data, (uint16_t)(10000u + i));
   std::vector<uint8_t> body;
   body.insert(body.end(), {'W', 'A', 'V', 'E'});
   body.insert(body.end(), {'f', 'm', 't', ' '});
@@ -78,6 +80,11 @@ int main()
 
   writeWav(p, 2, nullptr);
   check("no clm chunk: 2048 assumed", skwt::Load(p, t, err) == 1 && t.frames.size() == 2u);
+
+  writeWav(p, 2, nullptr, 1000);   // 2 frames + 1000 samples
+  check("a trailing partial frame is kept, zero-filled",
+        skwt::Load(p, t, err) == 1 && t.frames.size() == 3u && t.frames[2].size() == 2048u &&
+        t.frames[2][999] != 0.f && t.frames[2][1000] == 0.f);
 
   writeWav(p, 70, nullptr);
   check("70 frames thinned to the 64 cap", skwt::Load(p, t, err) == 1 && t.frames.size() == 64u);
@@ -635,7 +642,7 @@ int main()
     f.mode = skwt::Lfo::Free; r.mode = skwt::Lfo::Retrig; e.mode = skwt::Lfo::Envelope;
     f.rate = r.rate = e.rate = 1000.f;
     for (int i = 0; i < 30; i++) { f.Tick(44100.f); r.Tick(44100.f); e.Tick(44100.f); }
-    const double fp = f.phase, rp = r.phase;
+    const double fp = f.phase;
     f.NoteOn(); r.NoteOn(); e.NoteOn();
     check("lfo: FREE keeps its phase on a note, RETRIG restarts, ENVELOPE restarts",
           f.phase == fp && r.phase == 0.0 && e.phase == 0.0 && !e.done);
