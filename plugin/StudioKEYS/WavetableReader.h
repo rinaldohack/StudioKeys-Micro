@@ -702,6 +702,10 @@ struct Voice
   Remap warp = Remap::Flat;          // WARP: the read curve (page 1)
   float warpAmt = 0.f;              // AMOUNT: how far toward it
   float oscLevel = 1.f;             // LEVEL: the oscs' output level
+  int oct = 0, semi = 0;             // OCT / SEMI (page 3), in octaves and semitones
+  float fine = 0.f;                 // FINE, in cents
+  bool phaseRand = false;            // PHASE RAND (page 4): a random start phase each note
+  float pan = 0.f;                 // PAN: -1 left .. +1 right
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
   SubNoise subNoise;                           // the noise shapes' LCG / pink state, per voice
@@ -755,6 +759,10 @@ struct Voice
       env3.NoteOn();
       for (Lfo& l : lfo)
         l.NoteOn();
+      if (phaseRand) {                     // a random start phase (the osc page's RAND)
+        a.phase = (rnd.Next() * 0.5f + 0.5f);
+        b.phase = (rnd.Next() * 0.5f + 0.5f);
+      }
     }
     held = true;
   }
@@ -768,6 +776,8 @@ struct Voice
     ModValues mv;
     if (!targetSet) { aTgt = aInc; bTgt = bInc; aCur = aInc; bCur = bInc; }   // NoteOn not called: no glide
     glideStep = glideTime > 0 ? 1.f / (glideTime * rate) : 1.f;
+    const double koct = std::pow(2.0, (double) oct + (double) semi / 12.0 + (double) fine / 1200.0);   // OCT/SEMI/FINE
+    const float gl = pan > 0 ? 1.f - pan : 1.f, gr = pan < 0 ? 1.f + pan : 1.f;   // PAN: the far side lowers
     for (uint32_t i = 0; i < n; i++)
     {
       if (targetSet) {
@@ -812,15 +822,19 @@ struct Voice
       frame += mframe;                               // its frame position, shared by both oscs
       if (frame < 0) frame = 0;
       a.frame = b.frame = posBase + frame;            // WT POS, then the matrix on top
-      float x = (a.Tick(ta, aInc * pmul, warp, warpAmt, 1.f, 0.f) + b.Tick(tb, bInc * pmul, warp, warpAmt, 1.f, 0.f)) *
-                oscLevel;
+      float x = (a.Tick(ta, aInc * pmul * koct, warp, warpAmt, 1.f, 0.f) +
+                 b.Tick(tb, bInc * pmul * koct, warp, warpAmt, 1.f, 0.f)) * oscLevel;
       subPhase = subPhase + (float) aInc >= 1 ? subPhase + (float) aInc - 1 : subPhase + (float) aInc;
       x += subLevel * SubAt(subShape, subPhase, subNoise);
       float lp, bp, hp;
       shared.Run(x, cut, res, lp, bp, hp);
-      out[i] = lp * amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);
+      const float env = amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);
+      out[i] = lp * env * gl;
+      if (outR)
+        outR[i] = lp * env * gr;
     }
   }
+  float* outR = nullptr;             // optional right channel: PAN gives the pair; null keeps mono
 };
 
 }  // namespace skwt

@@ -303,6 +303,28 @@ int main()
       }
       check("voice: 4 unison voices with detune change the sound and stay bounded", bounded && differs);
     }
+    {   // OCT/SEMI/FINE move the pitch; PAN splits the pair; PHASE RAND starts off zero
+      static float up[256], ur[256];
+      skwt::Voice tw;
+      tw.oct = 1;                                   // an octave up
+      tw.NoteOn();
+      tw.Render(pl, pl, up, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+      float d = 0;
+      for (int i = 0; i < 256; i++) d += std::abs(up[i] - plain[i]);
+      check("voice: OCT raises the pitch (the block differs)", d > 0.05f);
+      skwt::Voice pw;
+      pw.pan = 1.f;                                 // hard right
+      pw.outR = ur;
+      pw.NoteOn();
+      pw.Render(pl, pl, up, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+      float el = 0, er = 0;
+      for (int i = 0; i < 256; i++) { el += std::abs(up[i]); er += std::abs(ur[i]); }
+      check("voice: PAN hard right silences the left channel", el < 1e-6f && er > 0.01f);
+      skwt::Voice pr;
+      pr.phaseRand = true;
+      pr.NoteOn();
+      check("voice: PHASE RAND starts the oscs off zero", pr.a.phase != 0.0 || pr.b.phase != 0.0);
+    }
   }
 
   {   // the LFO modes: FREE keeps running, RETRIG restarts with a note, ENVELOPE runs once
