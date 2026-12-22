@@ -73,6 +73,21 @@ int main()
           AnalogBlobUnpack(bay2.Rows()[0].converted, back) && back[4] == an[4] && back[5] == an[5]);
   }
 
+  {   // the short / partial Access message (the demo button): one ANALOG row either way
+    const std::vector<uint8_t> bare = {0xF0, 0x00, 0x20, 0x33, 0x01, 0x00, 0x10, 0x00, 0xF7};
+    ImportBay bay3;
+    check("a bare Access header loads one default ANALOG row", bay3.LoadVirusTi(bare.data(), bare.size()) == 1 &&
+          bay3.Rows()[0].engine == "ANALOG" && !bay3.Rows()[0].name.empty());
+    std::vector<uint8_t> half = {0xF0, 0x00, 0x20, 0x33, 0x01, 0x00, 0x10, 0x00, 0x00};
+    // after a 9-byte header: that is where the code reads it (data + 9; the full single reads + 8 -
+    // an asymmetry no real demo dump here settles, so the test only pins the branch as coded)
+    half.insert(half.end(), page, page + 128);
+    half.push_back(0xF7);
+    ImportBay bay4;
+    check("  a short demo's 128-byte page is overlaid", bay4.LoadVirusTi(half.data(), half.size()) == 1 &&
+          bay4.Rows()[0].tiPage[40] == page[40]);
+  }
+
   std::printf("%s\n", fails ? "TI IMPORT TEST FAILED" : "ti import test passed");
   return fails;
 }
