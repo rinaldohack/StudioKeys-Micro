@@ -426,6 +426,17 @@ int main()
       }
       check("lfo: SMOOTH flattens the steps, DEPTH scales the output", smJump < rawJump * 0.5 && dpHalf);
     }
+    {   // BPM: at 120 bpm a beat is 0.5 s: a 1-beat length is 2 Hz (half a cycle in 11025 samples)
+      skwt::Lfo bs;
+      bs.bpm = 120.f; bs.rateLen = 1.f;
+      for (int i = 0; i < 11025; i++) bs.Tick(44100.f);
+      const double half = bs.phase;
+      skwt::Lfo bh;
+      bh.bpm = 120.f; bh.rateLen = 0.5f;            // twice as fast
+      for (int i = 0; i < 11025; i++) bh.Tick(44100.f);
+      check("lfo: BPM sync - one beat at 120 bpm is half a cycle in half a second, half a beat is a cycle",
+            std::abs(half - 0.5) < 0.01 && bh.phase < 0.05);
+    }
   }
 
   {   // the LFO's shape: SKEW moves the peak, START/PEAK/END its levels, RANDOM steps or glides

@@ -437,7 +437,9 @@ struct Lfo
   enum Mode : uint8_t { Free, Retrig, Envelope } mode = Free;
   enum Rand : uint8_t { Off, Sh, Smooth } random = Off;
   double phase = 0;
-  float rate = 1.f;              // Hz
+  float rate = 1.f;              // Hz (free-running)
+  float bpm = 0.f;              // BPM (page 2): 0 = free; set, the rate is a note length at it
+  float rateLen = 1.f;          // the synced length, in beats (RATE steps through these)
   bool done = false;
   float skew = 0.5f;             // the peak's place in the cycle (0.5 = a plain sine)
   float start = 0.f, peak = 1.f, end = 0.f;   // the levels at phase 0, at the peak and at the cycle's end
@@ -477,8 +479,10 @@ struct Lfo
       v = sm;
     }
     v *= depth;                                     // DEPTH
+    /* BPM: the rate is a note length in beats (a beat is 60/bpm seconds), else Hz */
+    const double hz = bpm > 0 ? (double) bpm / 60.0 / (rateLen > 0.f ? (double) rateLen : 1.0) : (double) rate;
     if (!(mode == Envelope && done))
-      phase += (double) rate / sr;
+      phase += hz / sr;
     if (phase >= 1)
     {
       if (mode == Envelope) { phase = 1; done = true; }
