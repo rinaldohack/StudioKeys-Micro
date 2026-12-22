@@ -11,21 +11,22 @@
 
 #define WT_POLY 8u
 #define WT_HARM 8u
-#define WT_NBUILTIN 8u
-#define WT_NTABLE 9u             /* 0 = FSWT if loaded else BASIC, 1..8 = built-in 0..7 */
-#define WT_NWARP 26u
-#define WT_NFILT 9u
+#define WT_NBUILTIN 16u
+#define WT_NTABLE 17u            /* 0 = FSWT if loaded else BASIC, 1..16 = built-in 0..15 */
+#define WT_NWARP 32u             /* 0..25 core + cross-mod, 26..31 REMAP curves */
+#define WT_NFILT 12u             /* 0..8 core + comb, 9..11 LP6 / ALLPASS / FLANGE */
 #define WT_NSUB 6u
 #define WT_NNOISE 7u
 #define WT_NLFO_SH 7u
 #define WT_NLFO_MODE 3u
-#define WT_NMOD_SRC 8u
-#define WT_NMOD_DST 8u
+#define WT_NMOD_SRC 10u          /* 0..7 core, 8=CHAOS, 9=BEND */
+#define WT_NMOD_DST 10u          /* 0..7 core, 8=WARP B, 9=PAN */
 #define WT_PATCH_SIZE 64u
 #define WT_COMB_LEN 64u
 
 static const char *const N_WT_TABLES[WT_NTABLE] = {
-    "FSWT/BSC", "BASIC", "ANALOG", "FORMANT", "FM BELL", "ACID", "PWM DIGI", "ORGAN", "FOLD"
+    "FSWT/BSC", "BASIC", "ANALOG", "FORMANT", "FM BELL", "ACID", "PWM DIGI", "ORGAN", "FOLD",
+    "HARMONIC", "VOCAL AI", "METALLIC", "SUPERSAW", "SUB HARM", "BIT STEP", "WAVEFOLD", "RESO SWP"
 };
 
 /* E11 legacy labels (kept for params.c / desk fallback compatibility; 0..4 = LP/BP/HP/NOTCH/PEAK). */
@@ -36,9 +37,10 @@ static const char *const N_WT_FMODE[] = {
     "LP SAW", "BP SAW", "HP SAW", "NT SAW", "PK SAW"
 };
 
-/* Extended 9-mode filter names (wt_patch_t.flt_type). */
+/* Extended 12-mode filter names (wt_patch_t.flt_type). */
 static const char *const N_WT_FILT[WT_NFILT] = {
-    "MG LP 12", "MG LP 24", "BP 12", "HP 12", "NOTCH", "PEAK", "ACID", "COMB+", "COMB-"
+    "MG LP 12", "MG LP 24", "BP 12", "HP 12", "NOTCH", "PEAK", "ACID", "COMB+", "COMB-",
+    "LP 6", "ALLPASS", "FLANGE"
 };
 
 static const char *const N_WT_SUB[] = {
@@ -50,12 +52,13 @@ static const char *const N_WT_NOISE[WT_NNOISE] = {
     "WHITE", "PINK", "BROWN", "BLUE", "CRUSH", "RADIO", "SID"
 };
 
-/* The 26 warps, in stored order (0..14 preserve original Stage 6c indices; 15..25 appended). */
+/* The 32 warps, in stored order (0..14 Stage 6c, 15..25 extended, 26..31 REMAP curves). */
 static const char *const N_WT_WARP[WT_NWARP] = {
     "OFF", "SYNC", "BEND+", "BEND-", "MIRR", "FOLD", "REV",
     "PWM", "ASYM+", "ASYM-", "QNTZ", "PD (B)", "FM (B)", "AM (B)", "RM (B)",
     "SYNC WIN", "SYNC 1/2", "BEND+/-", "ASYM+/-", "FLIP",
-    "FM (SUB)", "AM (SUB)", "RM (SUB)", "FM (NOIS)", "AM (NOIS)", "RM (NOIS)"
+    "FM (SUB)", "AM (SUB)", "RM (SUB)", "FM (NOIS)", "AM (NOIS)", "RM (NOIS)",
+    "RMAP 4SW", "RMAP 4TR", "RMAP KNE", "RMAP PK", "RMAP HLD", "RMAP SQR"
 };
 
 static const char *const N_WT_LFO_SH[WT_NLFO_SH] = {
@@ -65,11 +68,11 @@ static const char *const N_WT_LFO_SH[WT_NLFO_SH] = {
 static const char *const N_WT_LFO_MODE[WT_NLFO_MODE] = {"FREE", "RETRIG", "ENV"};
 
 static const char *const N_WT_MOD_SRC[WT_NMOD_SRC] = {
-    "NONE", "ENV2", "LFO1", "LFO2", "VEL", "NOTE", "RAND", "MODW"
+    "NONE", "ENV2", "LFO1", "LFO2", "VEL", "NOTE", "RAND", "MODW", "CHAOS", "BEND"
 };
 
 static const char *const N_WT_MOD_DST[WT_NMOD_DST] = {
-    "NONE", "CUTOFF", "WT A", "WT B", "WARP", "PITCH", "RES", "LEVEL"
+    "NONE", "CUTOFF", "WT A", "WT B", "WARP", "PITCH", "RES", "LEVEL", "WARP B", "PAN"
 };
 
 /* ----------------------------------------------------- 64-byte patch --- */
@@ -167,6 +170,8 @@ static uint8_t wt_e_valid[NPART];
 static wt_vstate_t wt_vs[NPART][WT_POLY];
 static int16_t wt_comb[NPART][WT_COMB_LEN];
 static uint32_t wt_free_lfo[NPART][2];   /* FREE-mode global phase per part */
+static int32_t wt_chaos_x[NPART];        /* bounded fixed-point chaotic attractor (-4096..4096) */
+static int32_t wt_chaos_y[NPART];
 
 /* ---- FSWT loaded table (Gate W: XIP user sample slot 0) ---- */
 #define WT_MAGIC 0x54575346u                         /* "FSWT" */
@@ -503,6 +508,23 @@ static int wt_patch_get(const track_t *t, uint8_t *out, uint32_t cap)
     return (int)WT_PATCH_SIZE;
 }
 
+/* Canonical 7-bit split codec (64 bytes -> 128 bytes of 0..127 for SysEx and FUN8 project slots). */
+static void wt_patch_pack7(const uint8_t p[WT_PATCH_SIZE], uint8_t out[WT_PATCH_SIZE * 2u])
+{
+    uint32_t i;
+    for (i = 0; i < WT_PATCH_SIZE; i++) {
+        out[2u * i] = (uint8_t)(p[i] & 0x7Fu);
+        out[2u * i + 1u] = (uint8_t)(p[i] >> 7);
+    }
+}
+
+static void wt_patch_unpack7(const uint8_t in[WT_PATCH_SIZE * 2u], uint8_t p[WT_PATCH_SIZE])
+{
+    uint32_t i;
+    for (i = 0; i < WT_PATCH_SIZE; i++)
+        p[i] = (uint8_t)((in[2u * i] & 0x7Fu) | ((in[2u * i + 1u] & 1u) << 7));
+}
+
 /* ----------------------------------------------------- 26 warps -------- */
 /* Phase-domain warps (0..10, 15..19). amt 0..127 (0 = identity). */
 static inline uint32_t wt_warp(uint32_t warp, uint32_t ph, uint32_t amt)
@@ -572,6 +594,33 @@ static inline uint32_t wt_warp(uint32_t warp, uint32_t ph, uint32_t amt)
             return half + ((0xFFFFFFFFu - (uint32_t)((int64_t)q + ((int64_t)sq - (int64_t)q) * a / 127)) >> 1);
         }
     }
+    case 26: {                                   /* RMAP 4SAW: 4-ramp transfer curve */
+        uint32_t tgt = ph * 4u;
+        return (uint32_t)((int64_t)ph + ((int64_t)tgt - (int64_t)ph) * a / 127);
+    }
+    case 27: {                                   /* RMAP 4TRI: 4-cycle triangle transfer curve */
+        uint32_t seg = (ph >> 29) & 7u;
+        uint32_t rem = (ph << 3);
+        uint32_t tgt = (seg & 1u) ? (0xFFFFFFFFu - rem) : rem;
+        return (uint32_t)((int64_t)ph + ((int64_t)tgt - (int64_t)ph) * a / 127);
+    }
+    case 28: {                                   /* RMAP KNEE: sharp elbow at 25% */
+        uint32_t tgt = ph < 0x40000000u ? (ph * 3u) : (0xC0000000u + ((ph - 0x40000000u) / 3u));
+        return (uint32_t)((int64_t)ph + ((int64_t)tgt - (int64_t)ph) * a / 127);
+    }
+    case 29: {                                   /* RMAP PEAK: arched peak back to 0 */
+        uint32_t tgt = ph < 0x80000000u ? (ph << 1) : ((0xFFFFFFFFu - ph) << 1);
+        return (uint32_t)((int64_t)ph + ((int64_t)tgt - (int64_t)ph) * a / 127);
+    }
+    case 30: {                                   /* RMAP HOLD: held plateau across middle 50% */
+        uint32_t tgt = ph < 0x40000000u ? (ph << 1) : (ph > 0xC0000000u ? (0x80000000u + ((ph - 0xC0000000u) << 1)) : 0x80000000u);
+        return (uint32_t)((int64_t)ph + ((int64_t)tgt - (int64_t)ph) * a / 127);
+    }
+    case 31: {                                   /* RMAP SQR: 8-step square staircase */
+        uint32_t st = ph & 0xE0000000u;
+        uint32_t tgt = (ph & 0x10000000u) ? (st | 0x1FFFFFFFu) : st;
+        return (uint32_t)((int64_t)ph + ((int64_t)tgt - (int64_t)ph) * a / 127);
+    }
     default:
         return ph;
     }
@@ -611,7 +660,7 @@ static inline int32_t wt_warp_amp(uint32_t warp, uint32_t orig_ph, uint32_t amt,
 static uint32_t wt_warp_cap(uint32_t w, uint32_t amt)
 {
     uint32_t x, mx = 0;
-    if (!w || !amt || (w >= 11u && w <= 14u) || w >= 19u)
+    if (!w || !amt || (w >= 11u && w <= 14u) || (w >= 19u && w <= 25u))
         return 1u;
     for (x = 0; x < 64u; x++) {
         const uint32_t a = x << 26, b = a + (1u << 26);
@@ -843,7 +892,7 @@ static int32_t wt_builtin_sample(uint32_t tbl, uint32_t ph, uint32_t frame_q7, u
         uint32_t i1 = (uint32_t)(idx < 3 ? idx + 1 : 3);
         return wt_lerp_i(wt_sum_harm(ph, O[i0], nh), wt_sum_harm(ph, O[i1], nh), frac);
     }
-    default: {  /* FOLD: wavefolded sine 1x -> 3.5x */
+    case 7: {   /* FOLD: wavefolded sine 1x -> 3.5x */
         int32_t s = osc_sine(ph);
         int32_t drive = 32768 + (int32_t)f * 640;
         int32_t x = (int32_t)(((int64_t)s * drive) >> 15);
@@ -852,6 +901,77 @@ static int32_t wt_builtin_sample(uint32_t tbl, uint32_t ph, uint32_t frame_q7, u
             else if (x < -32768) x = -65536 - x;
         }
         return softclip(x);
+    }
+    case 8: {   /* HARMONIC: additive harmonic series sweep 1..8 */
+        uint8_t h[8];
+        uint32_t k, center = (f * 7u) >> 7;
+        for (k = 0; k < 8u; k++) {
+            int32_t dist = (int32_t)k - (int32_t)center;
+            if (dist < 0) dist = -dist;
+            h[k] = (uint8_t)(dist == 0 ? 127 : (dist == 1 ? 84 : (dist == 2 ? 36 : (k == 0 ? 64 : 10))));
+        }
+        return wt_sum_harm(ph, h, nh);
+    }
+    case 9: {   /* VOCAL AI: two-formant A-E-I-O-U vowel sweep */
+        static const uint8_t VW[5][8] = {
+            {60, 127, 110, 48, 22, 10, 6, 4},
+            {50, 100, 42, 30, 110, 127, 64, 24},
+            {70, 28, 12, 16, 48, 96, 127, 120},
+            {110, 127, 80, 28, 12, 6, 4, 2},
+            {127, 64, 16, 6, 4, 2, 2, 2},
+        };
+        int32_t seg = (int32_t)(f * 4u), idx = seg >> 7, frac = seg & 127;
+        uint32_t i0 = (uint32_t)(idx < 4 ? idx : 4);
+        uint32_t i1 = (uint32_t)(idx < 4 ? idx + 1 : 4);
+        return wt_lerp_i(wt_sum_harm(ph, VW[i0], nh), wt_sum_harm(ph, VW[i1], nh), frac);
+    }
+    case 10: {  /* METALLIC: inharmonic clangorous bell/gong ratios */
+        int32_t a = osc_sine(ph);
+        int32_t b = osc_sine(ph * 3u + (ph >> 1));
+        int32_t c = osc_sine(ph * 5u + (ph >> 2));
+        int32_t d = osc_sine(ph * 7u);
+        int32_t low = (a * 3 + b) >> 2;
+        int32_t hi = (a + b * 2 + c * 2 + d) / 6;
+        return wt_lerp_i(low, hi, (int32_t)f);
+    }
+    case 11: {  /* SUPERSAW: phase-stacked multi-saw cluster */
+        int32_t s0 = (int32_t)(ph >> 16) - 32768;
+        int32_t s1 = (int32_t)((ph + 0x24924924u) >> 16) - 32768;
+        int32_t s2 = (int32_t)((ph + 0x6DB6DB6Du) >> 16) - 32768;
+        int32_t s3 = (int32_t)((ph + 0xB6DB6DB6u) >> 16) - 32768;
+        int32_t s4 = (int32_t)((ph + 0x49249249u) >> 16) - 32768;
+        int32_t stack = (s0 * 2 + s1 + s2 + s3 + s4) / 6;
+        return wt_lerp_i(s0, stack, (int32_t)f);
+    }
+    case 12: {  /* SUB HARM: fundamental + saw + octave + 3rd harmonic brassy stack */
+        int32_t s_sub = osc_sine(ph);
+        int32_t s_f1 = ((int32_t)(ph >> 16) - 32768) >> 1;
+        int32_t s_oct = osc_sine(ph * 2u);
+        int32_t s_3rd = osc_sine(ph * 3u);
+        int32_t dark = (s_sub * 3 + s_f1) >> 2;
+        int32_t bright = (s_sub + s_f1 * 2 + s_oct + s_3rd) / 5;
+        return wt_lerp_i(dark, bright, (int32_t)f);
+    }
+    case 13: {  /* BIT STEP: quantized chiptune stairstep morph */
+        uint32_t bits = 2u + ((127u - f) >> 5);       /* 5..2 bits */
+        uint32_t mask = ~((1u << (16u - bits)) - 1u);
+        int32_t saw = ((int32_t)(ph >> 16) - 32768);
+        int32_t sqr = (ph & 0x80000000u) ? -26000 : 26000;
+        int32_t raw = wt_lerp_i(saw, sqr, (int32_t)f);
+        return wt_clamp_i((raw + 32768) & (int32_t)mask, 0, 65535) - 32768;
+    }
+    case 14: {  /* WAVEFOLD: nested sine-fold progression */
+        int32_t s = osc_sine(ph);
+        int32_t idx = (int32_t)f * 28000 / 127;
+        int32_t w1 = osc_sine((uint32_t)(s * (2048 + (idx >> 3))));
+        int32_t w2 = osc_sine((uint32_t)(w1 * (1536 + (idx >> 4))));
+        return wt_lerp_i(s, w2, (int32_t)f);
+    }
+    default: {  /* RESO SWP: windowed resonant sync sweep */
+        uint32_t mult = 1u + (f >> 4);                /* 1..8 cycles per frame */
+        uint32_t win = ph < 0x80000000u ? (ph >> 16) : ((0xFFFFFFFFu - ph) >> 16);
+        int32_t carrier = osc_sine(ph * mult);
+        return (int32_t)(((int64_t)carrier * (int32_t)win) >> 15);
     }
     }
 }
@@ -912,7 +1032,7 @@ static void wt_eval_display_frame(uint32_t table_id, uint32_t frame_q7, uint32_t
     wt_scan();
     for (i = 0; i < n; i++) {
         uint32_t ph = (uint32_t)(((uint64_t)i << 32) / n);
-        uint32_t pw = (warp >= 11u && warp <= 14u) || warp >= 20u ? ph : wt_warp(warp, ph, warp_amt);
+        uint32_t pw = (warp >= 11u && warp <= 14u) || (warp >= 20u && warp <= 25u) ? ph : wt_warp(warp, ph, warp_amt);
         int32_t s = wt_read_osc(table_id, pw, frame_q7 & 127u, WT_HARM, 1u);
         s = wt_warp_amp(warp, ph, warp_amt, s);
         out[i] = (int16_t)wt_clamp_i(s, -32767, 32767);
@@ -1088,6 +1208,29 @@ static inline int32_t wt_filter_tick(const wt_patch_t *wp, const tsvf_t *fc,
         vs->comb_pos = (uint8_t)(w + 1u);
         return y;
     }
+    case 9: {   /* LP 6: 1-pole 6 dB/oct lowpass */
+        int32_t g = wt_clamp_i(fc->a2, 16, 8191);
+        vs->f1a = wt_clamp_i(vs->f1a + (int32_t)(((int64_t)(d - vs->f1a) * g) >> 13), -150000, 150000);
+        return vs->f1a;
+    }
+    case 10: {  /* ALLPASS: 1-pole dispersive TPT allpass */
+        int32_t g = wt_clamp_i(fc->a2, 16, 8191);
+        int32_t lp = vs->f1a + (int32_t)(((int64_t)(d - vs->f1a) * g) >> 13);
+        vs->f1a = wt_clamp_i(2 * lp - vs->f1a, -150000, 150000);
+        return wt_clamp_i(2 * lp - d, -32767, 32767);
+    }
+    case 11: {  /* FLANGE: LFO-modulated short feedback delay reusing wt_comb[part] */
+        uint32_t mod = (uint32_t)(osc_sine(wt_free_lfo[part][0] << 1) + 32768);
+        uint32_t dl = 6u + ((mod * 32u) >> 16);
+        uint32_t w = vs->comb_pos & (WT_COMB_LEN - 1u);
+        uint32_t r = (w + WT_COMB_LEN - dl) & (WT_COMB_LEN - 1u);
+        int32_t tap = (int32_t)wt_comb[part][r];
+        int32_t fb_q8 = 48 + ((res * 128) >> 7);   /* strictly < 0.70 */
+        int32_t y = softclip(d + ((tap * fb_q8) >> 8));
+        wt_comb[part][w] = (int16_t)wt_clamp_i(y, -32767, 32767);
+        vs->comb_pos = (uint8_t)(w + 1u);
+        return (d + y) >> 1;
+    }
     default:    /* MG LP 12 */
         return tsvf_lp(fc, d, &vs->f1a, &vs->f1b);
     }
@@ -1097,10 +1240,18 @@ static inline int32_t wt_filter_tick(const wt_patch_t *wp, const tsvf_t *fc,
 static void wt_block(track_t *t)
 {
     uint32_t tr = wt_part(t), k;
+    int32_t cx = wt_chaos_x[tr], cy = wt_chaos_y[tr], nx, ny;
     wt_scan();
     wt_sync_from_e(t);
     for (k = 0; k < 2u; k++)
         wt_free_lfo[tr][k] += ((uint32_t)(wt_patch[tr].lfo_rate[k] + 1u) << 18) * CTL;
+    if (!cx && !cy) { cx = 1327; cy = -811; }
+    nx = cx + ((cy * 9) >> 6) - ((cx * 3) >> 7);
+    ny = cy + ((cx * (2048 - (cx >> 1))) >> 13) - ((cy * 5) >> 6);
+    if (nx > 4096) nx = 8192 - nx; else if (nx < -4096) nx = -8192 - nx;
+    if (ny > 4096) ny = 8192 - ny; else if (ny < -4096) ny = -8192 - ny;
+    wt_chaos_x[tr] = wt_clamp_i(nx, -4096, 4096);
+    wt_chaos_y[tr] = wt_clamp_i(ny, -4096, 4096);
 }
 
 static void wt_note_on(track_t *t, voice_t *v)
@@ -1143,9 +1294,9 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
     int32_t lfo1 = wt_lfo_tick_block(vs, wp, 0u, tr, n);           /* -4096..4096 */
     int32_t lfo2 = wt_lfo_tick_block(vs, wp, 1u, tr, n);           /* -4096..4096 */
 
-    /* Accumulate modulation offsets for destinations 1..7. */
-    int32_t mod_cut = 0, mod_pos_a = 0, mod_pos_b = 0, mod_warp = 0;
-    int32_t mod_pitch = 0, mod_res = 0, mod_lvl = 0;
+    /* Accumulate modulation offsets for destinations 1..9. */
+    int32_t mod_cut = 0, mod_pos_a = 0, mod_pos_b = 0, mod_warp = 0, mod_warp_b = 0;
+    int32_t mod_pitch = 0, mod_res = 0, mod_lvl = 0, mod_pan = 0;
     int32_t srcs[WT_NMOD_SRC];
     srcs[0] = 0;
     srcs[1] = env2;                                                /* ENV2 0..4096 */
@@ -1155,6 +1306,8 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
     srcs[5] = ((int32_t)v->note - 60) * 64;                        /* NOTE centered at C4 */
     srcs[6] = (int32_t)v->mrnd >> 3;                               /* RAND */
     srcs[7] = (int32_t)t->mw * 32;                                 /* MODW */
+    srcs[8] = wt_chaos_x[tr];                                      /* CHAOS -4096..4096 */
+    srcs[9] = wt_clamp_i((m->pitch16 - ((int32_t)v->note << 4)) << 4, -4096, 4096); /* BEND */
 
     /* Direct LFO 1 & 2 destinations. */
     for (i = 0; i < 2u; i++) {
@@ -1167,6 +1320,8 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
         case 5: mod_pitch += dv >> 6; break;
         case 6: mod_res += dv >> 6; break;
         case 7: mod_lvl += dv >> 6; break;
+        case 8: mod_warp_b += dv >> 5; break;
+        case 9: mod_pan += dv >> 6; break;
         }
     }
     /* 4 mod matrix slots. */
@@ -1184,6 +1339,8 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
         case 5: mod_pitch += dv >> 6; break;
         case 6: mod_res += dv >> 6; break;
         case 7: mod_lvl += dv >> 6; break;
+        case 8: mod_warp_b += dv >> 5; break;
+        case 9: mod_pan += dv >> 6; break;
         }
     }
 
@@ -1195,7 +1352,7 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
     uint32_t warp_a = wp->a_warp;
     uint32_t warp_b = wp->b_warp;
     uint32_t wamt_a = (uint32_t)wt_clamp_i((int32_t)wp->a_warp_amt + ((m->shape - (64 << 8)) >> 8) + mod_warp, 0, 127);
-    uint32_t wamt_b = (uint32_t)wt_clamp_i((int32_t)wp->b_warp_amt + mod_warp, 0, 127);
+    uint32_t wamt_b = (uint32_t)wt_clamp_i((int32_t)wp->b_warp_amt + mod_warp + mod_warp_b, 0, 127);
 
     /* Pitch increments for OSC A, OSC B, SUB. */
     int32_t p16_a = m->pitch16 + (int32_t)wp->a_oct * 192 + (int32_t)wp->a_semi * 16 + ((int32_t)wp->a_fine >> 2) + mod_pitch;
@@ -1233,12 +1390,12 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
     int32_t sub_dir = (wp->flags & 2u) != 0u;
     int32_t det_a = (int32_t)wp->a_detune * 4;
     int32_t det_b = (int32_t)wp->b_detune * 4;
-    int32_t pan_a = (int32_t)wp->a_pan;      /* -64..+63 */
-    int32_t pan_b = (int32_t)wp->b_pan;
+    int32_t pan_a = wt_clamp_i((int32_t)wp->a_pan + mod_pan, -64, 63);      /* -64..+63 */
+    int32_t pan_b = wt_clamp_i((int32_t)wp->b_pan + mod_pan, -64, 63);
     int32_t width_a = (int32_t)wp->a_width;  /* 0..127 */
     int32_t blend_a = (int32_t)wp->a_blend;  /* 0..127: higher favours center voice */
-    uint32_t cross_a = (warp_a >= 11u && warp_a <= 14u) || warp_a >= 20u;
-    uint32_t cross_b = (warp_b >= 11u && warp_b <= 14u) || warp_b >= 20u;
+    uint32_t cross_a = (warp_a >= 11u && warp_a <= 14u) || (warp_a >= 20u && warp_a <= 25u);
+    uint32_t cross_b = (warp_b >= 11u && warp_b <= 14u) || (warp_b >= 20u && warp_b <= 25u);
 
     for (i = 0; i < n; i++) {
         int32_t sub = lvl_s ? wt_sub_osc(wp->sub_shape, vs->ph_sub) : 0;
@@ -1248,13 +1405,13 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
         int32_t mod_a_sig = 0;
         if (warp_a >= 11u && warp_a <= 14u) mod_a_sig = vs->last_b;
         else if (warp_a >= 20u && warp_a <= 22u) mod_a_sig = sub;
-        else if (warp_a >= 23u) mod_a_sig = ns;
+        else if (warp_a >= 23u && warp_a <= 25u) mod_a_sig = ns;
 
         /* Cross-modulation source for OSC B. */
         int32_t mod_b_sig = 0;
         if (warp_b >= 11u && warp_b <= 14u) mod_b_sig = vs->last_a;
         else if (warp_b >= 20u && warp_b <= 22u) mod_b_sig = sub;
-        else if (warp_b >= 23u) mod_b_sig = ns;
+        else if (warp_b >= 23u && warp_b <= 25u) mod_b_sig = ns;
 
         /* ---- OSC A (with unison, blend, stereo width, pan) ---- */
         int32_t a_m = 0, a_s = 0, a_wsum = 0;
@@ -1372,8 +1529,13 @@ static void wt_render_stereo(track_t *t, voice_t *v, int32_t *out, int32_t *side
 #define WT_P2(n, h, mix, sub, off, res, spd, dep, mode) {n, {h, 0, mix, off, sub, 0, res, 0, 0, spd, dep, mode}, \
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define WT_P(n, h, mix, sub, off, res) WT_P2(n, h, mix, sub, off, res, 20, 0, 0)
+#define WT_PF(n, pos, uni, mix, bpos, sub, subsh, res, envf, blvl, lfo, warp, fmod, atk, dec, sus, rel, mono) \
+    {n, {pos, uni, mix, bpos, sub, subsh, res, envf, blvl, lfo, warp, fmod}, \
+     {atk, dec, sus, rel}, (int8_t)((envf) / 2), mono, {0, 0, 0, 0}, 0, 0, 0}
+#define WT_MS(s, d) ((uint8_t)((s) | ((d) << 4)))
 
 static const preset_t WT_PRESETS[] = {
+    /* 0..12: original Stage 6c presets preserved in place */
     WT_P("WT SAW", 64, 127, 0, 64, 40),
     WT_P("WT SQR", 96, 127, 0, 60, 40),
     WT_P("WT BELL", 110, 127, 0, 40, 60),
@@ -1387,7 +1549,163 @@ static const preset_t WT_PRESETS[] = {
     {"WT FOLD", {64, 0, 127, 64, 0, 0, 40, 0, 0, 20, 5, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
     {"WT PWM", {64, 0, 127, 64, 0, 0, 40, 0, 0, 20, 7, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
     {"WT PD FM", {64, 0, 127, 64, 0, 0, 40, 0, 100, 20, 11, 0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    /* 13..31: 19 original GPL-3.0-only presets backed by full 64-byte WT_FACTORY_PATCH[] */
+    WT_PF("WT DEEP SUB", 10, 0, 110, 32, 115, 0, 34, 30, 0, 12, 0, 0, 2, 48, 104, 36, 1),
+    WT_PF("WT ACID 303", 64, 0, 120, 32, 40, 3, 96, 84, 0, 24, 2, 0, 1, 52, 24, 22, 1),
+    WT_PF("WT REESE", 88, 5, 112, 44, 72, 2, 48, 24, 96, 18, 17, 0, 6, 70, 108, 48, 1),
+    WT_PF("WT GROWL", 56, 3, 120, 72, 64, 3, 72, 48, 100, 38, 12, 1, 4, 60, 88, 34, 1),
+    WT_PF("WT FM BASS", 40, 1, 116, 80, 60, 0, 42, 76, 88, 16, 20, 0, 1, 44, 32, 26, 1),
+    WT_PF("WT SUPERSAW", 112, 7, 124, 96, 48, 3, 28, 32, 84, 22, 0, 0, 4, 64, 112, 52, 0),
+    WT_PF("WT SYNC LD", 72, 2, 120, 48, 0, 0, 56, 60, 70, 32, 15, 0, 2, 54, 96, 36, 1),
+    WT_PF("WT CHIP LD", 96, 0, 118, 24, 48, 2, 20, 16, 64, 48, 26, 0, 1, 38, 86, 18, 1),
+    WT_PF("WT VOCAL LD", 58, 2, 116, 84, 32, 0, 62, 28, 72, 26, 18, 4, 6, 68, 104, 44, 0),
+    WT_PF("WT GLASS PD", 44, 4, 104, 92, 28, 0, 38, 24, 90, 10, 4, 0, 72, 84, 96, 92, 0),
+    WT_PF("WT WARM PD", 36, 5, 110, 40, 44, 1, 32, 20, 82, 8, 28, 0, 64, 78, 112, 88, 0),
+    WT_PF("WT CHOIR PD", 72, 6, 106, 64, 20, 0, 44, 18, 96, 14, 27, 0, 80, 92, 108, 96, 0),
+    WT_PF("WT COMB PD", 80, 3, 102, 56, 24, 1, 84, 36, 68, 16, 29, 0, 58, 82, 92, 90, 0),
+    WT_PF("WT PLUCK", 76, 2, 122, 32, 32, 0, 48, 88, 56, 20, 5, 0, 1, 36, 0, 28, 0),
+    WT_PF("WT MARIMBA", 28, 0, 120, 44, 40, 0, 26, 52, 84, 12, 11, 0, 1, 32, 0, 24, 0),
+    WT_PF("WT DIGI EP", 52, 1, 116, 70, 36, 0, 30, 44, 78, 18, 14, 0, 2, 58, 62, 48, 0),
+    WT_PF("WT DRAWBAR", 88, 1, 118, 48, 52, 0, 22, 10, 64, 36, 30, 0, 2, 42, 118, 20, 0),
+    WT_PF("WT FLANGE", 68, 3, 114, 80, 24, 2, 80, 32, 86, 18, 31, 0, 24, 72, 98, 66, 0),
+    WT_PF("WT CHAOS", 64, 2, 112, 64, 32, 1, 66, 42, 92, 30, 23, 2, 8, 66, 84, 60, 0),
 };
+
+static const wt_patch_t WT_FACTORY_PATCH[19] = {
+    /* 13: WT DEEP SUB (SUB HARM + pure sub direct, LP 6) */
+    {1, 3, 13, 10, 0, 0, 1, 20, 80, 40, 0, 0, 0, 0, 110, 0,
+     1, 32, 0, 0, 1, 12, -1, 0, 0, 0, 0, 0, -1, 115, 0, 64, 0,
+     9, 34, 24, 40, 127, 15, 11, 2, 44, 96, 36,
+     {12, 28}, {0, 1}, {0, 1}, {12, 0}, {40, 0}, {1, 2},
+     {WT_MS(1, 1), WT_MS(4, 7), 0, 0}, {24, 20, 0, 0}},
+    /* 14: WT ACID 303 (ACID table + BEND+ + ACID ladder) */
+    {1, 1, 5, 64, 2, 72, 1, 24, 75, 64, 0, 0, 0, 0, 120, 0,
+     2, 32, 0, 0, 1, 16, -1, 0, 0, 0, 0, 3, -1, 40, 0, 80, 0,
+     6, 96, 78, 64, 127, 42, 15, 1, 38, 12, 20,
+     {24, 40}, {2, 0}, {1, 0}, {18, 0}, {0, 0}, {1, 2},
+     {WT_MS(1, 1), WT_MS(4, 1), WT_MS(1, 4), 0}, {52, 28, 30, 0}},
+    /* 15: WT REESE (SUPERSAW + ANALOG -12st, wide unison, MG LP 24) */
+    {1, 1, 12, 88, 17, 64, 6, 68, 56, 120, -1, 0, -6, 0, 112, 64,
+     2, 44, 2, 48, 3, 52, -1, 0, 7, 0, 96, 2, -2, 72, 1, 64, 12,
+     1, 48, 52, 72, 127, 12, 15, 6, 70, 108, 48,
+     {18, 28}, {0, 1}, {0, 0}, {32, 24}, {20, 30}, {1, 2},
+     {WT_MS(2, 2), WT_MS(3, 9), WT_MS(7, 1), 0}, {34, 28, 40, 0}},
+    /* 16: WT GROWL (FORMANT + FM(B) + ACID filter) */
+    {1, 1, 3, 56, 12, 92, 4, 44, 70, 104, -1, 0, 0, 0, 120, 32,
+     15, 72, 0, 0, 2, 32, 0, 0, 4, 0, 100, 3, -1, 64, 4, 72, 18,
+     1, 72, 64, 58, 127, 24, 15, 4, 60, 88, 34,
+     {38, 16}, {1, 2}, {1, 0}, {64, 42}, {16, 0}, {2, 1},
+     {WT_MS(2, 4), WT_MS(1, 3), WT_MS(3, 6), 0}, {48, 32, 24, 0}},
+    /* 17: WT FM BASS (FM BELL + FM(SUB) + MG LP 24) */
+    {1, 1, 4, 40, 20, 88, 2, 24, 80, 72, -1, 0, 0, 0, 116, 16,
+     13, 80, 14, 60, 1, 16, 0, 7, 0, 0, 88, 0, -1, 60, 0, 96, 0,
+     1, 42, 48, 44, 127, 38, 15, 1, 34, 20, 22,
+     {16, 32}, {6, 0}, {2, 1}, {28, 0}, {0, 0}, {4, 1},
+     {WT_MS(1, 4), WT_MS(1, 1), WT_MS(4, 4), 0}, {44, 40, 30, 0}},
+    /* 18: WT SUPERSAW (SUPERSAW 8-uni + ANALOG, wide stereo, LP 12) */
+    {1, 1, 12, 112, 0, 0, 8, 76, 62, 127, 0, 0, -4, -12, 124, 96,
+     2, 96, 0, 0, 4, 56, 0, 0, 5, 12, 84, 3, -1, 48, 0, 110, 14,
+     0, 28, 24, 48, 127, 16, 15, 4, 64, 112, 52,
+     {22, 14}, {0, 1}, {0, 0}, {14, 18}, {24, 24}, {5, 9},
+     {WT_MS(1, 1), WT_MS(3, 2), WT_MS(7, 1), 0}, {24, 22, 36, 0}},
+    /* 19: WT SYNC LD (RESO SWP + SYNC WIN + MG LP 24) */
+    {1, 1, 16, 72, 15, 84, 3, 42, 72, 96, 0, 0, 0, 0, 120, 32,
+     2, 48, 1, 64, 2, 24, 1, 0, 3, 0, 70, 0, -1, 0, 0, 96, 0,
+     1, 56, 40, 36, 127, 30, 15, 2, 54, 96, 36,
+     {32, 48}, {0, 0}, {1, 2}, {22, 34}, {10, 0}, {5, 4},
+     {WT_MS(1, 4), WT_MS(9, 5), WT_MS(7, 2), 0}, {36, 48, 30, 0}},
+    /* 20: WT CHIP LD (BIT STEP + RMAP 4SAW + SQR sub) */
+    {1, 1, 14, 96, 26, 68, 1, 16, 80, 64, 0, 0, 0, 0, 118, 0,
+     6, 24, 10, 72, 1, 20, 1, 0, 0, 0, 64, 2, -1, 48, 6, 84, 16,
+     0, 20, 18, 0, 127, 8, 15, 1, 28, 64, 18,
+     {48, 92}, {4, 5}, {1, 0}, {18, 22}, {0, 0}, {5, 3},
+     {WT_MS(2, 2), WT_MS(3, 5), 0, 0}, {28, 12, 0, 0}},
+    /* 21: WT VOCAL LD (VOCAL AI + FORMANT + NOTCH) */
+    {1, 1, 10, 58, 18, 56, 3, 38, 70, 100, 0, 0, 0, -8, 116, 40,
+     3, 84, 18, 44, 2, 28, 0, 0, 4, 8, 72, 0, -1, 32, 1, 88, 10,
+     4, 62, 22, 32, 127, 14, 15, 6, 68, 104, 44,
+     {26, 18}, {0, 1}, {0, 1}, {52, 40}, {24, 20}, {2, 3},
+     {WT_MS(1, 2), WT_MS(7, 3), WT_MS(9, 1), 0}, {26, 32, 28, 0}},
+    /* 22: WT GLASS PD (HARMONIC + METALLIC, MIRR, ALLPASS) */
+    {1, 1, 9, 44, 4, 60, 5, 48, 64, 120, 0, 0, -3, -20, 104, 96,
+     11, 92, 5, 36, 3, 44, 1, 0, 5, 20, 90, 0, -1, 28, 0, 104, 16,
+     10, 38, 10, 24, 100, 12, 15, 72, 84, 96, 92,
+     {10, 15}, {0, 1}, {0, 0}, {46, 38}, {48, 40}, {2, 3},
+     {WT_MS(2, 9), WT_MS(3, 1), WT_MS(1, 2), 0}, {32, 28, 30, 0}},
+    /* 23: WT WARM PD (ANALOG + RMAP KNEE, wide unison, LP 6) */
+    {1, 1, 2, 36, 28, 44, 6, 54, 66, 124, 0, 0, -5, -14, 110, 112,
+     1, 40, 2, 32, 3, 38, 0, 0, 6, 14, 82, 1, -1, 44, 2, 64, 12,
+     9, 32, 16, 56, 127, 10, 15, 64, 78, 112, 88,
+     {8, 12}, {0, 1}, {0, 0}, {28, 22}, {44, 44}, {1, 2},
+     {WT_MS(2, 9), WT_MS(3, 4), WT_MS(1, 1), 0}, {24, 20, 22, 0}},
+    /* 24: WT CHOIR PD (VOCAL AI + HARMONIC + RMAP 4TRI, MG LP 12) */
+    {1, 1, 10, 72, 27, 42, 7, 58, 60, 127, 0, 0, -4, -18, 106, 120,
+     9, 64, 18, 36, 4, 46, 0, 0, 4, 18, 96, 0, -1, 20, 1, 80, 22,
+     0, 44, 12, 48, 127, 9, 15, 80, 92, 108, 96,
+     {14, 9}, {1, 0}, {0, 0}, {40, 32}, {48, 36}, {2, 3},
+     {WT_MS(2, 9), WT_MS(3, 8), WT_MS(7, 1), 0}, {22, 26, 24, 0}},
+    /* 25: WT COMB PD (FOLD + RMAP PEAK, COMB- rejects DC build-up) */
+    {1, 1, 8, 80, 29, 54, 4, 46, 70, 116, 0, 0, 0, -16, 102, 80,
+     15, 56, 4, 40, 2, 36, 1, 0, 3, 16, 68, 1, -1, 24, 0, 96, 24,
+     8, 72, 16, 30, 108, 18, 15, 58, 82, 92, 90,
+     {16, 22}, {0, 5}, {0, 0}, {36, 28}, {32, 48}, {2, 9},
+     {WT_MS(1, 2), WT_MS(3, 6), WT_MS(2, 3), 0}, {28, 22, 26, 0}},
+    /* 26: WT PLUCK (BASIC + FOLD, snappy ENV2, MG LP 24) */
+    {1, 1, 1, 76, 5, 56, 3, 30, 76, 92, 0, 0, 0, 0, 122, 16,
+     13, 32, 0, 0, 2, 22, 1, 0, 2, 0, 56, 0, -1, 32, 0, 108, 20,
+     1, 48, 22, 20, 127, 44, 15, 1, 26, 0, 20,
+     {20, 34}, {0, 6}, {1, 2}, {0, 20}, {0, 16}, {1, 2},
+     {WT_MS(1, 1), WT_MS(4, 1), WT_MS(1, 4), 0}, {50, 34, 24, 0}},
+    /* 27: WT MARIMBA (METALLIC + FM(B), snappy wooden decay) */
+    {1, 1, 11, 28, 11, 52, 1, 18, 80, 64, 0, 0, 0, 0, 120, 0,
+     1, 44, 0, 0, 1, 12, 1, 12, 0, 0, 84, 0, -1, 40, 2, 72, 14,
+     0, 26, 12, 24, 127, 26, 15, 1, 22, 0, 18,
+     {12, 28}, {6, 0}, {2, 1}, {18, 0}, {0, 0}, {4, 1},
+     {WT_MS(1, 4), WT_MS(4, 7), WT_MS(5, 1), 0}, {32, 28, 18, 0}},
+    /* 28: WT DIGI EP (FM BELL + RM(B), warm MG LP 12) */
+    {1, 1, 4, 52, 14, 48, 2, 26, 78, 88, 0, 0, 0, -6, 116, 8,
+     1, 70, 0, 0, 2, 20, 1, 0, 2, 6, 78, 0, -1, 36, 0, 96, 8,
+     0, 30, 14, 28, 127, 22, 15, 2, 52, 48, 42,
+     {18, 24}, {0, 1}, {0, 1}, {18, 16}, {16, 0}, {9, 2},
+     {WT_MS(4, 1), WT_MS(4, 4), WT_MS(1, 2), 0}, {36, 26, 24, 0}},
+    /* 29: WT DRAWBAR (ORGAN + RMAP HOLD, slow vibrato) */
+    {1, 1, 7, 88, 30, 44, 2, 18, 82, 80, 0, 0, 0, 0, 118, 0,
+     7, 48, 0, 0, 2, 14, 1, 7, 0, 0, 64, 0, -1, 52, 1, 64, 10,
+     0, 22, 20, 32, 127, 5, 15, 2, 42, 118, 20,
+     {36, 20}, {0, 1}, {0, 0}, {24, 18}, {0, 16}, {9, 5},
+     {WT_MS(7, 2), WT_MS(2, 9), 0, 0}, {32, 20, 0, 0}},
+    /* 30: WT FLANGE (WAVEFOLD + RMAP SQR + FLANGE filter) */
+    {1, 1, 15, 68, 31, 48, 4, 44, 68, 118, 0, 0, -4, -14, 114, 64,
+     12, 80, 15, 42, 2, 34, 0, 0, 4, 14, 86, 2, -1, 24, 0, 100, 18,
+     11, 80, 28, 36, 116, 16, 15, 24, 72, 98, 66,
+     {18, 14}, {0, 1}, {0, 0}, {34, 26}, {32, 28}, {2, 9},
+     {WT_MS(2, 4), WT_MS(3, 8), WT_MS(7, 6), 0}, {30, 28, 26, 0}},
+    /* 31: WT CHAOS (FM(NOIS) + CHAOS mod source across CUTOFF/WT A/WARP B/PAN) */
+    {1, 1, 10, 64, 23, 52, 3, 40, 72, 112, 0, 0, 0, 0, 112, 48,
+     16, 64, 26, 56, 2, 36, 0, 7, 3, 0, 92, 1, -1, 32, 3, 92, 42,
+     2, 66, 36, 40, 112, 21, 15, 8, 66, 84, 60,
+     {30, 22}, {5, 6}, {0, 1}, {28, 24}, {24, 20}, {1, 2},
+     {WT_MS(8, 1), WT_MS(8, 2), WT_MS(8, 8), WT_MS(8, 9)}, {44, 38, 32, 36}},
+};
+
+static void wt_track_loaded(track_t *t)
+{
+    uint32_t tr;
+    if (!t || (t->eng_req % NENGINES) != ENGI_WTABLE)
+        return;
+    tr = wt_part(t);
+    if (t->preset >= 13u && t->preset < NELEM(WT_PRESETS)) {
+        memcpy(&wt_patch[tr], &WT_FACTORY_PATCH[t->preset - 13u], WT_PATCH_SIZE);
+        wt_patch_clamp(&wt_patch[tr]);
+        wt_mirror_to_e(t);
+        wt_pgen[tr]++;
+    } else {
+        wt_patch_init_default(&wt_patch[tr]);
+        wt_e_valid[tr] = 0u;
+        wt_sync_from_e(t);
+        wt_pgen[tr]++;
+    }
+}
 
 /* Keep edit[0..7] labels identical to plugin/StudioKEYS/DeskParams.h kParams_WTABLE[] */
 static const engine_t ENG_WT = {
@@ -1405,7 +1723,7 @@ static const engine_t ENG_WT = {
         {"ENV>F", F_PCT, 0, 127, 0, 0, 0},           /* E7 */
         {"B LVL", F_PCT, 0, 127, 127, 0, 0},         /* E8 */
         {"LFO SPD", F_PCT, 0, 127, 20, 0, 0},        /* E9 */
-        {"WARP", F_ENUM, 0, 25, 0, N_WT_WARP, 0},    /* E10 (26 modes) */
+        {"WARP", F_ENUM, 0, 31, 0, N_WT_WARP, 0},    /* E10 (32 modes) */
         {"FMODE", F_ENUM, 0, 19, 0, N_WT_FMODE, 0},  /* E11 */
     },
     .presets = WT_PRESETS,
