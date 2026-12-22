@@ -586,37 +586,24 @@ EXPORT uint32_t web_dim_level(void) { return web_dim_lo; }
 EXPORT uint32_t web_breath_buttons(void) { return led_buttons(fm1_led_breath); }   /* #119: dark .. ~60 % of lit */
 EXPORT uint32_t web_breath_keys(void) { return led_keys(fm1_led_breath); }
 
-/* for the bench (host/native_check.c), a heavy song straight into the tracks (as hostsim's
- * renders set them): T1 FM6 PAD, T2 PHYS DRONE STRING (SYMP), T3 GRAIN CLOUD PAD, 4-note chords on all 16
- * steps, held; T4 DRUM, kick snare and hats. PLAY is the page's (or the test's) to press */
+/* for the bench (host/native_check.c), a heavy patch straight into the track (as hostsim's renders set
+ * them): POLY, full sustain, a 4-note chord held, and every send up so the bus stage runs too. It used to
+ * be four parts (FM6 PAD, PHYS drone, GRAIN cloud, DRUM) with their chords written into the steps and
+ * PLAY advancing them; the instrument runs one patch and has no steps, so the load is now notes that are
+ * simply down. PLAY remains the page's (or the test's) to press */
 EXPORT void web_test_heavy(void)
 {
-    static const uint8_t ENG[3][2] = {{12, 4}, {ENGI_PHYS, 7}, {8, 0}};
-    static const uint8_t CH[4][4] = {{48, 55, 60, 64}, {45, 52, 57, 60}, {41, 48, 53, 57}, {43, 50, 55, 59}};
-    uint32_t p, i;
-    for (p = 0; p < 3u; p++) {
-        track_t *t = &trk[p];
-        host_preset(t, ENG[p][0], ENG[p][1]);
-        t->p[P_VOICE] = V_POLY;
-        t->p[P_SUS] = 127;
-        for (i = 0; i < 16u; i++) {
-            uint8_t n[4], k;
-            for (k = 0; k < 4u; k++)
-                n[k] = (uint8_t)(CH[i / 4u][k] + 12u * p);
-            put_step(t, i, 4, n, ST_NOTE, 0);
-        }
-    }
-    host_drums(&trk[3]);
-    for (i = 0; i < 16u; i++) {
-        uint8_t n[4];
-        uint32_t k = 0;
-        if (i % 4u == 0u)
-            n[k++] = 36;
-        if (i == 4u || i == 12u)
-            n[k++] = 38;
-        n[k++] = i % 2u ? 42 : 46;
-        put_step(&trk[3], i, k, n, ST_NOTE, 0);
-    }
+    static const uint8_t CH[4] = {48, 55, 60, 64};
+    track_t *t = &trk[0];
+    uint32_t i;
+    host_preset(t, 8, 0);                                          /* GRAIN CLOUD PAD, the heaviest of the three */
+    t->p[P_VOICE] = V_POLY;
+    t->p[P_SUS] = 127;
+    t->p[P_REL] = 127;
+    t->p[P_CHOR] = t->p[P_DLY] = t->p[P_REV] = 96;                 /* the chorus, delay and reverb buses all fed */
+    t->p[P_DIST] = 40;
+    for (i = 0; i < 4u; i++)
+        trk_note_on(t, CH[i], 110);
     ui.force = 1;
 }
 
