@@ -536,6 +536,11 @@ else
     fail=$((fail + 1))
 fi
 
+# the Virus desk's page logic (VirusDeskLogic.h) on the generated TI model: ranges, page runs,
+# the Easy Edit, the sparse byte lookup and the page gathering.
+c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -o "$OUT/virus_desk_test" tests/virus_desk_test.cpp
+run "VA desk: the TI model's ranges and pages, the Easy Edit, PageBytes" "$OUT/virus_desk_test"
+
 # editor_va.c: the ANALOG (InfeKt) patch over the editor link, both builds - the 512-byte 7-bit
 # packing round-trips (and the high byte survives) with the engine in, and rc 3 without it.
 cc -O1 -w -DSKM_INFECT=1 -Ifirmware/src -o "$OUT/editor_va_1" tests/editor_va_test.c

@@ -6,11 +6,11 @@
 #include "EngineDeskUI.h"
 #include "SkMint.h"
 #include "SkPanelControls.h"
-#include "VirusParams.gen.h"
+#include "VirusDeskLogic.h"
 
-#include <array>
+#include <algorithm>
 #include <cstdio>
-#include <functional>
+#include <string>
 
 /** The OsTIrus-style multi-page editor for ANALOG: the 256-byte Virus patch is the unit of state,
  *  and every page is the upstream's own parameter grouping (VirusParams.gen.h, from
@@ -21,31 +21,6 @@ namespace skvirus {
 using namespace iplug;
 using namespace igraphics;
 
-/** The patch and what to do when it moves. Owned by the editor (it survives desk rebuilds). */
-struct DeskState
-{
-  std::array<uint8_t, 256> patch {};
-  int page = 0;
-  std::function<void()> onEdit;      /* a byte changed: push it (engine, editor link) */
-  std::function<void(int)> onPage;   /* the page changed: the owner rebuilds (never from a handler) */
-};
-
-/** The OsTIrus entry of a byte, or null (A38 and B122 have none). */
-inline const TIParam* FindTIParam(int byte)
-{
-  for (int i = 0; i < kTIParamCount; ++i)
-    if (kTIParams[i].byte == byte) return &kTIParams[i];
-  return nullptr;
-}
-
-/** Page 0: the old Easy Edit's bytes, in its order (WAVE, DETUNE, MIX, SUB, CUTOFF, RESO, DRIVE,
- *  KEYTRK, then ATK, DEC, SUS, REL), so the familiar page is still one page away. */
-inline const int* EasyBytes(int* n)
-{
-  static const int kEasy[] = {17, 26, 33, 37, 40, 42, 49, 46, 59, 60, 61, 63};
-  *n = (int) (sizeof kEasy / sizeof kEasy[0]);
-  return kEasy;
-}
 
 /** One patch byte: a knob that reads and writes DeskState::patch and reports the change. */
 class SkPatchKnob final : public IControl
@@ -160,19 +135,8 @@ inline void AttachVirusDesk(const std::function<void(IControl*)>& attach,
 
   // Right: the page's knobs, 4 x 4
   const IRECT grid = body.GetReducedFromLeft(body.W() * 0.24f).GetPadded(-3.f);
-  int nEasy = 0;
-  const int* easy = EasyBytes(&nEasy);
   int bytes[16];
-  int nb = 0;
-  if (st.page == 0) {
-    for (int i = 0; i < nEasy && nb < 16; ++i) bytes[nb++] = easy[i];
-  } else {
-    const TIPage& pg = kTIPages[st.page - 1];
-    for (int r = 0; r < pg.nruns && nb < 16; ++r) {
-      const int16_t* run = kTIPageRuns[pg.runs0 + r];
-      for (int b = run[0]; b <= run[1] && nb < 16; ++b) bytes[nb++] = b;
-    }
-  }
+  const int nb = PageBytes(st, bytes, 16);
   for (int i = 0; i < nb; ++i) {
     const IRECT cell = grid.GetGridCell(i, 4, 4).GetPadded(-4.f);
     const TIParam* p = FindTIParam(bytes[i]);
