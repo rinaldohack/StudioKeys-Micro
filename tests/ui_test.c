@@ -6113,6 +6113,9 @@ static int test_wt_loaded(void)
         wt_render(t, v, hi, 16, &m);
         bad += check("WT band-limiting: the render's harmonic count follows the pitch",
                      (32768u / (0x50000000u >> 16)) == 1u && memcmp(lo, hi, sizeof lo) != 0);
+        /* a warp that squeezes the wave caps the harmonics further (the host's WarpHarmCap) */
+        bad += check("WT band-limiting: the warp's cap is 1 unwarped, deeper for a repeating warp",
+                     wt_warp_cap(0u, 127u) == 1u && wt_warp_cap(1u, 127u) >= 2u);
     }
     memset(slot, 0, 512 + 2 * 2048);
     smp_user_gen++;

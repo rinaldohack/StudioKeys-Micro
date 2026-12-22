@@ -203,6 +203,23 @@ static inline int32_t wt_lfo(voice_t *v, uint32_t rate_q16, uint32_t shape)
     }
 }
 
+/* the highest harmonic a warp keeps below the rate's half (the host's WarpHarmCap, fixed point):
+ * warp w of amt 0..127 at phase x Q32, the read position's slope between x and x + 1/64 cycle.
+ * A warp that squeezes the wave (SYNC at full amount reads 2x) folds its upper harmonics unless
+ * the oscillator stops at this one. 64 steps of 64-bit maths, once per block, not per sample */
+static uint32_t wt_warp_cap(uint32_t w, uint32_t amt)
+{
+    uint32_t x, mx = 0;
+    for (x = 0; x < 64u; x++) {
+        const uint32_t a = x << 26, b = a + (1u << 26);   /* 1/64 of a cycle apart */
+        const int32_t d = (int32_t)(wt_warp(w, b, amt) - wt_warp(w, a, amt));   /* wraps by definition */
+        const uint32_t s = d < 0 ? (uint32_t)0 - (uint32_t)d : (uint32_t)d;
+        mx = s > mx ? s : mx;
+    }
+    mx = (mx + (1u << 25)) >> 26;                           /* Q32 -> whole cycles per cycle, rounded */
+    return mx < 1u ? 1u : mx;
+}
+
 static void wt_note_on(track_t *t, voice_t *v)
 {
     (void)t;
@@ -232,8 +249,10 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     const uint32_t binc = tuned_inc((uint32_t)clamp(m->pitch16 + (int32_t)p[P_E3] +
                                                    ((m->shape - (64 << 8)) >> 4), 0, 2047));
     /* the harmonic cap: a cycle is 65536 / (inc >> 16) samples, so harmonic k (k cycles a cycle)
-     * stays below the rate's half while k < half that; inc >> 16 of 0: an untuned voice */
-    uint32_t nh = (m->inc >> 16) ? 32768u / (m->inc >> 16) : WT_HARM;
+     * stays below the rate's half while k < half that; inc >> 16 of 0: an untuned voice.
+     * A warp that squeezes the wave raises the read's slope, so its cap divides this one */
+    const uint32_t wcap = wt_warp_cap((uint32_t)p[P_E10], 127u);
+    uint32_t nh = (m->inc >> 16) ? 32768u / (m->inc >> 16) / wcap : WT_HARM;
     nh = nh < 1u ? 1u : nh > WT_HARM ? WT_HARM : nh;   /* the fundamental always plays */
     cut = clamp(cut, 0, 127 << 8);
     tsvf_coef(&fc, cut, (int32_t)p[P_E6]);
