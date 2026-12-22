@@ -146,6 +146,24 @@ int main(void)
         printf("s16: %s\n", ok && loud ? "matches the float render" : ok ? "SILENT" : "MISMATCH");
         if (!ok || !loud) fail = 1;
     }
+    /* sy_note_voices: the voices a note takes (the patch's unison count, the governor's floor), and
+     * a note-on really starts that many */
+    {
+        uint8_t u[256];
+        int n, started;
+        float l[SY_BLOCK], r[SY_BLOCK];
+        int blk;
+        sy_init(&A, 44100.f);
+        memcpy(u, INIT_PATCH, sizeof u);
+        u[97] = 2;                                   /* UNISON = 2: three voices a note */
+        sy_load_patch(&A, u);
+        n = sy_note_voices(&A);
+        sy_midi(&A, 0x90, 60, 100);
+        for (blk = 0; blk < 4; blk++) sy_render(&A, l, r, 0, 0);
+        started = sy_voices_active(&A);
+        printf("note voices: asked %d, started %d\n", n, started);
+        if (!(n == 3 && started == 3)) { printf("FAIL: note voices (%d asked, %d started)\n", n, started); fail = 1; }
+    }
     printf(fail ? "FAILED\n" : "PASS\n");
     return fail;
 }
