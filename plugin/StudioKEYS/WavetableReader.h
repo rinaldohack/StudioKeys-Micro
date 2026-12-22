@@ -452,7 +452,7 @@ struct Adsr
       case Release: level -= rate / (r * rate + 1); if (level <= 0) { level = 0; stage = Idle; } break;
       default: level = 0;
     }
-    return level;
+    return Out();                                    // the stage's curve bends what a caller hears
   }
   /** the level with the curve applied, for a caller that reads it (not the raw ramp) */
   float Out() const { return Shape(level); }

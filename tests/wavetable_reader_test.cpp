@@ -862,6 +862,17 @@ int main()
     sy.aCurve = 2;
     check("  the S curve is symmetric around its middle",
           std::abs(sy.Shape(0.5f) - 0.5f) < 1e-6f && std::abs(sy.Shape(0.25f) + sy.Shape(0.75f) - 1.f) < 1e-6f);
+    {   // Tick returns the curved level: an exp release sits below the linear one at the same point
+      skwt::Adsr la, ea;
+      la.r = ea.r = 1.f;
+      ea.rCurve = 1;
+      la.NoteOn(); ea.NoteOn();
+      la.level = ea.level = 1.f;
+      la.stage = ea.stage = skwt::Adsr::Sustain;
+      la.NoteOff(); ea.NoteOff();
+      const float ll = la.Tick(1.f), el = ea.Tick(1.f);
+      check("  Tick applies the stage's curve", el < ll && ll > 0.f);
+    }
   }
 
   {   // a slot's destination: PITCH bends the osc, FRAME moves the table, LEVEL the amp
