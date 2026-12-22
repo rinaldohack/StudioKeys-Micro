@@ -755,6 +755,21 @@ int main()
     check("fx: BUS MERGE blends (0 all dry, 1 all aux), AUX IN THRU sums, SPLIT blends, OFF bypasses",
           std::abs(all_dry - 0.2f) < 1e-6f && std::abs(all_aux + 0.6f) < 1e-6f &&
           std::abs(joined + 0.4f) < 1e-6f && std::abs(split + 0.2f) < 1e-6f && std::abs(bypassed - 0.2f) < 1e-6f);
+    {   // MIX and LEVEL: 0 mix is the dry signal, a halved level halves it
+      skwt::FxRack mx;
+      mx.slot[0].module = skwt::FxModule::Distortion;
+      mx.slot[0].on = true;
+      mx.slot[0].move = 1.f;
+      mx.slot[0].mix = 0.f;
+      const float dry = mx.Run(0.3f);
+      mx.slot[0].mix = 1.f;
+      mx.slot[0].level = 0.5f;
+      const float half = mx.Run(0.3f);
+      mx.slot[0].level = 1.f;
+      const float full = mx.Run(0.3f);
+      check("fx: MIX 0 is dry, LEVEL scales the slot",
+            std::abs(dry - 0.3f) < 1e-6f && full != dry && std::abs(half - full * 0.5f) < 1e-6f);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;

@@ -579,6 +579,8 @@ struct FxSlot
   enum Mode : uint8_t { Off, Thru, Split };   // AUX INPUT / BUS MERGE: how the two chains combine
   FxModule module = FxModule::None;
   float move = 0.5f;      // the amount, 0..1 (each module reads it its own way)
+  float mix = 1.f;       // MIX: dry vs the effect's output
+  float level = 1.f;     // LEVEL: the slot's output trim
   Mode mode = Thru;
   bool on = false;
   void MoveUp(FxSlot& above) { const FxSlot t = above; above = *this; *this = t; }   // MOVE: swap with the slot above
@@ -599,8 +601,14 @@ struct FxRack
   float Run(float x, float aux = 0.f)
   {
     for (FxSlot& s : slot)
-      if (s.on && s.module != FxModule::None)
-        x = One(s, x, aux);
+      if (s.on && s.module != FxModule::None) {
+        float y = One(s, x, aux);
+        if (s.module != FxModule::AuxIn && s.module != FxModule::BusMerge) {   // MIX and LEVEL
+          y = x + (y - x) * s.mix;                    // the effect's share of the signal
+          y *= s.level;                              // its output trim
+        }
+        x = y;
+      }
     return x;
   }
   static float One(FxSlot& s, float x, float aux)
