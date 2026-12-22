@@ -367,6 +367,7 @@ static int ed_flash_stop(void)
 #include "editor_fm6.c"
 #include "editor_menu.c"
 #include "editor_va.c"
+#include "editor_wt.c"
 
 static void ed_motion_reply(uint32_t k, uint32_t rc)
 {
@@ -431,6 +432,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
     if (ed_fm6_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_menu_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_va_args(cmd, na)) { ed_va_handle(cmd, a); ed_send(); return; }
+    if (ed_wt_args(cmd, na)) { ed_wt_handle(cmd, a); ed_send(); return; }
     switch (cmd) {
     case ED_MOTION: {
         track_t *t = &trk[a[0]]; uint32_t rc = 0;
