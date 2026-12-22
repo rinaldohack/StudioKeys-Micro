@@ -429,6 +429,16 @@ int main(void)
                      st_save(OBJ_UPVA, &va_bank, sizeof va_bank) == 0);
         bad += check("  OBJ_UPVA st_load restores the saved bank",
                      st_load(OBJ_UPVA, &va_bank, sizeof va_bank) == (int)sizeof va_bank && !va_bank_get(5, back) && !memcmp(back, pat, 256));
+        {   /* a bank that is not ours (magic, version, slot count) reads as no patch: never a guess */
+            const uint32_t keep = va_bank.magic;
+            va_bank.magic = 0xDEADBEEFu;
+            bad += check("  a foreign bank's magic reads as none", va_bank_get(5, back) == 1);
+            va_bank.magic = keep;
+            va_bank.nslot = (uint16_t)(VA_SLOTS - 1u);
+            bad += check("  a wrong slot count reads as none", va_bank_get(5, back) == 1);
+            va_set(5, pat);                    /* an invalid bank is re-emptied, then the slot set */
+            bad += check("  a set over an invalid bank starts a fresh one", !va_bank_get(5, back) && !memcmp(back, pat, 256));
+        }
     }
     printf("%s\n", bad ? "USER PRESET TEST FAILED" : "user preset test passed");
     return bad != 0;
