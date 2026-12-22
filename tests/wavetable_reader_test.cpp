@@ -290,6 +290,19 @@ int main()
     }
     check("voice: WARP reads the curve, AMOUNT blends, LEVEL scales the oscs",
           dw > 0.05 && ep > 0 && eq < ep * 0.5);
+    {   // VOICES / DETUNE: four spread copies differ from one, in one bounded signal
+      static float uni[256];
+      skwt::Voice uw;
+      uw.a.voices = 4; uw.a.detune = 0.3f;
+      uw.NoteOn();
+      uw.Render(pl, pl, uni, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+      bool bounded = true, differs = false;
+      for (int i = 0; i < 256; i++) {
+        bounded &= uni[i] > -4.f && uni[i] < 4.f;
+        differs |= uni[i] != plain[i];
+      }
+      check("voice: 4 unison voices with detune change the sound and stay bounded", bounded && differs);
+    }
   }
 
   {   // the LFO modes: FREE keeps running, RETRIG restarts with a note, ENVELOPE runs once

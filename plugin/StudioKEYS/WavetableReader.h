@@ -303,17 +303,35 @@ struct Svf
 /** A wavetable oscillator: the phase, the frame position, the warp and the filter in one step. */
 struct Osc
 {
-  double phase = 0;       // 0..1 in the cycle
+  double phase = 0;       // 0..1 in the cycle (unison voice 0)
   double frame = 0;       // 0..frames-1
   Svf filt;
+  uint32_t voices = 1;    // VOICES: unison copies, detuned around the pitch a spread
+  float detune = 0.f;    // DETUNE: the spread, as a fraction of the pitch step
 
   /** One sample; inc is the phase step (frequency / rate), wave the table. */
   float Tick(const Play& p, double inc, skwt::Remap warp, float warpAmt, float cutoff, float res)
   {
     const uint32_t lv = p.Level(1.0 / (inc > 0 ? inc : 1e-9));
-    float x = p.Sample(phase, frame, lv);
-    if (warpAmt > 0)
-      x = p.Sample(skwt::RemapWarp(warp, warpAmt, (float) phase), frame, lv);
+    float x;
+    if (voices <= 1u)
+    {
+      x = p.Sample(phase, frame, lv);
+      if (warpAmt > 0)
+        x = p.Sample(skwt::RemapWarp(warp, warpAmt, (float) phase), frame, lv);
+    }
+    else
+    {   // the copies spread evenly from -detune to +detune (voice 0 keeps the note's phase)
+      x = 0;
+      for (uint32_t u = 0; u < voices; u++)
+      {
+        const double off = (2.0 * (double) u / (double) (voices - 1u) - 1.0) * detune;
+        double ph = phase + off * 0.5;
+        ph -= std::floor(ph);
+        x += p.Sample(warpAmt > 0 ? skwt::RemapWarp(warp, warpAmt, (float) ph) : ph, frame, lv);
+      }
+      x /= (float) voices;
+    }
     float lp, bp, hp;
     filt.Run(x, cutoff, res, lp, bp, hp);
     phase += inc;
