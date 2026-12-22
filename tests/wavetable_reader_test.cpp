@@ -323,6 +323,30 @@ int main()
         for (int i = 0; i < 256; i++) d3 |= wl[i] != wr[i];
         check("voice: WIDTH spreads the unison copies across the pair", d3);
       }
+      {   // the voice-control step's PAN and TUNE reach the render (VOICING pages 3-4)
+        static float sl[256], st2[256], sr[256];
+        skwt::Voice sv;
+        sv.NoteOn();
+        sv.Render(pl, pl, sl, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+        skwt::Voice sv2;
+        sv2.steps[0].tune = 12.f;                    // an octave up on the first step
+        sv2.nSteps = 1;
+        sv2.NoteOn();
+        sv2.Render(pl, pl, st2, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+        static float pl3[256];
+        skwt::Voice sv3;
+        sv3.steps[0].pan = 1.f;                      // hard right on the first step
+        sv3.outR = sr;
+        sv3.nSteps = 1;
+        sv3.NoteOn();
+        sv3.Render(pl, pl, pl3, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+        bool pt = false, pp = false;
+        for (int i = 0; i < 256; i++) {
+          pt |= st2[i] != sl[i];
+          pp |= std::abs(sr[i]) > std::abs(pl3[i]);  // hard right: the right channel is louder
+        }
+        check("voice: the step's TUNE shifts the pitch, its PAN moves the pair", pt && pp);
+      }
       {   // RANGE scales the detune: 0 collapses the copies onto the centre
         static float rg[256];
         skwt::Voice rw;
