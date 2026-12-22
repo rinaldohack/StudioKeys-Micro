@@ -441,6 +441,24 @@ struct Lfo
   float bpm = 0.f;              // BPM (page 2): 0 = free; set, the rate is a note length at it
   float rateLen = 1.f;          // the synced length, in beats (RATE steps through these)
   double phaseStart = 0.0;     // PHASE (page 2): the cycle position a RETRIG / ENVELOPE starts from
+  // the synced RATE's lengths, in beats: straight, dotted and triplet from 16 bars to 1/32
+  static constexpr float kLens[43] = {
+    64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2, 1.5f, 1, 0.75f, 0.5f, 0.375f, 0.25f, 0.1875f, 0.125f,
+    0.09375f, 0.0625f, 0.046875f, 0.03125f, 20.0f/3.0f, 5, 10.0f/3.0f, 2.5f, 5.0f/3.0f, 1.25f, 0.625f,
+    0.3125f, 0.15625f, 0.078125f, 14, 7, 3.5f, 1.75f, 0.875f, 0.4375f, 9, 4.5f, 2.25f, 1.125f
+  };
+  /** RATE steps through kLens (the guide: 43 lengths with BPM on); dir +1 / -1 wraps. */
+  void StepRate(int dir)
+  {
+    int i = 0, best = 0;
+    float bd = 1e9f;
+    for (i = 0; i < 43; i++) {
+      const float d = std::abs(kLens[i] - rateLen);
+      if (d < bd) { bd = d; best = i; }
+    }
+    best = (best + (dir >= 0 ? 1 : 42)) % 43;
+    rateLen = kLens[best];
+  }
   // DRAW (page 5): up to 17 points, X in the cycle, Y its level, CURVE the bend to the next
   struct Pt { float x = 0, y = 0, curve = 0; };
   Pt pts[17];

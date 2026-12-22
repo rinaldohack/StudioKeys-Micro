@@ -456,6 +456,21 @@ int main()
       check("lfo: DRAW uses the points (peak at its point), CURVE bends the segment",
             std::abs(mid1 - 0.5f) < 1e-5f && std::abs(pk - 1.f) < 1e-5f && mid2 != mid1);
     }
+    {   // RATE steps through the 43 synced lengths, wrapping
+      skwt::Lfo rs;
+      rs.rateLen = 1.f;
+      rs.StepRate(+1);
+      const float fwd = rs.rateLen;              // 1 beat -> 0.75
+      rs.rateLen = 1.f;
+      rs.StepRate(-1);
+      const float back = rs.rateLen;             // 1 beat -> 1.5
+      rs.rateLen = skwt::Lfo::kLens[42];
+      rs.StepRate(+1);
+      const float wrap = rs.rateLen;             // the last -> the first
+      check("lfo: RATE steps the synced lengths (and wraps)",
+            std::abs(fwd - 0.75f) < 1e-6f && std::abs(back - 1.5f) < 1e-6f &&
+            std::abs(wrap - skwt::Lfo::kLens[0]) < 1e-6f);
+    }
   }
 
   {   // the LFO's shape: SKEW moves the peak, START/PEAK/END its levels, RANDOM steps or glides
