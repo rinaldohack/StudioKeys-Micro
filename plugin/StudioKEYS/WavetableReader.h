@@ -496,6 +496,43 @@ struct Lfo
   struct Pt { float x = 0, y = 0, curve = 0; };
   Pt pts[17];
   uint32_t nPoints = 0;        // < 2: the four-point shape
+  /** DRAW editing (page 5): add a point after k (halfway to the next, on the line), delete the
+   *  one at k (the two ends stay), or move point k's X between its neighbours. */
+  int AddPoint(uint32_t k)
+  {
+    if (nPoints == 0u) {                            // the first edit keeps the current shape
+      pts[0] = {0.f, Shape(0.f), 0.f};
+      pts[1] = {1.f, Shape(1.f), 0.f};
+      nPoints = 2;
+    }
+    if (nPoints >= 17u || k + 1u >= nPoints)
+      return -1;
+    for (uint32_t j = nPoints; j > k + 1u; j--)
+      pts[j] = pts[j - 1u];
+    pts[k + 1u].x = 0.5f * (pts[k].x + pts[k + 1u].x);
+    pts[k + 1u].y = 0.5f * (pts[k].y + pts[k + 1u].y);
+    pts[k + 1u].curve = 0.f;
+    nPoints++;
+    return (int)(k + 1u);
+  }
+  void DelPoint(uint32_t k)
+  {
+    if (nPoints < 3u || k == 0u || k + 1u >= nPoints)   // the two ends stay
+      return;
+    for (uint32_t j = k; j + 1u < nPoints; j++)
+      pts[j] = pts[j + 1u];
+    nPoints--;
+  }
+  void MovePointX(uint32_t k, float x)
+  {
+    if (k >= nPoints)
+      return;
+    if (k == 0u) x = 0.f;
+    if (k + 1u == nPoints) x = 1.f;
+    if (k > 0u && x <= pts[k - 1u].x) x = pts[k - 1u].x + 1e-4f;
+    if (k + 1u < nPoints && x >= pts[k + 1u].x) x = pts[k + 1u].x - 1e-4f;
+    pts[k].x = x;
+  }
   bool done = false;
   float skew = 0.5f;             // the peak's place in the cycle (0.5 = a plain sine)
   float start = 0.f, peak = 1.f, end = 0.f;   // the levels at phase 0, at the peak and at the cycle's end

@@ -702,6 +702,23 @@ int main()
       const float mid2 = dr.Shape(0.25f);
       check("lfo: DRAW uses the points (peak at its point), CURVE bends the segment",
             std::abs(mid1 - 0.5f) < 1e-5f && std::abs(pk - 1.f) < 1e-5f && mid2 != mid1);
+      {   // the DRAW editing: add (between its neighbours), delete (ends stay), X clamped
+        skwt::Lfo ed;
+        ed.pts[0] = {0.f, 0.f, 0.f};
+        ed.pts[1] = {1.f, 0.f, 0.f};
+        ed.nPoints = 2;
+        const int added = ed.AddPoint(0);
+        const float midX = ed.pts[1].x;
+        ed.MovePointX(1, 0.9f);
+        const float afterMove = ed.pts[1].x;
+        ed.MovePointX(1, 2.f);                        // clamped below the last point
+        const float clamped = ed.pts[1].x;
+        ed.DelPoint(1);
+        ed.DelPoint(0);                              // an end: refused
+        check("lfo: DRAW add / delete / X clamp",
+              added == 1 && std::abs(midX - 0.5f) < 1e-6f && std::abs(afterMove - 0.9f) < 1e-6f &&
+              clamped < ed.pts[1].x + 1.f && ed.nPoints == 2u);
+      }
     }
     {   // RATE steps through the 43 synced lengths, wrapping
       skwt::Lfo rs;
