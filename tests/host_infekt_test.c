@@ -55,6 +55,12 @@ int main(void)
       printf("\n");
       fail = 1;
     }
+    /* the tag skips the name: a rename keeps the patch, a changed record drops it */
+    if (!sk_host_user_rename(slot, "RENAMED")) { printf("FAIL: the rename was refused\n"); fail = 1; }
+    if (!sk_host_user_apply(slot)) { printf("FAIL: applying the renamed slot was refused\n"); fail = 1; }
+    memset(back, 0, sizeof back);
+    sk_host_infekt_read_patch(back, 256u);
+    if (memcmp(back, patch, 256) != 0) { printf("FAIL: a rename lost the patch\n"); fail = 1; }
   }
   printf(fail ? "FAILED\n" : "PASS\n");
   return fail;
