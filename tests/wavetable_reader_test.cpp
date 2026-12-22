@@ -1376,6 +1376,27 @@ int main()
         const float quiet = r1.Run(0.01f);
         ok &= loud < 0.9f && quiet > 0.f;
         check("fx: the MASTER GLUE compresses (off it passes the signal)", ok);
+      {   // SUB BUS: 0 the sub in the mix, 1 all of it on the aux bus (the dry send)
+        skwt::Table bt;
+        bt.frames.assign(1, std::vector<float>(skwt::kFrame));
+        for (uint32_t i = 0; i < skwt::kFrame; i++)
+          bt.frames[0][i] = std::sin(6.2831853f * (float) i / (float) skwt::kFrame);
+        skwt::Play bp(bt);
+        auto run = [&](float bus, float* main, float* aux) {
+          skwt::Voice v;
+          v.subLevel = 0.5f; v.subBus = bus;
+          v.NoteOn();
+          for (int i = 0; i < 256; i++) main[i] = aux[i] = 0.f;
+          v.Render(bp, bp, main, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f, aux);
+          double eo = 0, ea = 0;
+          for (int i = 0; i < 256; i++) { eo += main[i] * main[i]; ea += aux[i] * aux[i]; }
+          return std::pair<double, double>(eo, ea);
+        };
+        static float om[256], oa[256], am[256], aa[256];
+        const std::pair<double, double> off = run(0.f, om, oa), on = run(1.f, am, aa);
+        check("voice: SUB BUS moves the sub from the mix to the aux output",
+              off.second == 0 && on.second > 0 && on.first < off.first);
+      }
       {   // FILTER: every type is bounded and renders its own response to the same input
         static float resp[(size_t) skwt::FilterType::Count][8];
         bool ok2 = true;

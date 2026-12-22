@@ -1257,6 +1257,7 @@ struct Voice
   float stereo = 0.f;            // STEREO: the cutoff spread between L and R (page 2)
   float fat = 0.5f;             // FAT (page 2): the filter type's extra character, here a damping bias
   float subPhase = 0, subLevel = 0.25f;
+  float subBus = 0.f;              // SUB BUS: 0 the sub in the mix, 1 all of it on the aux bus
   SubShape subShape = SubShape::Sine;
   int subOct = 0;                  // SUB OCT (-4..+4): the sub's pitch, octaves from OSC A
   float subPitch = 0.f;             // SUB PITCH: fine, in semitones
@@ -1441,7 +1442,7 @@ struct Voice
 
   /** n samples at rate into out; aInc/bInc are the oscs' phase steps, cutoff/res the filter's. */
   void Render(const Play& ta, const Play& tb, float* out, uint32_t n, float rate, double aInc, double bInc,
-              float cutoff, float res)
+              float cutoff, float res, float* outAux = nullptr)
   {
     ModValues mv;
     if (!targetSet) { aTgt = aInc; bTgt = bInc; aCur = aInc; bCur = bInc; }   // NoteOn not called: no glide
@@ -1557,8 +1558,10 @@ struct Voice
           xn = (noiseLevel + mnoise) * nv;          // the NOISE dest moves its level
         }
       }
+      /* S through the filter; but the bus is a DRY send: with SUB BUS open the sub leaves the filter */
+      const float subToFilt = filterSub && subBus <= 0.f ? xs : 0.f;
       const float inF = ((filterA ? xa : 0.f) + (filterB ? xb : 0.f)) * oscLevel +
-                        (filterSub ? xs : 0.f) + (filterNoise ? xn : 0.f);
+                        subToFilt + (filterNoise ? xn : 0.f);
       const float around = ((filterA ? 0.f : xa) + (filterB ? 0.f : xb)) * oscLevel;   /* past the filter */
       float lp, bp, hp;
       /* DRIVE: gain in, a tanh soft clip; KEY TRK: the cutoff follows the note */
@@ -1570,11 +1573,19 @@ struct Voice
       /* FAT: a damping bias on the resonance (0 leaner and tighter, 1 rounder and fuller) */
       const float fres = rres + (fat - 0.5f) * 0.2f;
       shared.Run(din, cin, fres < 0 ? 0 : fres > 1 ? 1 : fres, lp, bp, hp);
-      const float filtered = lp + around + (filterSub ? 0.f : xs) + (filterNoise ? 0.f : xn);
+      const float filtered = lp + around + (filterSub && subBus <= 0.f ? 0.f : xs) + (filterNoise ? 0.f : xn);
       const float dry = ((xa + xb) * oscLevel + xs + xn);
       const float sig = dry + (filtered - dry) * filterMix;   // MIX: 0 dry, 1 filtered
       const float env = amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);
-      out[i] = sig * env * gl;
+      /* SUB BUS: the sub's share of the output goes to the aux bus instead (FX A <- DRY -> AUX),
+       * the rest of the signal stays dry */
+      if (subBus > 0.f) {
+        const float subOut = xs * env * gl * subBus;
+        out[i] = sig * env * gl - subOut;
+        if (outAux)
+          outAux[i] += subOut;
+      } else
+        out[i] = sig * env * gl;
       if (outR) {   // the right channel: the pan, the oscs' stereo width, and STEREO's cutoff spread
         const float sigR = sig + ((xaR + xbR) - (xa + xb)) * oscLevel * filterMix;
         const float kR = cin + stereo * 0.25f;        // STEREO: the right cutoff opens a little
