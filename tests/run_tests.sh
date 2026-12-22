@@ -534,6 +534,10 @@ fi
 
 # the Virus desk's page logic (VirusDeskLogic.h) on the generated TI model: ranges, page runs,
 # the Easy Edit, the sparse byte lookup and the page gathering.
+# the Virus TI import itself (ImportBay.h LoadVirusTi), not the Python mirror: a synthetic
+# single dump parses, keeps its SysEx, and the page round trip holds.
+c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -Ihost -o "$OUT/ti_import_test" tests/ti_import_test.cpp
+run "VA import: a Virus TI single dump loads, keeps its SysEx, round-trips" "$OUT/ti_import_test"
 c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -Ivendor/infekt/engine -Ivendor/infekt -o "$OUT/virus_desk_test" tests/virus_desk_test.cpp
 run "VA desk: the TI model's ranges and pages, the Easy Edit, PageBytes" "$OUT/virus_desk_test"
 
