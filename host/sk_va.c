@@ -45,12 +45,17 @@ void sk_va_midi(uint32_t part, uint8_t status, uint8_t d1, uint8_t d2)
 
 int sk_va_render(uint32_t part, float *L, float *R)
 {
+    return sk_va_render_in(part, L, R, 0, 0);
+}
+
+int sk_va_render_in(uint32_t part, float *L, float *R, const float *inL, const float *inR)
+{
     if (part >= SK_VA_PARTS || !L || !R || !started[part]) {
         if (L) memset(L, 0, SK_VA_BLOCK * sizeof *L);
         if (R) memset(R, 0, SK_VA_BLOCK * sizeof *R);
         return 0;
     }
-    sy_render(&parts[part], L, R, 0, 0);
+    sy_render(&parts[part], L, R, inL, inR);
     return sy_voices_active(&parts[part]) > 0;
 }
 

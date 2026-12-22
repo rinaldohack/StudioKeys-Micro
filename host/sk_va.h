@@ -23,6 +23,9 @@ void sk_va_midi(uint32_t part, uint8_t status, uint8_t d1, uint8_t d2);
 /* renders one 128-frame stereo block; L and R get SK_VA_BLOCK floats each. 1: something
  * sounded (a voice active), 0: silence. */
 int sk_va_render(uint32_t part, float *L, float *R);
+/* the same with the engine's audio input (the Virus TI's external in, filtered or mixed by the
+ * patch's input mode): inL / inR may be null, then it is the plain render. */
+int sk_va_render_in(uint32_t part, float *L, float *R, const float *inL, const float *inR);
 int sk_va_voices(uint32_t part);
 
 #ifdef __cplusplus
