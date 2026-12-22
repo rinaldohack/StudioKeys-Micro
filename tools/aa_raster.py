@@ -99,7 +99,7 @@ FIXED = "0123456789."       # one phase, at the rounded pen: src/ui_draw.c roll_
 WHOLE = "0123456789."       # with tabular, their advance in whole pixels too: a number keeps an even pitch
 
 
-def raster_font(spec, px, chars, tracking=0.0, gamma=1.0, tabular=True, kern_min=1, phases=1):
+def raster_font(spec, px, chars, tracking=0.0, gamma=1.0, tabular=True, kern_min=1, phases=1, y_shift=0):
     """-> dict(h, asc, phases, glyphs{ch: (adv16, [(bx, by, bw, bh, bytes) per phase, or one])}, kern{(a,b): d16})
 
     Advances, kerning and the outlines come from the instanced weight at 16 x the size (unhinted): advances in
@@ -117,8 +117,10 @@ def raster_font(spec, px, chars, tracking=0.0, gamma=1.0, tabular=True, kern_min
     font = open_font(spec, px)                 # the line metrics only (ascent / descent rounded to pixels)
     font_hi = open_font(spec, px * SS)
     asc, desc = font.getmetrics()
+    orig_h = asc + desc
+    asc += y_shift
     pad = px                                   # canvas margin around the glyph (overhang, accents)
-    cw, chh = px * 3, asc + desc + 2 * pad
+    cw, chh = px * 3, orig_h + 2 * pad
     base = pad + asc                           # baseline row of the canvas
     feats = ["tnum"] if tabular else None
     glyphs, adv, nat = {}, {}, {}
@@ -150,7 +152,7 @@ def raster_font(spec, px, chars, tracking=0.0, gamma=1.0, tabular=True, kern_min
             ph.append((x0 - pad, y0 - pad, x1 - x0, y1 - y0, pack(list(nib.crop(bb).tobytes()))))
             bot_max = max(bot_max, y1 - pad)
         glyphs[ch] = (a16, ph)
-    h = max(asc + desc, bot_max)
+    h = max(orig_h, bot_max)
     kern = {}
     lens = {c: font_hi.getlength(c, features=feats) for c in chars if c != " "}
     for a in chars:

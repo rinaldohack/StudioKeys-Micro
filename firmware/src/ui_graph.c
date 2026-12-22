@@ -243,10 +243,15 @@ static void graph_roll(const track_t *t, uint16_t c)
             note_name(nb, (uint32_t)n);
             GFX_HOOK_ALIGN(0, y, 23, y + PR_RH, AL_V, "piano roll C label on its row");
             GFX_HOOK_ALIGN(0, y, 23, y + PR_RH, AL_R | AL_PASS, "piano roll C labels' right edge");
-            {   /* its ink ends at x 23, a column before the keys (by the advance, C1's 1 ended 2 px short) */
+            {   /* its ink ends at x 23, a column before the keys; fall back to XS when S would reach x < 3 (e.g. "C-1") */
                 int32_t b[4];
-                text_ink(&AF_S, nb, b);
-                cv_text_on(23 - b[2], y - 5, &AF_S, nb, T_DIM, T_SURF);   /* (the widest, "C-1", inside the panel) */
+                const aafont_t *cf = &AF_S;
+                text_ink(cf, nb, b);
+                if (23 - (b[2] - b[0]) < 3) {
+                    cf = &AF_XS;
+                    text_ink(cf, nb, b);
+                }
+                cv_text_on(23 - b[2], y - 5 + (cf == &AF_XS ? 2 : 0), cf, nb, T_DIM, T_SURF);
             }
         }
     }

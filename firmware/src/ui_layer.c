@@ -548,7 +548,8 @@ static void lcell(int32_t x, int32_t y, int32_t h, const char *note, uint32_t ic
             cv_icon_on(x + (lc_w - 16) / 2, y + h - 21, 16, icon, ink, fill);
         }
         if (name)
-            cv_text_r(x + lc_w - 5, y + 3, &AF_S, name, ink, fill);
+            cv_text_r(x + lc_w - 5, y + 3 + AF_S_CAP_Y + HALF_UP(AF_S_CAP_H - AF_XS_CAP_H) - AF_XS_CAP_Y,
+                      &AF_XS, name, ink, fill);
     } else if (h > 30) {                                   /* the icon's cell over the name, 6 px between, centred */
         int32_t t = y + HALF_UP(h - (16 + 6 + AF_S_CAP_H));
         GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V | AL_N(2), "layer cell icon + name centred up/down");
