@@ -220,7 +220,7 @@ int main()
     s.aux = skwt::Source::Velocity;
     check("matrix: an aux source scales it", std::abs(skwt::ModRun(s, in) - 0.0625f) < 1e-6f);
     s.auxInvert = true;
-    check("matrix: an inverted aux drops a unipolar aux to 0 (the curve clamps 0..1)", skwt::ModRun(s, in) == 0.f);
+    check("matrix: an inverted aux negates it", skwt::ModRun(s, in) == -0.0625f);
     s.aux = skwt::Source::Count; s.amount = 1.f; s.bipolar = false;
     check("matrix: the exp curve starts slow, the S curve is symmetric",
           skwt::ModCurve(1, 0.25f) < 0.25f && std::abs(skwt::ModCurve(2, 0.5f) - 0.5f) < 1e-6f &&
@@ -561,7 +561,7 @@ int main()
               mvv.macroTargets[0][0] == skwt::Dst::Pitch && mvv.nMacroTargets[3] == 0u);
       }
       check("matrix: the AUX source's curve and invert both apply",
-            std::abs(plain - 0.5f) < 1e-6f && std::abs(curved - 0.25f) < 1e-6f && inv == 0.f);   // the curve clamps 0..1
+            std::abs(plain - 0.5f) < 1e-6f && std::abs(curved - 0.25f) < 1e-6f && inv == -0.25f);   // inverted: the sign flips
     }
   }
 

@@ -407,10 +407,10 @@ inline float ModRun(const ModSlot& s, const ModValues& in)
   x = ModCurve(s.curve, x);
   if (s.aux != Source::Count)
   {
-    float a = in.Get(s.aux);
-    if (s.auxInvert) a = -a;                        // MODE: the aux inverted (ModCurve below clamps to 0..1)
-    a = ModCurve(s.auxCurve, a < -1 ? -1 : a > 1 ? 1 : a);   // AUX CURVE
-    x *= a;
+    const float a0 = in.Get(s.aux);                 // the aux keeps its sign (MODE: in or inverted)
+    const float a1 = s.auxInvert ? -a0 : a0;
+    const float ac = ModCurve(s.auxCurve, a1 < 0 ? -a1 : a1);   // AUX CURVE on its magnitude
+    x *= a1 < 0 ? -ac : ac;
   }
   return x * s.amount;
 }
