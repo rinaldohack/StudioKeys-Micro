@@ -225,7 +225,7 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         int32_t x = (a + b) * p[P_E2] / 256 + sub;
         {   /* the filter's mode (E11): one SVF, its taps */
             int32_t lp = tsvf_lp(&fc, x, &v->s[0], &v->s[1]);
-            switch (p[P_E11] & 3) {
+            switch (p[P_E11] & 7) {                                   /* five modes: 0..4 */
             case 1: out[i] = x - lp - ((x - lp) * (int32_t)p[P_E6]) / 128; break;   /* BP (the band's residue) */
             case 2: out[i] = x - lp; break;                                            /* HP */
             case 3: out[i] = x - ((x - lp) * (int32_t)p[P_E6]) / 64; break;             /* NOTCH */

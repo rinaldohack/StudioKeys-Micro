@@ -5964,6 +5964,25 @@ static int test_wt_loaded(void)
     wt_render(t, v, out, 64, &m);
     for (i = 0; i < 64; i++) s1 += out[i];
     bad += check("WT loaded: E3 sweeps to the next frame (the render moves)", s0 != 0 && s1 != 0 && s0 != s1);
+    {   /* every listed filter mode renders differently: a mode the switch never reaches
+         * (PEAK was masked out by & 3) would silently play as LP */
+        int32_t first[5];
+        int mode, k2;
+        int distinct = 1;
+        t->p[P_E3] = 64;
+        t->p[P_E6] = 100;                               /* resonance, so PEAK and NOTCH differ from LP */
+        for (mode = 0; mode < 5; mode++) {
+            t->p[P_E11] = (int16_t)mode;
+            v->s[0] = v->s[1] = 0;
+            wt_render(t, v, out, 64, &m);
+            first[mode] = out[8];
+        }
+        for (mode = 1; mode < 5; mode++)
+            for (k2 = 0; k2 < mode; k2++)
+                if (first[mode] == first[k2])
+                    distinct = 0;
+        bad += check("WT filter: LP / BP / HP / NOTCH / PEAK all render distinctly", distinct);
+    }
     slot[0] = 'X';                                     /* a bad header: back to the harmonic table */
     smp_user_gen++;
     wt_scan();
