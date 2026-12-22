@@ -427,6 +427,41 @@ struct Filter
   }
 };
 
+/** The BASS voice (the guide's pages 3-4): a monophonic 303-style saw into its own 4-pole
+ *  ladder, with a decaying envelope on the cutoff, glide and an accent. CUT, RES, ENV depth,
+ *  DCY, LVL, GLD and ACC are the page's knobs; BUS is the routing the FX rack's AUX INPUT /
+ *  BUS MERGE read (kept here as the setting, the rack does the routing). */
+struct Bass
+{
+  float cut = 0.5f, res = 0.3f, envDepth = 0.5f, dcy = 0.3f, lvl = 0.5f, gld = 0.f;
+  uint8_t bus = 0;
+  float phase = 0.f, inc = 0.f, target = 0.f, env = 0.f, accent = 0.f;
+  Filter filt;
+  void NoteOn(float step, float vel)
+  {
+    target = step;
+    if (gld <= 0.f || inc <= 0.f)
+      inc = step;                    // no glide (or the first note): on the pitch at once
+    env = 1.f;
+    accent = vel > 100.f / 127.f ? 1.f : 0.f;   // ACC: a hard velocity accents
+  }
+  float Tick(float sr)
+  {
+    inc += (target - inc) * (gld > 0 ? 1.f / (gld * sr + 1.f) : 1.f);   // GLD: the slide
+    phase += inc;
+    phase -= (int) phase;
+    env -= env / ((0.02f + 2.f * dcy) * sr);        // DCY: the envelope's fall
+    if (env < 0)
+      env = 0;
+    const float c = cut + envDepth * env * 0.5f + 0.2f * accent;
+    float lp, bp, hp;
+    filt.type = FilterType::Ladder;
+    filt.Run(2.f * phase - 1.f, c < 0 ? 0 : c > 1 ? 1 : c, res * 0.9f + 0.1f * accent, lp, bp, hp);
+    return lp * lvl * env * (1.f + 0.5f * accent);
+  }
+  void Reset() { phase = inc = target = env = accent = 0; filt.Reset(); }
+};
+
 /** A wavetable oscillator: the phase, the frame position, the warp and the filter in one step. */
 struct Osc
 {

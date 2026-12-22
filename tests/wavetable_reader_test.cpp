@@ -1418,6 +1418,27 @@ int main()
         ok3 &= ad.frames.size() == 1u && mx > 0.99f && mx < 1.01f;
         check("table sources: RULE 30 / 90 differ by symmetry, ADDITIVE is normalised", ok3);
       }
+      {   // BASS: the 303-style voice - a note sounds, the envelope decays the output, an accent is louder
+        skwt::Bass bs;
+        bs.gld = 0.01f;
+        bs.NoteOn(220.f / 44100.f, 0.5f);
+        float e0 = 0, e1 = 0, pk = 0, pkAcc = 0;
+        for (int i = 0; i < 4410; i++) {          // 0.1 s at 44.1k
+          const float y = bs.Tick(44100.f);
+          pk = std::abs(y) > pk ? std::abs(y) : pk;
+          e0 += y * y;
+        }
+        for (int i = 0; i < 4410; i++) e1 += std::pow(bs.Tick(44100.f), 2.f);
+        skwt::Bass ba;
+        ba.NoteOn(220.f / 44100.f, 1.f);          // a hard velocity: accented
+        for (int i = 0; i < 441; i++) { const float y = std::abs(ba.Tick(44100.f)); pkAcc = y > pkAcc ? y : pkAcc; }
+        skwt::Bass bn;
+        bn.NoteOn(220.f / 44100.f, 0.5f);
+        float pkNorm = 0;
+        for (int i = 0; i < 441; i++) { const float y = std::abs(bn.Tick(44100.f)); pkNorm = y > pkNorm ? y : pkNorm; }
+        check("bass: sounds, decays, and an accent is louder",
+              pk > 0.f && e1 < e0 && pkAcc > pkNorm);
+      }
       }
     }
     {   // MOVE: a slot swaps with the one above
