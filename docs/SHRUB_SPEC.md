@@ -113,10 +113,11 @@ INIT, INFO.
   matrix are the core; the drum machine, bass voice, arp and motion sequencer are SHRUB extras we
   do not have to mirror (Stage 6c leaves them out).
 - Wavetable storage on device (Gate W, decided 2026-12-21): the **samples area**, not the store.
-  The store is exactly full (50 sectors; OTA staging is fixed by the SPL), while the samples area
-  (0xE5000, 36 KiB per slot, read through the XIP window) has room and already carries an upload
-  path from the editor. Tables are stored as **16-bit frames at full rate** (a 2048-sample frame is
-  4 KiB; 64 frames 256 KiB), so a table is split across slots and shared with user samples by a
-  small allocation record; mip levels are **built in RAM at load** (level 0 only on flash),
-  because the DSP sees 8 KiB of pooled headroom, not the whole table. Fewer frames are kept
-  as they are; the 64-frame cap and even thinning stay as documented above.
+  The store is exactly full (50 sectors; OTA staging is fixed by the SPL); the samples area
+  (0xE5000..0xEDFFF: one usable 36 KiB slot, XIP-read) is where tables live, sharing the slot with
+  user samples. As built (firmware/src/eng_wt.c): an "FSWT" header in user sample slot 0 and up to
+  16 frames of **8-bit, 2048 samples** at offset 512 (the editor upload's write window), read
+  straight from flash - no RAM copy - with the mip strategy replaced by a read-time box average
+  whose width follows the pitch (capped for cost). Still open: 16-bit precision, more frames, a
+  RAM mip chain (the DSP sees only ~8 KiB of pooled headroom), and an allocation record if a
+  table ever outgrows one slot.
