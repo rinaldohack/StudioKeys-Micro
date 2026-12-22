@@ -88,14 +88,14 @@ static void va_save(void)
 static int va_get(uint32_t k, uint8_t *p)
 {
     const va_t *u = &va_bank;
-    if (k >= UP_SLOTS || !va_valid(u) || !((u->used >> k) & 1u) || u->e[k].tag != va_tag(up_rec(k)))
+    if (k >= VA_SLOTS || !va_valid(u) || !((u->used >> k) & 1u) || u->e[k].tag != va_tag(up_rec(k)))
         return 1;
     va_unpack(p, (const va_pack_t *)u->e[k].b);
     return 0;
 }
 static void va_set(uint32_t k, const uint8_t *p)
 {
-    if (k >= UP_SLOTS)
+    if (k >= VA_SLOTS)                           /* the bank's entries, not UP_SLOTS: it holds 16 */
         return;
     if (!va_valid(&va_bank))
         va_empty();

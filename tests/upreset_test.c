@@ -414,14 +414,16 @@ int main(void)
         memset(&rr, 0, sizeof rr);
         rr.used = UP_USED; rr.ver = UP_VER; rr.engine = 0; rr.np = P_COUNT;
         memcpy(rr.name, "VA SLOT", 8);
-        *up_rec(30) = rr;
+        *up_rec(5) = rr;
         va_empty();
-        va_set(30, pat);
-        bad += check("the InfeKt patch store: 256 bytes round-trip", !va_get(30, back) && !memcmp(back, pat, 256));
-        up_rec(30)->engine = 3;                 /* another engine: the entry no longer belongs */
-        bad += check("  another engine's record leaves it without a patch", va_get(30, back) == 1);
-        up_rec(30)->engine = 0;
-        bad += check("  an empty slot has none", va_get(31, back) == 1);
+        va_set(5, pat);
+        bad += check("the InfeKt patch store: 256 bytes round-trip", !va_get(5, back) && !memcmp(back, pat, 256));
+        up_rec(5)->engine = 3;                 /* another engine: the entry no longer belongs */
+        bad += check("  another engine's record leaves it without a patch", va_get(5, back) == 1);
+        up_rec(5)->engine = 0;
+        bad += check("  an empty slot has none", va_get(6, back) == 1);
+        va_set(16, pat);                   /* past the bank's 16 entries: refused, never an OOB write */
+        bad += check("  a slot past the bank is refused", va_get(16, back) == 1);
     }
     printf("%s\n", bad ? "USER PRESET TEST FAILED" : "user preset test passed");
     return bad != 0;
