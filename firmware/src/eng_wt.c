@@ -360,10 +360,10 @@ static void wt_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             case 4: out[i] = lp - (x - lp); break;                                      /* PEAK (lp + hp = 2 lp - x) */
             default: out[i] = lp;
             }
-            if (wp == 13u)                              /* AM: scaled by the other osc's value */
-                out[i] += (out[i] * (v->ph[2] >> 4) - out[i]) >> 7;
-            else if (wp == 14u)                         /* RM: blended into the product */
-                out[i] += ((out[i] * (int64_t)(v->ph[2] >> 4) >> 15) - out[i]) >> 1;
+            if (wp == 13u)                              /* AM: a unipolar multiplier (the other folded to 0..1) */
+                out[i] = (int32_t)(((int64_t)out[i] * (((v->ph[2] >> 3) & 0xFFFF) + 32768)) >> 16);
+            else if (wp == 14u)                         /* RM: the bipolar product, in 64 bits */
+                out[i] = (int32_t)(((int64_t)out[i] * (int16_t)(v->ph[2] >> 3)) >> 15);
             v->s[7] = lp;                               /* OSC A's last (the (B) warps read it) */
         }
         v->ph[0] += m->inc;

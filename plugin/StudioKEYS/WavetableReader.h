@@ -604,8 +604,9 @@ struct Osc
       lpr = lp;
     }
     rOut = lpr;
-    if (bWarp == BAm || bWarp == BRm)   // AM: scaled by the other's value; RM: blended into the product
-      lp = bWarp == BAm ? lp * (1.f + bWarpAmt * (other - 1.f)) : lp * (1.f - bWarpAmt + bWarpAmt * other);
+    if (bWarp == BAm || bWarp == BRm)   // AM: a unipolar multiplier (the other folded to 0..1); RM: the bipolar product
+      lp = bWarp == BAm ? lp * (1.f - bWarpAmt + bWarpAmt * 0.5f * (other + 1.f))
+                        : lp * (1.f - bWarpAmt + bWarpAmt * other);
     last = lp;
     phase += inc;
     if (phase >= 1)
