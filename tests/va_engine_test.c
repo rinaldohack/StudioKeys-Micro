@@ -122,6 +122,30 @@ int main(void)
         printf("i24: %s\n", ok && loud ? "matches the float render" : ok ? "SILENT" : "MISMATCH");
         if (!ok || !loud) fail = 1;
     }
+    /* the integer interface (no float in the caller): sy_init_hz and sy_render_s16 give the same
+     * frames as the float path - L | R << 16, int16 each - from the same state */
+    {
+        uint32_t fr[SY_BLOCK];
+        float l[SY_BLOCK], r[SY_BLOCK];
+        int i, blk, ok = 1, loud = 0;
+        sy_init_hz(&A, 44100u);
+        sy_load_patch(&A, INIT_PATCH);
+        sy_midi(&A, 0x90, 60, 100);
+        for (blk = 0; blk < 3; blk++) sy_render(&A, l, r, 0, 0);
+        B = A;
+        sy_render(&B, l, r, 0, 0);
+        sy_render_s16(&A, fr, 0);
+        for (i = 0; i < SY_BLOCK; i++) {
+            const float cl = l[i] < -1.f ? -1.f : l[i] > 1.f ? 1.f : l[i];
+            const float cr = r[i] < -1.f ? -1.f : r[i] > 1.f ? 1.f : r[i];
+            const int16_t wl = (int16_t)(cl * 32767.f), wr = (int16_t)(cr * 32767.f);   /* full scale is 32767 */
+            const int32_t got = (int32_t) fr[i];
+            if ((int16_t)(got & 0xFFFF) != wl || (int16_t)(got >> 16) != wr) ok = 0;
+            loud |= got != 0;
+        }
+        printf("s16: %s\n", ok && loud ? "matches the float render" : ok ? "SILENT" : "MISMATCH");
+        if (!ok || !loud) fail = 1;
+    }
     printf(fail ? "FAILED\n" : "PASS\n");
     return fail;
 }
