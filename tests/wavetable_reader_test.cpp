@@ -264,6 +264,34 @@ int main()
           std::abs(f0[100]) > 1e-3f && f0[100] * f1[100] < 0.f);
   }
 
+  {   // the voice's WARP / AMOUNT / LEVEL (the osc page's other knobs)
+    skwt::Table ts;
+    ts.frames.assign(1, std::vector<float>(2048));
+    for (uint32_t i = 0; i < 2048u; i++) ts.frames[0][i] = (float) (i / 2048.0);   // a ramp
+    skwt::Play pl(ts);
+    static float plain[256], warped[256], quiet[256];
+    auto render = [&](skwt::Voice& w, float* out) {
+      w.NoteOn();
+      w.Render(pl, pl, out, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+    };
+    skwt::Voice w;
+    render(w, plain);
+    w = skwt::Voice();
+    w.warp = skwt::Remap::Reverse; w.warpAmt = 1.f;
+    render(w, warped);
+    w = skwt::Voice();
+    w.oscLevel = 0.25f;
+    render(w, quiet);
+    double dw = 0, ep = 0, eq = 0;
+    for (int i = 32; i < 256; i++) {              // past the attack: WARP changes the block, LEVEL scales it
+      dw += std::abs(warped[i] - plain[i]);
+      ep += (double) plain[i] * plain[i];
+      eq += (double) quiet[i] * quiet[i];
+    }
+    check("voice: WARP reads the curve, AMOUNT blends, LEVEL scales the oscs",
+          dw > 0.05 && ep > 0 && eq < ep * 0.5);
+  }
+
   {   // the LFO modes: FREE keeps running, RETRIG restarts with a note, ENVELOPE runs once
     skwt::Lfo f, r, e;
     f.mode = skwt::Lfo::Free; r.mode = skwt::Lfo::Retrig; e.mode = skwt::Lfo::Envelope;

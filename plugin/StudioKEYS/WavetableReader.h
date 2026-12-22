@@ -681,6 +681,9 @@ struct Voice
   Osc a, b;
   double frame = 0;                 // the matrix's frame movement (added to posBase)
   float posBase = 0;                // WT POS: the table position in frames, the osc page's first knob
+  Remap warp = Remap::Flat;          // WARP: the read curve (page 1)
+  float warpAmt = 0.f;              // AMOUNT: how far toward it
+  float oscLevel = 1.f;             // LEVEL: the oscs' output level
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
   SubNoise subNoise;                           // the noise shapes' LCG / pink state, per voice
@@ -791,7 +794,8 @@ struct Voice
       frame += mframe;                               // its frame position, shared by both oscs
       if (frame < 0) frame = 0;
       a.frame = b.frame = posBase + frame;            // WT POS, then the matrix on top
-      float x = a.Tick(ta, aInc * pmul, Remap::Flat, 0.f, 1.f, 0.f) + b.Tick(tb, bInc * pmul, Remap::Flat, 0.f, 1.f, 0.f);
+      float x = (a.Tick(ta, aInc * pmul, warp, warpAmt, 1.f, 0.f) + b.Tick(tb, bInc * pmul, warp, warpAmt, 1.f, 0.f)) *
+                oscLevel;
       subPhase = subPhase + (float) aInc >= 1 ? subPhase + (float) aInc - 1 : subPhase + (float) aInc;
       x += subLevel * SubAt(subShape, subPhase, subNoise);
       float lp, bp, hp;
