@@ -37,6 +37,23 @@ static double run_once(sy_synth *s, double *dc, int *nan, double *peak)
     return e;
 }
 
+/* zero crossings of a note's steady part (the attack skipped): its pitch */
+static int crossings(int note)
+{
+    float l[SY_BLOCK], r[SY_BLOCK];
+    float prev = 0;
+    int i, blk, zc = 0;
+    sy_init(&A, 44100.f);
+    sy_load_patch(&A, INIT_PATCH);
+    sy_midi(&A, 0x90, (uint8_t)note, 100);
+    for (blk = 0; blk < 40; blk++) {
+        sy_render(&A, l, r, 0, 0);
+        if (blk < 20) { prev = l[SY_BLOCK - 1]; continue; }
+        for (i = 0; i < SY_BLOCK; i++) { zc += (l[i] >= 0) != (prev >= 0); prev = l[i]; }
+    }
+    return zc;
+}
+
 int main(void)
 {
     double dc1 = 0, dc2 = 0, peak = 0, e1, e2;
@@ -56,6 +73,13 @@ int main(void)
     if (fabs(e1 - e2) > e1 * 1e-6) { printf("FAIL: not deterministic\n"); fail = 1; }
     if (peak < 0.01) { printf("FAIL: peak %.4f, inaudible\n", peak); fail = 1; }
     if (peak > 1.5) { printf("FAIL: peak %.4f beyond the clip range\n", peak); fail = 1; }
+    /* the pitch: an octave up crosses zero about twice as often (the tuning itself, not just sound) */
+    {
+        const int a = crossings(60), b = crossings(72);
+        const double ratio = a ? (double)b / a : 0;
+        printf("crossings: note 60 %d, note 72 %d, ratio %.3f\n", a, b, ratio);
+        if (!(ratio > 1.7 && ratio < 2.3)) { printf("FAIL: an octave is not 2x (%d -> %d)\n", a, b); fail = 1; }
+    }
 
     printf(fail ? "FAILED\n" : "PASS\n");
     return fail;
