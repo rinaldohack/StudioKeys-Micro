@@ -55,4 +55,5 @@
 #define APP_COPY_AUV3 0
 #define APP_SIGNAL_VECTOR_SIZE 64
 
-#define ROBOTO_FN "Roboto-Regular.ttf"
+#define PJS_FN "PlusJakartaSans-Regular.ttf"
+#define ROBOTO_FN PJS_FN

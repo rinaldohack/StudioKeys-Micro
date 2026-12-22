@@ -59,8 +59,8 @@ set(STUDIOKEYS_SOURCES
   NoiseDesk.h
   PatchOverlays.h
   resources/resource.h
-  resources/fonts/RobotoRegular.c
-  resources/fonts/RobotoRegular.h
+  resources/fonts/PlusJakartaSansRegular.c
+  resources/fonts/PlusJakartaSansRegular.h
 )
 
 set(STUDIOKEYS_FORMATS VST3)
@@ -134,7 +134,7 @@ iplug_add_plugin(${PROJECT_NAME}
   SOURCES
     ${STUDIOKEYS_SOURCES}
   RESOURCES
-    resources/fonts/Roboto-Regular.ttf
+    resources/fonts/PlusJakartaSans-Regular.ttf
   FORMATS
     ${STUDIOKEYS_FORMATS}
   LINK

@@ -4,7 +4,7 @@
 
 #include "IControl.h"
 #include "sk_host.h"
-#include "resources/fonts/RobotoRegular.h"
+#include "resources/fonts/PlusJakartaSansRegular.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -12,7 +12,7 @@
 // Panel / inspector palette — follows firmware COLOR via sk_host_palette_rgb565.
 namespace skmint {
 
-inline constexpr const char* kFont = "Roboto-Regular";
+inline constexpr const char* kFont = "PlusJakartaSans-Regular";
 
 inline iplug::igraphics::IColor From565(uint16_t c)
 {
@@ -91,7 +91,7 @@ inline void SyncFromHost()
     kAccent = kTheme;
 }
 
-/** Load Roboto from embedded bytes first.
+/** Load Plus Jakarta Sans (SIL OFL 1.1) from embedded bytes first.
  * Ableton/macOS sandbox: CGDataProviderCreateWithURL fails for .ttf on disk
  * (iPlug CoreTextHelpers comment). In-memory LoadFont is required for labels. */
 inline bool EnsureFont(iplug::igraphics::IGraphics* g)
@@ -99,9 +99,9 @@ inline bool EnsureFont(iplug::igraphics::IGraphics* g)
   if (!g)
     return false;
   /* void* overload — not const; cast away const on static blob. */
-  if (g->LoadFont(kFont, const_cast<uint8_t*>(ROBOTO_REGULAR), ROBOTO_REGULAR_length))
+  if (g->LoadFont(kFont, const_cast<uint8_t*>(PLUS_JAKARTA_SANS_REGULAR), PLUS_JAKARTA_SANS_REGULAR_length))
     return true;
-  if (g->LoadFont(kFont, "Roboto-Regular.ttf"))
+  if (g->LoadFont(kFont, "PlusJakartaSans-Regular.ttf"))
     return true;
   if (g->LoadFont(kFont, "Helvetica Neue", iplug::igraphics::ETextStyle::Normal))
     return true;

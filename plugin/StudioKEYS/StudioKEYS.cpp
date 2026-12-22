@@ -29,8 +29,8 @@ IVStyle MintStyle()
     .WithColor(kPR, skmint::kAccent)
     .WithColor(kFR, skmint::kSurf)
     .WithColor(kSH, IColor(40, 0, 0, 0))
-    .WithLabelText(IText(14.f, skmint::kText, "Roboto-Regular"))
-    .WithValueText(IText(14.f, skmint::kText, "Roboto-Regular"));
+    .WithLabelText(IText(14.f, skmint::kText, skmint::kFont))
+    .WithValueText(IText(14.f, skmint::kText, skmint::kFont));
 }
 
 /* PATCH button for the shared per-patch strip. It shows the selected track's
@@ -173,7 +173,7 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
   pGraphics->AttachCornerResizer(EUIResizerMode::Scale, false);
   pGraphics->AttachPanelBackground(skmint::kBg);
   pGraphics->EnableMouseOver(true);
-  pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
+  pGraphics->LoadFont(skmint::kFont, PJS_FN);
 
   const IVStyle mintStyle = MintStyle();
   const IRECT b = pGraphics->GetBounds().GetPadded(-10.f);
@@ -205,7 +205,7 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
 
   const IRECT polyRect = chrome.GetReducedFromRight(92.f).GetFromRight(96.f).GetMidVPadded(6.f);
   pGraphics->AttachControl(new ITextControl(polyRect,
-    "", IText(12.f, skmint::kAccent, "Roboto-Regular", EAlign::Far)), kCtrlTagPolyWarn);
+    "", IText(12.f, skmint::kAccent, skmint::kFont, EAlign::Far)), kCtrlTagPolyWarn);
   /* P13: SPLIT chip between the VU meter and the status line. It lights up while a split is armed
    * and opens the editor window; the keybed below mirrors the zones. */
   const IRECT splitRect(chrome.L + 466.f, chrome.T + 4.f, chrome.L + 528.f, chrome.B - 4.f);
@@ -225,7 +225,7 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
     [this]() { DoRedo(); }), kCtrlTagRedoBtn);
   const IRECT statusRect(chrome.L + 604.f, chrome.T + 4.f, undoRect.L - 8.f, chrome.B - 4.f);
   pGraphics->AttachControl(new ITextControl(statusRect,
-    "", IText(13.f, skmint::kText, "Roboto-Regular", EAlign::Near)), kCtrlTagStatus);
+    "", IText(13.f, skmint::kText, skmint::kFont, EAlign::Near)), kCtrlTagStatus);
 
   /* P18: the standard undo/redo shortcuts. Cmd on macOS, Ctrl on Windows/Linux (IKeyPress::C);
    * Shift+Cmd/Ctrl+Z and Ctrl+Y redo. Handled after the focused control, so a name field keeps
@@ -278,7 +278,7 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
   pGraphics->AttachControl(new IVMenuButtonControl(deskHdr.GetReducedFromLeft(368.f).GetFromLeft(120.f).GetPadded(-2.f),
     kParamDesk, "", mintStyle));
   pGraphics->AttachControl(new ITextControl(deskHdr.GetReducedFromLeft(494.f).GetFromLeft(180.f).GetPadded(-2.f),
-    "ANALOG", IText(16.f, skmint::kTheme, "Roboto-Regular", EAlign::Near)), kCtrlTagDeskTitle);
+    "ANALOG", IText(16.f, skmint::kTheme, skmint::kFont, EAlign::Near)), kCtrlTagDeskTitle);
 
   /* Quick action buttons on desk top right: Init / Load / Save / Store */
   const IRECT actR = deskHdr.GetFromRight(310.f).GetPadded(-2.f);
@@ -785,7 +785,7 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     if (eng && std::strcmp(eng->name, "ANALOG") == 0)
     {
       attach(new ITextControl(heroBody.GetFromTop(18.f), "ANALOG — DUAL OSC · LADDER FILTER · ADSR ENVELOPE",
-        IText(15.f, skmint::kTheme, "Roboto-Regular", EAlign::Near)));
+        IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
       const uint32_t pe0 = sk_host_pe0_id();
       /* The A area: the OsTIrus-style multi-page desk over the 256-byte patch
        * (VirusParams.gen.h). Page 0 is the Easy Edit's bytes in its order, so the old
@@ -837,21 +837,21 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     else if (eng && std::strcmp(eng->name, "FM6") == 0)
     {
       attach(new ITextControl(heroBody.GetFromTop(18.f), "FM6 — DX7 6-OP SYNTHESIZER · ROUTING MATRIX & OPERATORS",
-        IText(15.f, skmint::kTheme, "Roboto-Regular", EAlign::Near)));
+        IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
       const IRECT fmArea = heroBody.GetReducedFromTop(22.f).GetPadded(-2.f);
       skfm6::AttachFm6Desk(attach, fmArea, mintStyle);
     }
     else if (eng && std::strcmp(eng->name, "WHEEL") == 0)
     {
       attach(new ITextControl(heroBody.GetFromTop(18.f), "WHEEL — HAMMOND B3 TONEWHEEL ORGAN · 9 DRAWBARS · LESLIE ROTARY · PERCUSSION",
-        IText(15.f, skmint::kTheme, "Roboto-Regular", EAlign::Near)));
+        IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
       const IRECT wheelArea = heroBody.GetReducedFromTop(22.f).GetPadded(-2.f);
       skwheel::AttachWheelDesk(attach, wheelArea, mintStyle, kParamAttack, kParamDecay, kParamSustain, kParamRelease);
     }
     else if (eng && std::strcmp(eng->name, "PHASE") == 0)
     {
       attach(new ITextControl(heroBody.GetFromTop(18.f), "PHASE — multi-waveform synthesizer with crossfeed and drone",
-        IText(15.f, skmint::kTheme, "Roboto-Regular", EAlign::Near)));
+        IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
       const IRECT phaseArea = heroBody.GetReducedFromTop(22.f).GetPadded(-2.f);
       const skengui::AttachParamFn putParam = [&](const IRECT& r, uint32_t ei) { attachParam(r, ei); };
       skphase::AttachPhaseDesk(attach, putParam, phaseArea, mintStyle, kParamAttack, kParamDecay,
@@ -967,7 +967,7 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
       {
         title.SetFormatted(200, "%s — %s", eng->name, route->subtitle);
         attach(new ITextControl(heroBody.GetFromTop(18.f), title.Get(),
-          IText(15.f, skmint::kTheme, "Roboto-Regular", EAlign::Near)));
+          IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
         route->attach(attach, putParam, heroBody.GetReducedFromTop(22.f).GetPadded(-2.f),
                       mintStyle, pAtk, pDec, pSus, pRel);
       }
@@ -979,7 +979,7 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         title.SetFormatted(160, "%s — %s", eng->name,
           ngroups >= 2 ? groups[0].title : "EDIT PARAMETERS");
         attach(new ITextControl(heroBody.GetFromTop(18.f), title.Get(),
-          IText(15.f, skmint::kTheme, "Roboto-Regular", EAlign::Near)));
+          IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
         const IRECT wave = heroBody.GetReducedFromTop(20.f).GetFromTop(40.f).GetPadded(-2.f);
         attach(new skengui::HeaderWave(wave));
         const IRECT kArea = heroBody.GetReducedFromTop(64.f).GetPadded(-2.f);
