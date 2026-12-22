@@ -191,8 +191,10 @@ static void sk_hui_sysex(const uint8_t *d, uint32_t n)
         return;
     }
     if (d[5] == 0x13u) {                              /* firmware version request */
-        static const uint8_t v[5] = {'V', '1', '.', '0', ' '};
-        skh_sysex_cmd(0x14u, v, 5u);
+        char v[8];
+        str_cpy(v, SKM_VERSION, sizeof v);
+        v[0] = 'V';                                  /* "v1.1.1" -> "V1.1.1" for the MCU display */
+        skh_sysex_cmd(0x14u, (const uint8_t *)v, str_len(v));
         return;
     }
     if (d[5] != 0x12u || n < 8u)

@@ -20,6 +20,7 @@
 #undef memcpy
 #undef memcmp
 #include "../firmware/src/core.h"
+#define SKM_VERSION "v7.6"                               /* the version reply follows this */
 
 static struct { volatile uint32_t notes, buttons; } fm1_in;
 
@@ -277,9 +278,9 @@ int main(void)
         clear();
         sysex2(ver, sizeof ver);
         frame(0);
-        bad += (uint32_t)check("version request: answered F0 00 00 66 14 14 V 1 . 0 F7",
+        bad += (uint32_t)check("version request: answered F0 00 00 66 14 14 V 7 . 6 F7",
             host_out_n == 4u && host_out[1] == um(4u, 0x66u, 0x14u, 0x14u) &&
-            host_out[2] == um(4u, 'V', '1', '.') && host_out[3] == um(7u, '0', 0x20u, 0xF7u));
+            host_out[2] == um(4u, 'V', '7', '.') && host_out[3] == um(6u, '6', 0xF7u, 0u));
     }
     {
         static const uint8_t nm[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, 0x00, 'K', 'i', 'c', 'k', 0xF7};
