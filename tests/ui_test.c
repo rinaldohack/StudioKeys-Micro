@@ -6025,6 +6025,23 @@ static int test_wt_loaded(void)
         }
         bad += check("WT warp: amt 0 is the plain phase, each warp reshapes, MIRROR runs back, REVERSE flips",
                      ident && shaped && mir && rev);
+        {   /* the warp in the render itself: E10 0 / 1 / 6 give different audio (the mapping
+             * check above only proves wt_warp, not that wt_render reads it) */
+            int32_t off[64], sync[64], revd[64];
+            t->p[P_E10] = 0;
+            v->ph[0] = v->ph[1] = 0x23456789u; v->s[0] = v->s[1] = 0;
+            wt_render(t, v, off, 64, &m);
+            t->p[P_E10] = 1;
+            v->ph[0] = v->ph[1] = 0x23456789u; v->s[0] = v->s[1] = 0;
+            wt_render(t, v, sync, 64, &m);
+            t->p[P_E10] = 6;
+            v->ph[0] = v->ph[1] = 0x23456789u; v->s[0] = v->s[1] = 0;
+            wt_render(t, v, revd, 64, &m);
+            t->p[P_E10] = 0;
+            bad += check("WT warp: the render hears it (E10 0, SYNC and REVERSE differ)",
+                         memcmp(off, sync, sizeof off) != 0 && memcmp(off, revd, sizeof off) != 0 &&
+                         memcmp(sync, revd, sizeof sync) != 0);
+        }
     }
     {   /* the LFO (S&H): bounded, and both signs over a whole cycle */
         voice_t lv;
