@@ -1511,7 +1511,6 @@ void StudioKEYS::ProcessMidiMsg(const IMidiMsg& msg)
   const uint8_t status = (uint8_t) msg.mStatus;
   const uint8_t d1 = (uint8_t) msg.mData1;
   const uint8_t d2 = (uint8_t) msg.mData2;
-  mMidi.Enqueue(skmidi::Cable::Performance, status, d1, d2);
   mHost.Midi(status, d1, d2);
 
   /* P21: with an easter egg open every output is muted, so the note stream is free input: a
