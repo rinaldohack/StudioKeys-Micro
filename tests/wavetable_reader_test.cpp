@@ -222,6 +222,17 @@ int main()
     s.auxInvert = true;
     check("matrix: an inverted aux negates it", skwt::ModRun(s, in) == -0.0625f);
     s.aux = skwt::Source::Count; s.amount = 1.f; s.bipolar = false;
+    {   // a bipolar source with a curve keeps its sign, the curve on its magnitude
+      skwt::ModValues bv;
+      bv.v[(size_t) skwt::Source::Lfo1] = -0.5f;
+      skwt::ModSlot bs;
+      bs.src = skwt::Source::Lfo1;
+      bs.bipolar = true;
+      bs.curve = 1;
+      bs.amount = 1.f;
+      const float y = skwt::ModRun(bs, bv);
+      check("matrix: a negative source keeps its sign under a curve", y < 0.f && std::abs(y + 0.25f) < 1e-6f);
+    }
     check("matrix: the exp curve starts slow, the S curve is symmetric",
           skwt::ModCurve(1, 0.25f) < 0.25f && std::abs(skwt::ModCurve(2, 0.5f) - 0.5f) < 1e-6f &&
           std::abs(skwt::ModCurve(2, 0.25f) + skwt::ModCurve(2, 0.75f) - 1.f) < 1e-6f);

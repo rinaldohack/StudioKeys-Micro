@@ -403,8 +403,12 @@ inline float ModCurve(uint32_t c, float a)
 inline float ModRun(const ModSlot& s, const ModValues& in)
 {
   float x = in.Get(s.src);
-  if (!s.bipolar) x = 0.5f * (x + 1.f);             // -1..1 -> 0..1
-  x = ModCurve(s.curve, x);
+  /* the curve acts on the source's own range (0..1 shape), then BIPOLAR decides the span:
+   * bipolar keeps the source's -1..1, otherwise it is folded to 0..1 */
+  const bool neg = x < 0;
+  x = ModCurve(s.curve, x < 0 ? -x : x);
+  if (neg) x = -x;
+  if (!s.bipolar) x = 0.5f * (x + 1.f);
   if (s.aux != Source::Count)
   {
     const float a0 = in.Get(s.aux);                 // the aux keeps its sign (MODE: in or inverted)
