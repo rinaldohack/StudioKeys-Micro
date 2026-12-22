@@ -779,6 +779,11 @@ struct Voice
   float noiseLevel = 0.f;          // NOISE level (the sub/noise page)
   float noiseColor = 0.f;          // NOISE COLOR: 0 dark .. 1 bright (a one-pole's cutoff)
   float noiseZ = 0.f;              // the noise filter's state
+  float noiseZ2 = 0.f;             // the second stage (PINK)
+  // the guide's seven noise colours: WHITE, PINK, BROWN, BLUE, CRUSH, RADIO, SID
+  enum NoiseKind : uint8_t { White, Pink, Brown, Blue, Crush, Radio, Sid, NoiseCount } kind = White;
+  uint32_t crushHold = 0;          // CRUSH: the held sample and its counter
+  float crushVal = 0.f;
   SubNoise subNoise;                           // the noise shapes' LCG / pink state, per voice
   NoteRandom rnd;                              // per note: the seed changes on NoteOn
   float rndCut = 0, rndTune = 0, rndPan = 0, rndVol = 0;   // the last note's offsets (-1..1)
@@ -906,8 +911,42 @@ struct Voice
         xn = 0;
         if (noiseLevel > 0) {
           const float wn = (float)(int32_t) (rnd.Next() * 4096.f);      /* the voice's LCG, -4096..4096 */
-          noiseZ += (wn - noiseZ) * (0.02f + 0.5f * noiseColor);        /* COLOR: the one-pole's cutoff */
-          xn = noiseLevel * noiseZ;
+          const float cutf = 0.02f + 0.5f * noiseColor;                 /* COLOR: the one-pole's cutoff */
+          float nv;
+          switch (kind) {
+          case Pink:                                  // two averaged stages: more low end than white
+            noiseZ += (wn - noiseZ) * cutf;
+            noiseZ2 += (noiseZ - noiseZ2) * cutf;
+            nv = noiseZ2;
+            break;
+          case Brown:                                 // an integrated (leaky) white: the low rumble
+            noiseZ = (noiseZ + wn * 0.05f) * 0.99f;
+            nv = noiseZ * 2.f;
+            break;
+          case Blue:                                  // the difference: the high hiss
+            nv = (wn - noiseZ) * 0.5f;
+            noiseZ = wn;
+            break;
+          case Crush:                                 // a held, quantized sample
+            if ((crushHold++ & 7u) == 0u) crushVal = (float)((int)wn / 512 * 512) * 0.4f;
+            nv = crushVal;
+            break;
+          case Radio:                                 // bursts of white, gated slowly
+            noiseZ += (wn - noiseZ) * 0.0005f;
+            nv = wn * (((crushHold++ >> 8) & 1u) ? 1.f : 0.05f);   /* bursts of white */
+            break;
+          case Sid:                                   // a clocked LFSR, the chiptune crunch
+            if ((crushHold++ & 3u) == 0u) {
+              const uint32_t bit = ((crushHold >> 3) ^ (crushHold >> 5)) & 1u;
+              crushVal = crushVal * 0.9f + (bit ? 4096.f : -4096.f) * 0.1f;
+            }
+            nv = crushVal;
+            break;
+          default:                                    // WHITE
+            noiseZ += (wn - noiseZ) * cutf;
+            nv = noiseZ;
+          }
+          xn = noiseLevel * nv;
         }
       }
       const float inF = ((filterA ? xa : 0.f) + (filterB ? xb : 0.f)) * oscLevel +

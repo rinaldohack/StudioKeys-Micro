@@ -339,6 +339,26 @@ int main()
       noiseRun(0.f, eDark, rDark);
       noiseRun(1.f, eBright, rBright);
       check("voice: NOISE adds energy, COLOR brightens it", eDark > 0 && rBright > rDark * 1.5);
+      {   // the seven colours are all bounded, and each differs from white
+        static float nw[256], nc[256];
+        bool ok = true, differ = true;
+        for (uint8_t kd = 0; kd < (uint8_t) skwt::Voice::NoiseCount; kd++) {
+          skwt::Voice cv;
+          cv.kind = (skwt::Voice::NoiseKind) kd;
+          cv.noiseLevel = 0.5f; cv.noiseColor = 0.5f;
+          cv.NoteOn();
+          cv.Render(pl, pl, nc, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+          for (int i = 0; i < 256; i++) ok &= std::abs(nc[i]) < 10.f;   // the target signal is ~+-8; a colour is not a hot one
+          if (kd == 0)
+            std::memcpy(nw, nc, sizeof nw);
+          else {
+            bool d = false;
+            for (int i = 0; i < 256; i++) d |= nc[i] != nw[i];
+            differ &= d;
+          }
+        }
+        check("voice: the seven noise colours are bounded and differ from white", ok && differ);
+      }
     }
     {   // SUB OCT: an octave down halves the sub's phase step (the block changes)
       static float s0[256], s1[256];
