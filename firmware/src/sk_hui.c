@@ -37,6 +37,7 @@ typedef struct {
     char name[8][5];
     char tc[12];
     uint8_t playing, recording;
+    uint8_t lcd_off;             /* the host's backlight-saver command (0x0B) asked for dark */
     uint8_t dirty;
 } sk_hui_t;
 
@@ -168,6 +169,11 @@ static void sk_hui_sysex(const uint8_t *d, uint32_t n)
         /* The host has answered our challenge, so the connections are established: confirm it with
          * our serial (0x03). Its response bytes are not checked; a real MCU confirms or errors (0x04). */
         skh_sysex_cmd(0x03u, skh_serial, 7u);
+        return;
+    }
+    if (d[5] == 0x0Bu && n >= 8u) {                   /* LCD backlight saver: 0 off, else minutes */
+        sk_hui.lcd_off = d[6] == 0u;
+        sk_hui.dirty = 1;
         return;
     }
     if (d[5] == 0x13u) {                              /* firmware version request */

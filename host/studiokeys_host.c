@@ -142,6 +142,7 @@ typedef struct {
     uint8_t mute[8], solo[8], rec[8], sel[8], fader[8];
     char name[8][5];
     char tc[12];
+  uint8_t lcd_off;
 } sk_hui_t;
 static sk_live_t sk_live_host;
 static sk_hui_t sk_hui_host;

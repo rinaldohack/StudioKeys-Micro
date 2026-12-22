@@ -282,6 +282,16 @@ int main(void)
         bad += (uint32_t)check("LCD: offset 0 -> strip 0 \"Kick\"", !strcmp(h->name[0], "Kick"));
     }
     {
+        static const uint8_t off[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x0B, 0x00, 0xF7};
+        static const uint8_t on[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x0B, 0x0F, 0xF7};
+        sysex2(off, sizeof off);
+        frame(0);
+        bad += (uint32_t)check("backlight: 0 turns the LCD off", h->lcd_off != 0u);
+        sysex2(on, sizeof on);
+        frame(0);
+        bad += (uint32_t)check("backlight: a nonzero timeout turns it back on", h->lcd_off == 0u);
+    }
+    {
         static const uint8_t other[] = {0xF0, 0x00, 0x00, 0x67, 0x14, 0x12, 4, 'X', 'X', 'X', 'X', 0xF7};
         static const uint8_t cut[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0xF7};
         sysex2(other, sizeof other);

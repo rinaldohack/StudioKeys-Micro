@@ -1254,6 +1254,11 @@ static void draw_remote(void)
     char line[40];
     uint32_t i;
     lcd_fill(0, 0, 240, 240, T_BG);
+    if (smk_remote == 2u && sk_hui_state()->lcd_off) {   /* the host asked for the LCD's backlight off */
+        draw_text_box(0, 100, 240, &AF_S, "LCD OFF (host)", T_MID, 1);
+        draw_text_box(0, 220, 240, &AF_S, "Hold FADER BANK to leave", T_MID, 1);
+        return;
+    }
     if (smk_remote == 2u) {
         const sk_hui_t *h = sk_hui_state();
         uint32_t base = h->nibble ? 4u : 0u;
