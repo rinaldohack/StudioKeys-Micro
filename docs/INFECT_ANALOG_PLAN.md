@@ -367,3 +367,10 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   port's `dly_buf` shrink does not change this (both the current and the upstream tree use DLY_LEN 65536, 128 KB,
   and shrinking it would cut the maximum delay time); a future attempt needs the engine's per-part
   state cut, not polyphony.
+- **Gate D revisited (2026-12-22, host sizeofs via tests/va_size_probe.c)**: the per-part state is
+  dominated by the delay/reverb union (`dl_buf` 64 Ki x int16 = 131,072 B; `rv_buf[4096]` floors its
+  shrink at 16,384), the chorus (`ch_buf` 16,384) and the 24 x 128 curve tables (12,288). Even with
+  every lever pulled - 6 voices, `SY_DELAY_FRAMES` 8192, `HYB_RV_BITS` 16 - `sy_synth` is
+  **131,120 B**: the union alone is 65,536, eight times the part's share of free RAM. On-device
+  therefore needs an overlay (this part replaces another engine's RAM while it plays), which is the
+  owner's call, not a measurement.
