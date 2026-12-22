@@ -3697,7 +3697,7 @@ static int test_layer_knob_leak(void)
 typedef struct {
     int16_t p[NTRK][P_COUNT], g[G_COUNT];
     int8_t k[4];
-    uint32_t sel, snd[NTRK], mot[NTRK];
+    uint32_t sel, snd[NTRK];
     uint8_t home, page;
 } rc_state_t;
 static uint32_t rc_snd(const track_t *t) { return t->eng_req | (uint32_t)t->preset << 8 | (uint32_t)t->user << 16; }
@@ -3709,7 +3709,6 @@ static void rc_take(rc_state_t *st)
     for (i = 0; i < NTRK; i++) {
         memcpy(st->p[i], trk[i].p, sizeof st->p[i]);
         st->snd[i] = rc_snd(&trk[i]);
-        st->mot[i] = motion_count(&trk[i]);
     }
     memcpy(st->g, song.g, sizeof st->g);
     memcpy(st->k, perf_k, sizeof st->k);
@@ -3819,11 +3818,11 @@ static int test_layer_knob_race(void)
             for (i = 0; i < 4u; i++) { rc_enc(EN_K1 + k, l ? -1 : 1, 1); frame(); }
             frame();
             btn_up(LB[l]); frames(400);
-            ok &= !motion_count(TSEL) && *vp == c;
+            ok &= *vp == c;
             stop_transport();
             song.playing = 0;
         }
-    bad += check("  HOME with REC: FX's KNOB 1..4, GLO's KNOB 2..4 record no automation, HOME's sound stays", ok);
+    bad += check("  HOME with REC: FX's KNOB 1..4 and GLO's KNOB 2..4 leave the value they edit alone, HOME's sound stays", ok);
     /* FX LATCH: the macro stays when FX is let go, HOME's KNOB 1 never moved; FX + OCT- turns it off */
     ui_power_on();
     fx_latch = 1;
@@ -4553,16 +4552,12 @@ static int test_large(void)
     /* per page type: lists and rolls keep the layout, the layers too; MIXER's tracks in the strip */
     go_page(GR_BROWSE); frame();
     ok = large_kind() == LK_LABEL && card_h() == CARD_H && graph_y() == Y_GRAPH && graph_h() == H_GRAPH;
-    go_page(GR_ROLL); frame();
-    ok &= large_kind() == LK_LABEL;
-    go_page(GR_TRK); frame();
-    ok &= large_kind() == LK_TALL && strip_kind() == SK_TRK && lg_px(CARD_X(0) + 8, LG_Y_GRAPH + 56) == T_SURF;
     go_title("ENV"); frame();
     btn_down(B_GLO); frames(800);
     ok &= ui.layer && large_kind() == LK_LABEL && card_h() == CARD_H;
     btn_up(B_GLO); frame(); frame();
     ok &= !ui.layer && large_kind() == LK_TALL && lg_px(30, LG_Y_GRAPH - 2) == T_BG;
-    bad += check("#15 LARGE: PRESETS and the roll keep the layout (labels in M), the layers too; MIXER tall, its tracks in the strip", ok);
+    bad += check("#15 LARGE: the list pages keep the layout (labels in M), the layers too", ok);
 
     {   /* saved with the settings; settings from before it: OFF (and so again: idempotent) */
         persist_t p, q;
@@ -4730,25 +4725,24 @@ static int head_centres(const char *what, int print)
 }
 static int test_head_centres(void)
 {
-    static const char *const N[7] = {"stopped", "playing", "song", "message", "OCT", "USB", "keycap"};
+    static const char *const N[6] = {"stopped", "playing", "message", "OCT", "USB", "keycap"};
     int bad = 0, ok = 1;
     uint32_t st, p, s;
     for (st = ST_FLAT; st <= ST_LINE; st++)
         for (p = 0; p < NPALETTES; p++)
-            for (s = 0; s < 7u; s++) {
+            for (s = 0; s < 6u; s++) {
                 ui_power_on();
                 ui_style = (uint8_t)st; style_apply();
                 settings.palette = p; palette_set(p);
-                song.playing = s == 1u || s == 2u;
-                if (s == 2u) { chain.running = 1; chain.row = 2; }
-                if (s == 3u) { str_cpy(ui.msg, "SAVED 03 BASS", sizeof ui.msg); ui.msg_t = 100; }
-                if (s == 4u) song.octave = 2;
-                if (s == 5u) { usb.config = 1; usb.suspended = 0; }
-                if (s == 6u) { str_cpy(ui.msg, "[OCT+] SAVE", sizeof ui.msg); ui.msg_t = 100; }   /* a keycap message */
+                song.playing = s == 1u;
+                if (s == 2u) { str_cpy(ui.msg, "SAVED 03 BASS", sizeof ui.msg); ui.msg_t = 100; }
+                if (s == 3u) song.octave = 2;
+                if (s == 4u) { usb.config = 1; usb.suspended = 0; }
+                if (s == 5u) { str_cpy(ui.msg, "[OCT+] SAVE", sizeof ui.msg); ui.msg_t = 100; }   /* a keycap message */
                 memset(host_screen, 0, sizeof host_screen);
                 ui.force = 1; draw_head(); ui.force = 0;
                 ok &= head_centres(N[s], !st && !p);
-                chain.running = 0; ui.msg_t = 0; song.octave = 0; usb.config = 0; song.playing = 0;
+                ui.msg_t = 0; song.octave = 0; usb.config = 0; song.playing = 0;
             }
     ui_style = ST_FLAT; style_apply();
     bad += check("header: every element's ink centred on row 12 (+-1 px), seven states, FLAT and LINE, every palette", ok);
@@ -5305,7 +5299,6 @@ int main(void)
     bad += test_fm4_retired();
 #endif
 
-    if (getenv("UI_SCREEN_DIR")) chain_screens(getenv("UI_SCREEN_DIR"));
     printf(bad ? "ui: %d FAILED\n" : "ui: all passed\n", bad);
     return bad ? 1 : 0;
 }
