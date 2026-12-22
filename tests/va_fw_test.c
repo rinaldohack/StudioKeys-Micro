@@ -124,5 +124,13 @@ int main(int argc, char **argv)
         fprintf(stderr, "released after %u halves, second note %s\n", half, voiced ? "sounds" : "SILENT");
         if (half >= 700 || !voiced) fail = 1;
     }
+    {   /* the patch read-back: a never-started instance reads INIT (not 256 zeros, which is
+         * silence), and a playing one its window over it (up_store stores what this returns) */
+        uint8_t p[256];
+        int ok = infekt_patch_get(&trk[1], p) && memcmp(p, INIT_PATCH, 256) == 0;
+        ok = ok && infekt_patch_get(&trk[0], p) && p[va_map[0]] == (uint8_t) va_value(&trk[0], 0);
+        fprintf(stderr, "patch read-back %s\n", ok ? "ok" : "WRONG");
+        if (!ok) fail = 1;
+    }
     return fail;
 }
