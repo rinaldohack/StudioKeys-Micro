@@ -662,6 +662,7 @@ struct FxSlot
   float level = 1.f;     // LEVEL: the slot's output trim
   float release = 0.5f;  // RELEASE (PUMP): how much of the duck's length the swell takes
   float gain = 0.f;     // GAIN (COMPRESSOR): makeup, 0..1
+  float dimSize = 0.f, dimMix = 0.f;   // HYPER/DIM page 2: the second delay's length and its mix
   bool ott = false;     // OTT (COMPRESSOR): three bands instead of one
   float z3 = 0.f;       // the OTT mid band's / EQ band 2's state
   uint8_t eqType1 = 0, eqType2 = 0;   // EQ: 0 PEAK, 1 SHELF, 2 the band's cut (HP / LP)
@@ -729,7 +730,9 @@ struct FxRack
         s.line[0][i] = x;
         const float y = 0.5f * (x + s.line[0][j]);
         s.pos++;
-        return y;
+        /* DIM: a second, longer delay mixed in by dimMix (page 2) */
+        const uint32_t n2 = 2u + (uint32_t)(30.f * s.dimSize), j2 = (i + 128u - n2) % 128u;
+        return y + (s.line[0][j2] - y) * s.dimMix;
       }
       case FxModule::Distortion: { // drive then a tanh
         const float g = 1.f + 9.f * m;

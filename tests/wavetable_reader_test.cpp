@@ -1160,6 +1160,24 @@ int main()
       const double two = block();                   // now it runs
       check("fx: only the live slots run, MODULE sets one of them", set && refused && one != two);
     }
+    {   // HYPER's DIM: the second delay mixed in changes the output
+      auto hyperRun = [](float dimMix, float* out) {
+        skwt::FxRack hx;
+        hx.slot[0].module = skwt::FxModule::HyperDim;
+        hx.slot[0].on = true;
+        hx.slot[0].move = 0.5f;
+        hx.slot[0].dimSize = 0.5f;
+        hx.slot[0].dimMix = dimMix;
+        for (int i = 0; i < 128; i++)
+          out[i] = hx.Run(i == 0 ? 1.f : 0.f);
+      };
+      static float h0[128], h1[128];
+      hyperRun(0.f, h0);
+      hyperRun(1.f, h1);
+      bool hd = false;
+      for (int i = 0; i < 128; i++) hd |= h0[i] != h1[i];
+      check("fx: HYPER's DIM mix changes the output", hd);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
