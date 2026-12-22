@@ -9,9 +9,9 @@
  * 2. timing: a constant signal through GATE at 97 BPM with swing: every step's middle is open or
  *    closed as the pattern says, every closing ramp ends on the step boundary (sample exact, from the
  *    swung step lengths of seq.c).
- * 3. sync: the 4-track song with the transport: at every block the SLICER's step is the sequencer's.
+ * 3. (retired: the slicer-vs-sequencer step sync went with the sequencer)
  * 4. OFF is transparent (the signal untouched), STUT repeats what the live step played.
- * 5. cost: instructions per sample of the mix, 4 SLICERs on against off (proc_pid_rusage).
+ * 5. cost: instructions per sample of the mix, the patch's SLICER on against off (proc_pid_rusage).
  * Demos (WAV, 44.1 kHz) into DEMO_DIR: dry / gated / stuttered versions of a pad, the acid line, the
  * drums (track 4: DRUM), and the song. */
 #define main hostsim_main
@@ -168,74 +168,35 @@ static int test_timing(void)
     return bad;
 }
 
+
 /* ------------------------------------------------------------ the song --- */
+/* One patch, triggered: song_setup used to write four parts' worth of steps (acid with accents, a tied
+ * pad, a 12-step lead, the DRUM kit map) purely so the SLICER had continuous audio to chop, and
+ * test_sync then compared each track's slicer step against its sequencer step. There is one patch and no
+ * sequencer, so the sync case is gone with the feature it measured; the audio stays. */
+static const uint8_t SONG_ACID[16] = {45, 45, 57, 45, 0, 48, 45, 55, 45, 0, 57, 52, 45, 48, 0, 50};
+static uint8_t song_held;
 static void song_setup(void)
 {
-    static const uint8_t ACID[16] = {45, 45, 57, 45, 0, 48, 45, 55, 45, 0, 57, 52, 45, 48, 0, 50};
-    static const uint8_t ACIDF[16] = {1, 0, 2, 0, 0, 0, 1, 2, 0, 0, 1, 0, 0, 2, 0, 1};
-    static const uint8_t AM[4] = {57, 60, 64, 67}, FMI[4] = {53, 57, 60, 64};
-    static const uint8_t LEAD[12] = {76, 0, 0, 79, 0, 0, 81, 0, 79, 0, 76, 0};
-    track_t *t1 = &trk[0], *t2 = &trk[1], *t3 = &trk[2], *td = &trk[3];
-    uint32_t i;
     host_tracks_init();
     memset(sl, 0, sizeof sl);
     song.g[G_BPM] = 120;
-    host_preset(t1, 0, 4);
-    host_preset(t2, 1, 5);
-    host_preset(t3, 3, 0);
-    host_drums(td);                                /* DRUM KIT (SAMPLE PERC until 1.0.2) */
-    for (i = 0; i < 16u; i++) {
-        uint8_t n = ACID[i];
-        put_step(t1, i, n ? 1u : 0u, &n, n ? ST_NOTE : ST_REST, ACIDF[i]);
-    }
-    t2->p[P_SLEN] = 32;
-    t2->p[P_SGATE] = 120;
-    for (i = 0; i < 32u; i++)
-        put_step(t2, i, i % 16u == 0u ? 4u : 0u, i < 16u ? AM : FMI, i % 16u == 0u ? ST_NOTE : i % 16u < 14u ? ST_TIE : ST_REST, 0);
-    t3->p[P_SLEN] = 12;
-    for (i = 0; i < 12u; i++) {
-        uint8_t n = LEAD[i];
-        put_step(t3, i, n ? 1u : 0u, &n, n ? ST_NOTE : ST_REST, i == 0u ? SF_ACCENT : 0u);
-    }
-    for (i = 0; i < 16u; i++) {
-        uint8_t n[4];
-        uint32_t k = 0;
-        if (i % 4u == 0u)
-            n[k++] = 36;
-        if (i == 4u || i == 12u)
-            n[k++] = 38;
-        if (i % 2u == 0u)
-            n[k++] = i == 14u ? 46 : 42;
-        put_step(td, i, k, n, k ? ST_NOTE : ST_REST, i % 4u == 0u ? SF_ACCENT : 0u);
-    }
+    song_held = 0;
+    host_preset(&trk[0], 0, 4);
+    trk[0].p[P_SLEN] = 16;
+    trk[0].p[P_SGATE] = 120;
 }
-
-/* ------------------------------------------------------------ 3. sync --- */
-static int test_sync(void)
+/* the ACID line on the 16ths of G_BPM; call once per rendered block with that block's first sample */
+static void song_trigger(uint32_t f)
 {
-    uint32_t f, k, blocks = 0, miss = 0;
-    char what[160];
-    song_setup();
-    song.g[G_SWING] = 15;
-    for (k = 0; k < NTRK; k++) {
-        trk[k].p[P_SSWING] = (int16_t)(10 * k);
-        trk[k].p[P_SLEN] = 16;                    /* 16 steps of 1/16: the SLICER's bar */
-        set_slicer(&trk[k], k & 1u ? SL_STUT : SL_GATE, (int)(3u + k), 1, 127);
-    }
-    song.g[G_BPM] = 131;
-    transport_req = 1;
-    for (f = 0; f < 12u * FS; f += CTL) {
-        int32_t o[2 * CTL];
-        mix_block(o, CTL);
-        blocks++;
-        for (k = 0; k < NTRK; k++) {              /* the SLICER step that holds the block's first sample */
-            uint32_t idx = sl[k].pos >= CTL ? sl[k].idx : (sl[k].idx + 15u) & 15u;
-            miss += idx != trk[k].seq_idx % 16u;
-        }
-    }
-    transport_req = 2;
-    snprintf(what, sizeof what, "sync: 4 tracks, 131 BPM, swing per track: the sequencer's step at %u blocks x 4", blocks);
-    return check(what, !miss);
+    uint32_t step = (uint32_t)((double)FS * 60.0 / (double)(song.g[G_BPM] > 0 ? song.g[G_BPM] : 120) / 4.0);
+    if (f % step >= CTL)
+        return;
+    if (song_held)
+        trk_note_off(&trk[0], song_held);
+    song_held = SONG_ACID[(f / step) % 16u];
+    if (song_held)
+        trk_note_on(&trk[0], song_held, 100);
 }
 
 /* ------------------------------------------------------- 4. OFF / STUT --- */
@@ -300,11 +261,15 @@ static double cost_run(int on)
     for (k = 0; k < NTRK; k++)
         set_slicer(&trk[k], on ? (k & 1u ? SL_GATE : SL_STUT) : 0, 4, 1, 100);
     transport_req = 1;
-    for (f = 0; f < FS; f += CTL)
+    for (f = 0; f < FS; f += CTL) {
+        song_trigger(f);
         mix_block(o, CTL);
+    }
     i0 = instr_now();
-    for (f = 0; f < 2u * FS; f += CTL)
+    for (f = 0; f < 2u * FS; f += CTL) {
+        song_trigger(f);
         mix_block(o, CTL);
+    }
     transport_req = 2;
     return i0 ? (double)(instr_now() - i0) / (2.0 * FS) : 0;
 }
@@ -317,31 +282,28 @@ static int test_cost(void)
         printf("slicer: cost: no instruction counter on this host\n");
         return 0;
     }
-    snprintf(what, sizeof what, "cost: the song, 4 SLICERs on: %.0f instructions / sample (off %.0f): +%.0f, %.0f a track",
-             on, off, on - off, (on - off) / 4);
-    return check(what, (on - off) / 4 < 60);
+    snprintf(what, sizeof what, "cost: the patch, its SLICER on: %.0f instructions / sample (off %.0f): +%.0f",
+             on, off, on - off);
+    return check(what, on - off < 60);            /* the old per-track budget, unchanged */
 }
 
 /* ------------------------------------------------------------ demos --- */
-static void demo_song(const char *dir, const char *name, const int16_t (*s)[4], uint32_t solo)
+static void demo_song(const char *dir, const char *name, const int16_t *s)
 {
     char path[512];
     FILE *w;
-    uint32_t f, k, frames = 8u * FS;
+    uint32_t f, frames = 8u * FS;
     snprintf(path, sizeof path, "%s/%s", dir, name);
     if (!(w = fopen(path, "wb")))
         return;
     song_setup();
-    for (k = 0; k < NTRK; k++) {
-        set_slicer(&trk[k], s[k][0], s[k][1], s[k][2], s[k][3]);
-        if (solo && k + 1u != solo)
-            trk[k].p[P_LEVEL] = 0;
-    }
+    set_slicer(&trk[0], s[0], s[1], s[2], s[3]);
     transport_req = 1;
     wav_hdr(w, frames);
     for (f = 0; f < frames; f += CTL) {
         int32_t o[2 * CTL];
         uint32_t i;
+        song_trigger(f);
         mix_block(o, CTL);
         for (i = 0; i < CTL; i++)
             wav_put(w, o[2 * i], o[2 * i + 1]);
@@ -350,27 +312,21 @@ static void demo_song(const char *dir, const char *name, const int16_t (*s)[4], 
     fclose(w);
 }
 
+/* dry against each slice mode on the one patch. These used to be per-part solos (pad on part 2, acid on
+ * part 1, the DRUM kit on part 4) compared against each other in one mix; there is one patch to hear. */
 static void demos(const char *dir)
 {
-    static const int16_t DRY[4][4] = {{0, 1, 1, 127}, {0, 1, 1, 127}, {0, 1, 1, 127}, {0, 1, 1, 127}};
-    static const int16_t PAD_GATE[4][4] = {{0, 1, 1, 127}, {SL_GATE, 1, 1, 127}, {0, 1, 1, 127}, {0, 1, 1, 127}};
-    static const int16_t PAD_GATE2[4][4] = {{0, 1, 1, 127}, {SL_GATE, 15, 2, 110}, {0, 1, 1, 127}, {0, 1, 1, 127}};
-    static const int16_t ACID_STUT[4][4] = {{SL_STUT, 7, 1, 127}, {0, 1, 1, 127}, {0, 1, 1, 127}, {0, 1, 1, 127}};
-    static const int16_t DRUM_STUT[4][4] = {{0, 1, 1, 127}, {0, 1, 1, 127}, {0, 1, 1, 127}, {SL_STUT, 12, 2, 127}};
-    static const int16_t DRUM_GATE[4][4] = {{0, 1, 1, 127}, {0, 1, 1, 127}, {0, 1, 1, 127}, {SL_GATE, 3, 1, 127}};
-    static const int16_t ALL[4][4] = {{SL_STUT, 9, 1, 127}, {SL_GATE, 1, 1, 127}, {SL_GATE, 14, 2, 90},
-                                      {SL_STUT, 12, 2, 110}};
-    demo_song(dir, "song_dry.wav", DRY, 0);
-    demo_song(dir, "song_slicers.wav", ALL, 0);
-    demo_song(dir, "pad_dry.wav", DRY, 2);
-    demo_song(dir, "pad_gate_p1_16th.wav", PAD_GATE, 2);
-    demo_song(dir, "pad_gate_p15_32nd.wav", PAD_GATE2, 2);
-    demo_song(dir, "acid_dry.wav", DRY, 1);
-    demo_song(dir, "acid_stut_p7.wav", ACID_STUT, 1);
-    demo_song(dir, "drums_dry.wav", DRY, 4);
-    demo_song(dir, "drums_gate_p3.wav", DRUM_GATE, 4);
-    demo_song(dir, "drums_stut_p12_32nd.wav", DRUM_STUT, 4);
-    printf("slicer: demos in %s (song_dry / song_slicers, pad, acid, drums: dry and sliced)\n", dir);
+    static const int16_t DRY[4] = {0, 1, 1, 127};
+    static const int16_t GATE_16[4] = {SL_GATE, 1, 1, 127};
+    static const int16_t GATE_32[4] = {SL_GATE, 15, 2, 110};
+    static const int16_t STUT_7[4] = {SL_STUT, 7, 1, 127};
+    static const int16_t STUT_12_32[4] = {SL_STUT, 12, 2, 110};
+    demo_song(dir, "patch_dry.wav", DRY);
+    demo_song(dir, "patch_gate_p1_16th.wav", GATE_16);
+    demo_song(dir, "patch_gate_p15_32nd.wav", GATE_32);
+    demo_song(dir, "patch_stut_p7.wav", STUT_7);
+    demo_song(dir, "patch_stut_p12_32nd.wav", STUT_12_32);
+    printf("slicer: demos in %s (the patch dry, then GATE and STUT at their settings)\n", dir);
 }
 
 int main(int argc, char **argv)
@@ -378,7 +334,6 @@ int main(int argc, char **argv)
     int bad = 0;
     bad += test_clicks();
     bad += test_timing();
-    bad += test_sync();
     bad += test_off_stut();
     bad += test_cost();
     if (argc > 1)
