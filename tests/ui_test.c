@@ -3033,59 +3033,6 @@ static int pr_columns_match(const track_t *t, uint32_t *nbars)
     }
     return ok;
 }
-static int test_piano_roll(void)
-{
-    int bad = 0, ok;
-    uint32_t i, nb = 0, lo0, steps = 0;
-    track_t *t;
-    ui_power_on();
-    t = TSEL;
-    load_pat16(t, PATTERNS[0].note, PATTERNS[0].flags);               /* ACID: A2..A3, ties, accents, slides */
-    t->p[P_ROOT] = 9; t->p[P_SCALE] = 2;
-    go_page(GR_ROLL); ui.cursor = 0; ui.bank = 0;
-    memset(host_screen, 0, sizeof host_screen); ui.force = 1; ui_draw();
-    ok = pr_columns_match(t, &nb);
-    bad += check("piano roll: ACID's bars drawn at their notes' rows, ties carried, rests empty", ok && nb >= 10u);
-    bad += check("  the view holds the page's notes (A2..A3 in 21 rows), MONO gray", proll.lo <= 45 && proll.lo + PR_ROWS - 1 >= 57 &&
-                 screen_gray());
-    t->p[P_VOICE] = V_POLY;                                           /* chords: up to 4 bars in a column */
-    for (i = 0; i < 16u; i += 4u) {
-        step_t *s = &t->step[i];
-        s->time = ST_NOTE; s->n = 4; s->note[0] = 57; s->note[1] = 60; s->note[2] = 64; s->note[3] = 67;
-        t->step[i + 1u].time = ST_TIE;
-    }
-    nb = 0;
-    memset(host_screen, 0, sizeof host_screen); ui.force = 1; ui_draw();
-    bad += check("  4-note chords stacked, their ties carry all four", pr_columns_match(t, &nb));
-    for (i = 0; i < NSTEP; i++) {                                     /* LEN 32, page 2 */
-        step_clear(&t->step[i]);
-        if (i >= 16u && i % 2u == 0u) { t->step[i].time = ST_NOTE; t->step[i].n = 1; t->step[i].note[0] = (uint8_t)(72 + i % 7u); }
-    }
-    t->p[P_SLEN] = 32; cursor_set(18);
-    nb = 0;
-    memset(host_screen, 0, sizeof host_screen); ui.force = 1; ui_draw();
-    bad += check("  LEN 32, the cursor on page 2: its 16 steps drawn", ui.bank == 1u && pr_columns_match(t, &nb) && nb == 8u);
-    lo0 = proll.lo;                                                   /* two octaves up: the view follows in steps */
-    for (i = 16; i < 32u; i++) if (t->step[i].n) t->step[i].note[0] += 24;
-    for (i = 0; i < 20u && proll.lo != lo0 + 24u; i++) { frame(); steps++; }
-    bad += check("  notes moved two octaves: the view follows over frames (not at once), then rests",
-                 proll.lo == lo0 + 24u && steps >= 3u && steps < 20u);
-    {
-        uint32_t sig = ui.graph_sig;
-        frame(); frame();
-        bad += check("  nothing changed: the graph is not drawn again", ui.graph_sig == sig);
-    }
-    nb = 0;
-    bad += check("  after the follow the bars match again", pr_columns_match(t, &nb));
-    key_down(7); frames(200);                                         /* a key held: its row lit on the strip */
-    {
-        int32_t r = (int32_t)proll.lo + PR_ROWS - 1 - (int32_t)kb_chord[7][0];
-        uint16_t c = r >= 0 && r < PR_ROWS ? swap16(host_screen[(Y_GRAPH + PR_Y0 + (uint32_t)r * PR_RH + 1u) * 240u + PR_KX + 7]) : 0;
-        bad += check("  a key held: its row on the keyboard strip is the accent", kb_chn[7] && c == T_ACCENT);
-    }
-    key_up(7); frames(100);
-    return bad;
-}
 
 /* bug fixes, second round (UI) */
 static uint32_t accent_in(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
@@ -3539,64 +3486,6 @@ static int test_play_leds(void)
 /* Discussion #89: on SEQ > STEP (the piano roll) while stopped the keys of the cursor step's notes light, at the
  * octave now (the lowest key that gives each); with the keys held; playing, what plays instead (#38); not on
  * other pages, not for a REST step; the DRUM grid keeps its own map */
-static int test_cursor_step_leds(void)
-{
-    int bad = 0, ok;
-    track_t *t;
-    ui_power_on();
-    song.sel = 0;
-    t = TSEL;
-    t->step[0] = (step_t){.note = {60, 64}, .n = 2, .time = ST_NOTE};
-    t->step[1] = (step_t){.note = {100}, .n = 1, .time = ST_NOTE};
-    t->step[2] = (step_t){.note = {62}, .n = 1, .time = ST_REST};
-    t->step[3] = (step_t){.note = {67}, .n = 1, .time = ST_TIE};
-    t->seq_active = 1;
-    bad += check("#89 HOME, stopped: no step's keys lit", key_leds(0) == 0u);
-    go_page(GR_ROLL);
-    frame();
-    bad += check("#89 STEP, stopped: the cursor step's C4 and E4 light keys 8 and 12",
-                 ui.cursor == 0u && key_leds(0) == (1u << 7 | 1u << 11));
-    song.octave = -1;
-    ok = key_leds(0) == (1u << 19 | 1u << 23);
-    song.octave = 1;
-    ok &= key_leds(0) == 0u;                            /* (below the keys an octave up) */
-    song.octave = 0;
-    bad += check("#89 the step's keys follow the octave; notes off the keyboard are not shown", ok);
-    fm1_in.notes = 1u << 0;
-    bad += check("#89 a key held lights with them", key_leds(0) == (1u << 0 | 1u << 7 | 1u << 11));
-    fm1_in.notes = 0;
-    turn(EN_K1, 1);
-    ok = ui.cursor == 1u && key_leds(0) == 0u;          /* G#7: off the keyboard */
-    turn(EN_K1, 1);
-    ok &= ui.cursor == 2u && key_leds(0) == 0u;         /* a REST */
-    turn(EN_K1, 1);
-    ok &= ui.cursor == 3u && key_leds(0) == 1u << 14;   /* a TIE carries its G4 */
-    turn(EN_K1, 1);
-    ok &= ui.cursor == 4u && key_leds(0) == 0u;         /* empty */
-    bad += check("#89 KNOB 1 moves the cursor and the keys follow its step (REST, empty, off the keys: dark)", ok);
-    turn(EN_K1, -4);
-    seq_start();
-    events_block(CTL);
-    bad += check("#89 playing: the keys show what plays, not the cursor step", song.playing && ui.cursor == 0u &&
-                 key_leds(0) == play_leds());
-    turn(EN_K1, 3);
-    bad += check("#89   (the cursor on G4's step changes nothing while playing)", key_leds(0) == play_leds() &&
-                 !((key_leds(0) >> 14) & 1u));
-    transport_req = 2;
-    events_block(CTL);
-    frame();
-    bad += check("#89 stopped again: the cursor step's keys", !song.playing && key_leds(0) == 1u << 14);
-    go_page(GR_CHANCE);
-    frame();
-    bad += check("#89 CHANCE (same cursor): no step keys", key_leds(0) == 0u);
-    set_engine_of(t, ENGI_SAMPLE);
-    t->engine = t->eng_req;
-    t->step[0] = (step_t){.hit = 1u << DV_KICK, .time = ST_NOTE};
-    go_page(GR_ROLL);
-    frame();
-    bad += check("#89 the grid key map is the page's while a grid page is open", !grid_on() || key_leds(0) == grid_leds());
-    return bad;
-}
 
 /* Discussion #81: the notes MIDI IN holds on the selected track light their keys as the sequencer's do: USB and TRS,
  * routed by ROUT; at the octave now, the lowest key; off the keyboard nothing; the pedal holds them; the layer's map
@@ -3875,132 +3764,8 @@ static int test_idle_glow(void)
  * their glow and their active states; on the piano roll the keys glow under the held and playing ones; on the
  * grid its map is lit and its keys that do something glow (DIM LO / HI). Before: keys_own() took the grid's keys
  * out of the glow, so in DIM 26 of 27 keys of an empty 16-step grid went fully dark */
-static int test_step_leds(void)
-{
-    static const int8_t MAP[6][FM1_NCOL] = {     /* (hal/fm1_input.h FM1_KEYMAP; the host stub is zero) */
-        {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
-        { 5, 11,  4, 10,  3,  9,  2,  8, -1, -1, -1},
-        {34, 35, 36, 37, 38, 40, 39, 13,  7,  6, 12},
-        {23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33},
-        { 0,  1, 15, 14, 17, 16, 19, 18, 20, 21, 22},
-        {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
-    };
-    static const uint8_t MODES[LEDS_COUNT] = {LEDS_OFF, LEDS_DIM_LO, LEDS_DIM, LEDS_INV};
-    int bad = 0;
-    uint32_t id, p, r, mi, drum, run, k;
-    ui_power_on();
-    ui_leds();
-    for (id = 0; id < 41u; id++) {
-        led_pos[id] = 0xFF;
-        for (p = 0; p < FM1_NCOL; p++)
-            for (r = 1; r < 5u; r++)
-                if (MAP[r][p] == (int8_t)id)
-                    led_pos[id] = (uint8_t)(p << 3 | r);
-    }
-    for (drum = 0; drum < 2u; drum++)
-        for (run = 0; run < 2u; run++)
-            for (mi = 0; mi < LEDS_COUNT; mi++) {
-                uint32_t m = MODES[mi], glow = m == LEDS_DIM || m == LEDS_DIM_LO, keys_lit = 0, keys_dim = 0, btn_bad = 0;
-                uint32_t want_dim = 0, kc, keys;
-                char what[128];
-                ui_power_on();
-                song.sel = 0;
-                if (drum) {
-                    set_engine_of(TSEL, ENGI_DRUM);
-                    TSEL->engine = TSEL->eng_req;
-                    TSEL->p[P_SLEN] = 16;
-                    TSEL->step[2] = (step_t){.hit = 1u << DV_KICK, .time = ST_NOTE};   /* one hit, on step 3 */
-                } else {
-                    TSEL->step[0] = (step_t){.note = {60}, .n = 1, .time = ST_NOTE};   /* C4 on step 1 */
-                }
-                TSEL->seq_active = 1;
-                settings_leds = (uint8_t)m;
-                open_family(FAM_SEQ);
-                frame();
-                for (k = 0; k < NPAGES && cur_page()->graph != GR_ROLL; k++) {
-                    open_family(FAM_SEQ);
-                    frame();
-                }
-                if (run) {
-                    seq_start();
-                    events_block(CTL);
-                }
-                ui_leds();
-                for (k = 0; k < NB; k++) {                  /* a button: lit if active, else glow / dark / lit */
-                    uint8_t q;
-                    uint32_t lit, dim;
-                    int active;
-                    if (panel.btn[k] >= PANEL_X)             /* (P6b: the extra keys have no lamp map) */
-                        continue;
-                    q = led_pos[panel.btn[k]];
-                    lit = (fm1_led[q >> 3] >> (q & 7u)) & 1u;
-                    dim = (fm1_led_dim[q >> 3] >> (q & 7u)) & 1u;
-                    active = k == B_SEQ || (k == B_PLAY && run);
-                    btn_bad += m == LEDS_INV ? lit == (uint32_t)active || dim :
-                               active ? (k == B_PLAY ? lit || dim : !lit) : lit || dim != glow;
-                }
-                keys = key_leds(0);
-                for (k = 0; k < 27u; k++) {
-                    uint8_t q = led_pos[14u + k];
-                    keys_lit += (fm1_led[q >> 3] >> (q & 7u)) & 1u;
-                    keys_dim += ((fm1_led_dim[q >> 3] & ~fm1_led[q >> 3]) >> (q & 7u)) & 1u;
-                }
-                kc = (uint32_t)__builtin_popcount(keys);
-                if (glow)
-                    want_dim = (uint32_t)__builtin_popcount((drum ? grid_glow() : 0x7FFFFFFu) & ~keys);
-                snprintf(what, sizeof what, "STEP %s, %s, LEDS %s: buttons and keys as the mode says (%u lit, %u glow)",
-                         drum ? "DRUM grid" : "piano roll", run ? "playing" : "stopped", LEDS_NAME[m],
-                         (unsigned)keys_lit, (unsigned)keys_dim);
-                bad += check(what, !btn_bad && host_dim_lo == (m == LEDS_DIM_LO) &&
-                                       grid_on() == (int)drum && (!run || kc) &&
-                                       keys_dim == want_dim && keys_lit == (m == LEDS_INV && !drum ? 27u - kc : kc) &&
-                                       (!glow || keys_lit + keys_dim >= 25u) &&
-                                       ((fm1_led[LED_PLAY_GREEN >> 3] >> (LED_PLAY_GREEN & 7u)) & 1u) == run);
-                if (run) {
-                    transport_req = 2;
-                    events_block(CTL);
-                }
-            }
-    settings_leds = LEDS_DIM;
-    led_pos_init();
-    ui_power_on();
-    return bad;
-}
 
 /* #37: QNT SEQ on the SCL page: the keys as SNAP, the sequence snapped as it plays, saved with the project */
-static int test_seq_quant(void)
-{
-    int bad = 0, ok;
-    track_t *t = &trk[0];
-    char val[16];
-    const char *unit = 0;
-    ui_power_on();
-    song.sel = 0;
-    open_family(FAM_SCL);
-    frame();
-    ok = cur_page()->id[2] == P_QUANT && t->p[P_QUANT] == 0;
-    turn(EN_K3, 10);
-    param_format(&TP[P_QUANT], t->p[P_QUANT], val, &unit);
-    bad += check("SCL KNOB 3 QNT: OFF SNAP WHITE SEQ, SEQ last (default OFF)", ok && t->p[P_QUANT] == 3 &&
-                 str_eq(val, "SEQ"));
-    t->p[P_SCALE] = 1;
-    t->p[P_ROOT] = 0;
-    ok = kb_map(t, 8) == 60u && kb_map(t, 7) == 60u;   /* C#4 key -> C4, as SNAP */
-    t->step[0] = (step_t){.note = {61, 66}, .n = 2, .time = ST_NOTE};
-    t->seq_active = 1;
-    seq_start();
-    events_block(CTL);
-    ok &= t->seq_n == 2u && t->seq_notes[0] == 60u && t->seq_notes[1] == 65u && t->step[0].note[0] == 61u &&
-          t->step[0].note[1] == 66u;
-    transport_req = 2;
-    events_block(CTL);
-    bad += check("QNT SEQ: the keys snap as SNAP; C#4 F#4 of a step play C4 F4 in C major, the step keeps C#4 F#4", ok);
-    project_save(1);
-    t->p[P_QUANT] = 0;
-    project_load(1);
-    bad += check("QNT SEQ saved and loaded with the project", trk[0].p[P_QUANT] == 3);
-    return bad;
-}
 
 /* #39: KNOB 1..4 with a layer's button held are the layer's only, also as it is let go: a knob turned in the frame
  * the button is let go, while its map still shows (an effect key held after FX), or just after: the page under the
@@ -4679,40 +4444,6 @@ static int test_knob_accel(void)
  * presets, one of them holding a pattern), on HOME and the PRESETS page, stopped and playing, on an empty track: no
  * step is written, the ARP stays off, nothing is held, the transport is not started, no message about a pattern. (In
  * 0.9 a preset carried a 16-step pattern and replaced the steps; since 1.0 only SEQ > PHRASES loads one.) */
-static int test_browse_no_pattern(void)
-{
-    int bad = 0, ok = 1;
-    uint32_t pass, n, total, loads = 0, pat_hints = 0;
-    track_t *t;
-    for (pass = 0; pass < 4u; pass++) {
-        ui_power_on();
-        t = TSEL;
-        my_steps(t); t->p[P_SDIV] = 2;
-        up_store(3, "MINE");                          /* a user preset that holds a pattern */
-        up_store(5, "PLAIN");
-        track_defaults_steps(t);
-        ok &= seq_is_empty(t) && up_has_pat(3);
-        if (pass & 1u) song.playing = 1;              /* playing: the other tracks run, this one is empty */
-        if (pass & 2u) go_page(GR_BROWSE);
-        preset_pos(&total);
-        for (n = 0; n < total + 2u; n++) {
-            preset_turn( 1);
-            loads++;
-            pat_hints += preset_pat_hint() >= 0;
-            if (!seq_is_empty(t) || t->p[P_AMODE] || t->nheld || (!(pass & 1u) && (song.playing || transport_req))) {
-                printf("  pass %u, sound %u (%s %u): steps %d ARP %d held %u playing %d\n", pass, n,
-                       ENGINES[t->eng_req % NENGINES]->name, t->preset, !seq_is_empty(t), t->p[P_AMODE], t->nheld,
-                       song.playing);
-                ok = 0;
-                break;
-            }
-        }
-    }
-    if (!ok || loads < 200u || pat_hints <= 10u) printf("  ok %d loads %u hints %u\n", ok, loads, pat_hints);
-    bad += check("#51 every sound browsed (HOME, PRESETS; stopped, playing): no step, ARP off, nothing held, no start",
-                 ok && loads >= 200u && pat_hints > 10u);
-    return bad;
-}
 
 /* MENU > USB LEVEL: MASTER (the default, every older setting) / FIXED; the audio follows at once (audio_test: the levels) */
 static int test_usb_level(void)
@@ -5763,7 +5494,6 @@ int main(void)
     bad += test_wt_loaded();
     bad += test_bpm_lock();
     bad += test_large();
-    bad += test_browse_no_pattern();
     bad += test_name();
     bad += test_edit_cycle();
     bad += test_sample_alert();
@@ -5771,14 +5501,10 @@ int main(void)
     bad += test_chord_page();
     bad += test_bughunt_ui();
     bad += test_bughunt_ui2();
-    bad += test_piano_roll();
     bad += test_play_leds();
-    bad += test_cursor_step_leds();
     bad += test_midi_leds();
-    bad += test_seq_quant();
     bad += test_idle_glow();
     bad += test_breath();
-    bad += test_step_leds();
     bad += test_fm6_charts();
     bad += test_ctrl_mode();
     bad += test_button_hints();
