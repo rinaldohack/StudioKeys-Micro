@@ -799,6 +799,7 @@ struct Voice
   float drive = 0.f;              // DRIVE: gain into the filter's soft clip (page 1)
   float filterMix = 1.f;          // MIX: dry vs filtered (page 1)
   float keyTrack = 0.f;           // KEY TRK: the cutoff follows the note (page 2)
+  float stereo = 0.f;            // STEREO: the cutoff spread between L and R (page 2)
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
   int subOct = 0;                  // SUB OCT (-4..+4): the sub's pitch, octaves from OSC A
@@ -816,6 +817,7 @@ struct Voice
   float rndCut = 0, rndTune = 0, rndPan = 0, rndVol = 0;   // the last note's offsets (-1..1)
   float randAmount[4] = {0, 0, 0, 0};           // CUT, TUN, PAN, VOL depth
   Svf shared;                                  // the one filter for all notes (a voice here)
+  Svf sharedR;                                 // its right-channel twin (STEREO's cutoff spread)
   Adsr amp, env2, env3;
   /* ENV 2 and ENV 3 are shared by every voice of a patch (the guide: each new note restarts
    * them from their current level, and they release when the last key is up). A caller that
@@ -1066,9 +1068,12 @@ struct Voice
       const float sig = dry + (filtered - dry) * filterMix;   // MIX: 0 dry, 1 filtered
       const float env = amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);
       out[i] = sig * env * gl;
-      if (outR) {   // the right channel: the pan, and the oscs' stereo width (the rest is mono)
+      if (outR) {   // the right channel: the pan, the oscs' stereo width, and STEREO's cutoff spread
         const float sigR = sig + ((xaR + xbR) - (xa + xb)) * oscLevel * filterMix;
-        outR[i] = sigR * env * gr;
+        const float kR = cin + stereo * 0.25f;        // STEREO: the right cutoff opens a little
+        float lR, bR, hR;
+        sharedR.Run(din, kR < 0 ? 0 : kR > 1 ? 1 : kR, rres, lR, bR, hR);
+        outR[i] = (sigR + (lR - lp) * filterMix) * env * gr;
       }
     }
   }

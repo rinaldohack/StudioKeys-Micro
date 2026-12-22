@@ -346,6 +346,17 @@ int main()
           pp |= std::abs(sr[i]) > std::abs(pl3[i]);  // hard right: the right channel is louder
         }
         check("voice: the step's TUNE shifts the pitch, its PAN moves the pair", pt && pp);
+        {   // STEREO spreads the cutoff: the right channel differs from the left
+          static float str[256];
+          skwt::Voice stv;
+          stv.stereo = 1.f;
+          stv.outR = str;
+          stv.NoteOn();
+          stv.Render(pl, pl, pl3, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 0.3f, 0.5f);
+          bool sd = false;
+          for (int i = 0; i < 256; i++) sd |= str[i] != pl3[i];
+          check("voice: STEREO spreads the cutoff between the channels", sd);
+        }
       }
       {   // ENV 2 / ENV 3 shared: two voices on one state advance it once between them, and it
           // releases only when the last key lifts
