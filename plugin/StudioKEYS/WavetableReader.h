@@ -663,6 +663,7 @@ struct FxSlot
   float release = 0.5f;  // RELEASE (PUMP): how much of the duck's length the swell takes
   float gain = 0.f;     // GAIN (COMPRESSOR): makeup, 0..1
   float dimSize = 0.f, dimMix = 0.f;   // HYPER/DIM page 2: the second delay's length and its mix
+  float width = 0.f;   // FLANGER / CHORUS / PHASER / DELAY: 0 centered, 1 fully spread
   bool ott = false;     // OTT (COMPRESSOR): three bands instead of one
   float z3 = 0.f;       // the OTT mid band's / EQ band 2's state
   uint8_t eqType1 = 0, eqType2 = 0;   // EQ: 0 PEAK, 1 SHELF, 2 the band's cut (HP / LP)
@@ -743,9 +744,12 @@ struct FxRack
         const uint32_t i = s.pos % 128u, j = (i + 128u - n) % 128u;
         s.line[0][i] = x;
         s.pos++;
-        s.ph = s.ph + 0.0005f + 0.002f * m;
+        /* BPM: the sweep rate as a note length at the tempo, else the free rate; WIDTH widens the sweep */
+        const uint32_t syn = FxRack::Beats(1.f, bpm, rate);
+        s.ph = s.ph + (syn ? 6.2831853f / (float)syn : 0.0005f + 0.002f * m);
         if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
-        return 0.5f * (x + s.line[0][j]);
+        const float wet = s.line[0][j];
+        return (1.f - 0.5f * (1.f - s.width)) * x + 0.5f * (1.f + s.width) * wet;   // WIDTH: dry vs wet
       }
       case FxModule::Phaser: {     // a chain of four all-pass stages, summed with the dry
         const float a = 0.2f + 0.7f * m * (0.5f + 0.5f * std::sin(s.ph));
@@ -765,7 +769,8 @@ struct FxRack
         const uint32_t i = s.pos % 128u, j = (i + 128u - n) % 128u;
         s.line[0][i] = x;
         s.pos++;
-        s.ph = s.ph + 0.0002f;
+        const uint32_t synC = FxRack::Beats(1.f, bpm, rate);
+        s.ph = s.ph + (synC ? 6.2831853f / (float)synC : 0.0002f);
         if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
         return 0.7f * x + 0.3f * s.line[0][j];
       }

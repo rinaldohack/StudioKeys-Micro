@@ -1178,6 +1178,23 @@ int main()
       for (int i = 0; i < 128; i++) hd |= h0[i] != h1[i];
       check("fx: HYPER's DIM mix changes the output", hd);
     }
+    {   // the FLANGER's WIDTH and BPM: both change the output over a block
+      auto flRun = [](float width, float bpm) {
+        skwt::FxRack fx2;
+        fx2.bpm = bpm;
+        fx2.rate = 1000.f;
+        fx2.slot[0].module = skwt::FxModule::Flanger;
+        fx2.slot[0].on = true;
+        fx2.slot[0].move = 0.8f;
+        fx2.slot[0].width = width;
+        double acc = 0;
+        for (int i = 0; i < 128; i++)
+          acc += std::abs(fx2.Run(0.5f * std::sin((float) i * 0.3f)));
+        return acc;
+      };
+      check("fx: the FLANGER's WIDTH and BPM change the output",
+            flRun(0.f, 0.f) != flRun(1.f, 0.f) && flRun(0.5f, 0.f) != flRun(0.5f, 120.f));
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
