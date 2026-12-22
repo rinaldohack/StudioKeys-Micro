@@ -22,6 +22,7 @@ is_text() {
 }
 hits=0
 while IFS= read -r -d '' f; do
+  [ "$f" = "tools/vendor_bytes_scan.sh" ] && continue    # this script holds the marks it looks for
   if is_text "$f"; then
     # prose may name it, but a text file embedding a vendor binary (a base64 blob, a hex dump of
     # the firmware, a wavetable's magic) is still vendor material
