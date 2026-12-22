@@ -385,3 +385,11 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   `sy_shared_t` is the caller's memory (`sy_multi_init` takes it), so the firmware could place its
   `sp` union over a buffer another engine already holds (a union keyed on `offsetof`), reclaiming
   the ring's 128 KB - the rest (two 31 KB parts, 12 KB of tables) still needs an overlay.
+- **The shed hook now has a working engine side (2026-12-23)**: `sy_shed`, `sy_bud` and the unison
+  cap live only under `SY_UNI_CAP` (synth.h:49: HYB_MULTI sets it, "a firmware may: 69 bytes").
+  Nothing set it for the single-engine host/firmware builds, so `voice_budget_shed`'s `sy_shed`
+  call was a no-op (returns 0) and `sy_bud` did not exist. `studiokeys.c` defines `SY_UNI_CAP` when
+  `SKM_INFECT`; `voice_budget_shed/rest` set/clear `sy_bud`; the InfeKt host builds and the VST
+  CMake pass `-DSY_UNI_CAP` so the engine TUs and the caller agree on `sy_synth`'s layout. The
+  device build still compiles no engine TUs (that is the Gate D overlay work): defining it there
+  would need the engine TUs built with the same flag.

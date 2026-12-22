@@ -518,7 +518,7 @@ run "VA: the host wrapper is bit-identical to the engine (parts, patch, live byt
 # INFECT inside the firmware stack: the part voice (trk_note_on / track_render) against a direct
 # engine render. Two processes, one per side: the engine keeps process-global state, so two
 # instances in one process are not bit-comparable (this test proved exactly that).
-cc -O2 -w -ffp-contract=off -DSKM_INFECT=1 -Ibuild/gen -Ifirmware/src -I"$VA" -o "$OUT/va_fw_test" \
+cc -O2 -w -ffp-contract=off -DSKM_INFECT=1 -DSY_UNI_CAP -Ibuild/gen -Ifirmware/src -I"$VA" -o "$OUT/va_fw_test" \
    tests/va_fw_test.c "$VA"/synth.c "$VA"/sy_voice.c "$VA"/sy_tables.c "$VA"/sy_waves.c \
    "$VA"/sy_dist_tab.c "$VA"/sy_arp_tab.c "$VA"/sy_hyb_lfow.c "$VA"/sy_fx.c "$VA"/sy_cln_rv.c -lm
 "$OUT/va_fw_test" fw > "$OUT/va_fw.txt" 2> "$OUT/va_fw.err"
@@ -553,7 +553,7 @@ cc -O1 -w -DSKM_INFECT=0 -Ifirmware/src -o "$OUT/editor_va_0" tests/editor_va_te
 run "VA editor: no engine in the build answers rc 3" "$OUT/editor_va_0"
 # the desk's path into the engine (host/sk_host.c with SKM_INFECT=1, as the VST builds it): the whole
 # 256-byte patch loads and reads back through sk_host_infekt_load_patch / _read_patch.
-cc -O1 -w -ffp-contract=off -DSKM_INFECT=1 -DVOICE_POOL=128 -Ibuild/gen -Ifirmware/src -Ihost -I"$VA" -Ivendor/infekt \
+cc -O1 -w -ffp-contract=off -DSKM_INFECT=1 -DSY_UNI_CAP -DVOICE_POOL=128 -Ibuild/gen -Ifirmware/src -Ihost -I"$VA" -Ivendor/infekt \
    -o "$OUT/host_infekt_test" tests/host_infekt_test.c host/sk_host.c "$VA"/synth.c "$VA"/sy_voice.c "$VA"/sy_tables.c \
    "$VA"/sy_waves.c "$VA"/sy_dist_tab.c "$VA"/sy_arp_tab.c "$VA"/sy_hyb_lfow.c "$VA"/sy_fx.c "$VA"/sy_cln_rv.c -lm -lpthread
 run "VA desk: the whole patch loads and reads back through the host (SKM_INFECT=1)" "$OUT/host_infekt_test"

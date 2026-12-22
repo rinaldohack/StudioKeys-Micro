@@ -128,10 +128,17 @@ void voice_budget_shed(void)                            /* audio.c: the last blo
         if (vcap < SKM_VOICE_LOAD * 3u / 8u)
             vcap = SKM_VOICE_LOAD * 3u / 8u;
     }
+#if SKM_INFECT
+    sy_bud = 1;                                         /* the engine's own cap: no voice over it (synth.c) */
+#endif
 }
 
 void voice_budget_rest(void)                            /* .. and it is light again: creep back up */
 {
+#if SKM_INFECT
+    if (vcap >= SKM_VOICE_LOAD)
+        sy_bud = 0;                                     /* the pot is back: the engine may fade-over again */
+#endif
     if (obs_slope)                                      /* measured: the pot is observe's, it knows the clock */
         return;
     if (vcap < SKM_VOICE_LOAD)

@@ -39,6 +39,10 @@
                               * 0 until the arena fits the device: tests/va_size_probe.c puts the
                               * trimmed engine at ~110 KB against ~11 KB free; see the plan's Gate D */
 #endif
+#if SKM_INFECT && !defined(SY_UNI_CAP)
+#define SY_UNI_CAP           /* the engine's unison cap, sy_shed and sy_bud (synth.c: 69 B): the
+                              * firmware's voice budget drives them (voice.c voice_budget_shed) */
+#endif
 #ifndef SKM_ID
 #define SKM_ID "SKM_1001"    /* package identity (build.py overrides this with the same string) */
 #endif
