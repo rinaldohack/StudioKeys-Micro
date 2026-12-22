@@ -272,6 +272,7 @@ private:
   /* Audio thread requests the desk follow the current engine; UI thread applies. */
   std::atomic<bool> mDeskDirty {false};
   std::atomic<bool> mVaPatchPending {false};   /* the Virus desk edited a page > 0: push the 256-byte patch */
+  std::atomic<bool> mWtPatchPending {false};   /* the WTABLE desk edited the 64-byte patch: push in OnIdle */
   /* The ANALOG desk's 256-byte Virus patch and page: owned here so a desk rebuild (page change,
    * engine switch) does not lose an edit. Only the UI thread touches it. */
   skvirus::DeskState mVirusDesk;

@@ -859,19 +859,28 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     }
     else if (eng && std::strcmp(eng->name, "WTABLE") == 0)
     {
-      attach(new ITextControl(heroBody.GetFromTop(18.f), "WTABLE — WAVETABLE SYNTHESIZER · WARPS · SUB/NOISE · FSWT IMPORT",
-        IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
+      attach(new ITextControl(heroBody.GetFromTop(16.f), "WTABLE — SHRUB-STYLE WAVETABLE · 26 WARPS · 9 FILTERS · FSWT",
+        IText(12.f, skwtable::pal::kLime, skmint::kFont, EAlign::Near)));
+      mWtDesk.patchLoaded = false;
+      skwtable::EnsurePatchLoaded(mWtDesk);
       mWtDesk.onTab = [this](int tab) {
         mWtDesk.tab = tab;
+        mRebuildPending.store(true);
+      };
+      mWtDesk.onPatchEdit = [this]() {
+        mWtPatchPending.store(true);
+        mDeskDirty.store(true);
+      };
+      mWtDesk.onRebuild = [this]() {
         mRebuildPending.store(true);
       };
       mWtDesk.onSynthTable = [this](int kind) {
         if (kind == 3)
         {
           mWtDesk.table = {};
-          mWtDesk.tableName = "HARMONIC (built-in)";
+          mWtDesk.tableName = "FSWT / BASIC";
           sk_host_sample_slot_clear(0);
-          mWtDesk.status = "Cleared slot 0 — using built-in harmonic mode.";
+          mWtDesk.status = "Cleared slot 0 — using built-in multi-frame tables.";
           mRebuildPending.store(true);
           return;
         }
@@ -884,15 +893,16 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         }
         else
         {
-          tbl = skwt::RuleTable(kind == 1 ? 30u : 90u, 8u);
-          mWtDesk.tableName = kind == 1 ? "RULE 30 (8F)" : "RULE 90 (8F)";
+          tbl = skwt::RuleTable(kind == 1 ? 30u : 90u, mWtDesk.fswtBit16 ? 8u : 16u);
+          mWtDesk.tableName = kind == 1 ? "RULE 30" : "RULE 90";
         }
         std::vector<uint8_t> fswt;
-        if (skwtable::PackFswt(tbl, fswt, true) &&
+        if (skwtable::PackFswt(tbl, fswt, mWtDesk.fswtBit16) &&
             sk_host_load_wt_fswt(fswt.data(), (uint32_t) fswt.size()) == 0)
         {
           mWtDesk.table = std::move(tbl);
-          mWtDesk.status = "Loaded " + mWtDesk.tableName + " into FSWT slot 0.";
+          mWtDesk.status = "Loaded " + mWtDesk.tableName + " (" + std::to_string(fswt[6]) +
+                           (mWtDesk.fswtBit16 ? "F FSWT v2 16-bit) to slot 0." : "F FSWT v1 8-bit) to slot 0.");
         }
         else
         {
@@ -915,23 +925,23 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
           return;
         }
         std::vector<uint8_t> fswt;
-        if (skwtable::PackFswt(tbl, fswt, true) &&
+        if (skwtable::PackFswt(tbl, fswt, mWtDesk.fswtBit16) &&
             sk_host_load_wt_fswt(fswt.data(), (uint32_t) fswt.size()) == 0)
         {
           const char* p = path.Get();
           const char* slash = std::strrchr(p, '/');
           mWtDesk.tableName = slash ? (slash + 1) : p;
           mWtDesk.table = std::move(tbl);
-          mWtDesk.status = "Imported " + mWtDesk.tableName + " (" +
-                           std::to_string(fswt[6]) + "F FSWT v2) to slot 0.";
+          mWtDesk.status = "Imported " + mWtDesk.tableName + " (" + std::to_string(fswt[6]) +
+                           (mWtDesk.fswtBit16 ? "F FSWT v2 16-bit) to slot 0." : "F FSWT v1 8-bit) to slot 0.");
         }
         else
         {
-          mWtDesk.status = "Failed to pack/load FSWT v2 image.";
+          mWtDesk.status = "Failed to pack/load FSWT image.";
         }
         mRebuildPending.store(true);
       };
-      skwtable::AttachWavetableDesk(attach, heroBody.GetReducedFromTop(22.f).GetPadded(-2.f),
+      skwtable::AttachWavetableDesk(attach, heroBody.GetReducedFromTop(18.f).GetPadded(-1.f),
                                     mintStyle, mWtDesk, kParamAttack, kParamDecay, kParamSustain, kParamRelease);
     }
    else if (eng)
@@ -1440,6 +1450,8 @@ void StudioKEYS::OnIdle()
     {
       if (mVaPatchPending.exchange(false))
         sk_host_infekt_load_patch(mVirusDesk.patch.data(), 256u);
+      if (mWtPatchPending.exchange(false))
+        sk_host_wt_patch_set(mWtDesk.patch.data(), skwtable::kPatchBytes);
       ApplyMintFromHost();
       gui->SetAllControlsDirty();
     }
