@@ -577,33 +577,13 @@ static void state(void)                          /* a playing song with steps on
     if (large_on) ui_prefs |= PREF_LARGE;
     song.playing = 1;
     song.g[G_BPM] = 124;
-    for (i = 0; i < NTRK; i++) trk[i].seq_idx = 5;
-    my_steps(&trk[1]);
-    trk[0].step[2].flags |= SF_ACCENT;
-    trk[0].step[6].flags |= SF_SLIDE;
+    TSEL->p[P_VOICE] = V_POLY;
+    input_on(TSEL, 60, 100);                     /* notes held, not steps: there is no sequencer */
+    input_on(TSEL, 64, 100);
+    input_on(TSEL, 67, 100);
     for (i = 0; i < SCOPE_N; i++)                 /* a stand-in signal for the scope */
         scope_buf[i] = (int16_t)((int32_t)((i * 37u) % 128u) * 200 - 12800 + (int32_t)((i % 32u) < 16u ? 3000 : -3000));
     scope_w = 0;
-}
-static void drum(uint32_t kit)
-{
-    uint32_t i;
-    song.sel = 3;
-    trk[3].p[P_E0] = (int16_t)kit;
-    for (i = 0; i < 16u; i++) {
-        step_t *s = &trk[3].step[i];
-        memset(s, 0, sizeof *s);
-        s->time = ST_NOTE; s->vel = 100;
-        if (i % 4u == 0u) s->hit |= 1u;
-        if (i == 4u || i == 12u) s->hit |= 2u, s->acc |= 2u;
-        if (i == 10u) s->hit |= 4u;
-        if (i % 2u == 0u) s->hit |= 8u;
-        if (i == 14u) s->hit |= 16u;
-        if (i == 7u || i == 15u) s->hit |= 32u;
-        if (i == 3u) s->hit |= 64u;
-        if (i == 0u) s->hit |= 128u, s->acc |= 128u;
-    }
-    trk[3].p[P_SLEN] = 32;
 }
 static void eng(uint32_t e) { set_engine_of(TSEL, e); }
 /* the FM engine of the FM screens: DIGITAL with SKM_FM4, else FM6 (DIGITAL retired: its own screens, the OP ENV /
