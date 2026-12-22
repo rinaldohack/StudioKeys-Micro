@@ -376,4 +376,7 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   owner's call, not a measurement. There is also nowhere to put the state: `firmware/app.ld` has
   only internal RAM (96 KiB + a 336 KiB pool), no PSRAM / SDRAM region, and the flash store is XIP
   (read-only). And the voice pool is shared across all four parts (`voice.c` `vpool[]`), so an
-  overlay is a playback-policy change too, not just a buffer swap.
+  overlay is a playback-policy change too, not just a buffer swap. The upstream's own two-part
+  layout (HYB_MULTI, which shares the delay / reverb ring between parts) does not change this:
+  at 6 voices it is 211,956 B (two 31 KB parts + a 149 KB shared block whose ring is still
+  131,072), no better than the single engine.
