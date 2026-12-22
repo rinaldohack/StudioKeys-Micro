@@ -258,6 +258,21 @@ int main()
     check("  after the release the envelope is idle", v.amp.stage == skwt::Adsr::Idle && v.amp.level == 0.f);
   }
 
+  {   // MONO's held-note stack: the top held key comes back when one is let go
+    skwt::Voice::SharedEnv sh;                      // the patch's state, shared by the voices
+    skwt::Voice v60, v64, v67;                       // like the pool: a voice per key
+    v60.shEnv = v64.shEnv = v67.shEnv = &sh;
+    v60.note = 60; v60.NoteOn();
+    v64.note = 64; v64.NoteOn();
+    v67.note = 67; v67.NoteOn();
+    v67.NoteOff();                                  // 67 up: 64 is the top again
+    const int a1 = skwt::Voice::TopHeld(&sh);
+    v64.NoteOff();
+    const int a2 = skwt::Voice::TopHeld(&sh);
+    v60.NoteOff();
+    check("voice: the held-note stack returns to the next key",
+          a1 == 64 && a2 == 60 && skwt::Voice::TopHeld(&sh) == 0);
+  }
   {   // WT POS (posBase): the table position is a voice control, not only the matrix's job
     skwt::Table tf;
     tf.frames.assign(2, std::vector<float>(2048, 0.5f));

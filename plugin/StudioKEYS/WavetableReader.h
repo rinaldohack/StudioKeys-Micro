@@ -841,7 +841,7 @@ struct Voice
   /* ENV 2 and ENV 3 are shared by every voice of a patch (the guide: each new note restarts
    * them from their current level, and they release when the last key is up). A caller that
    * keeps one SharedEnv per patch sets shEnv on every voice; left null, each voice has its own. */
-  struct SharedEnv { Adsr env2, env3; uint32_t held = 0; };
+  struct SharedEnv { Adsr env2, env3; uint32_t held = 0; int holdNotes[16] = {}; uint32_t nHeld = 0; };
   SharedEnv* shEnv = nullptr;
   Adsr& Env2() { return shEnv ? shEnv->env2 : env2; }
   Adsr& Env3() { return shEnv ? shEnv->env3 : env3; }
@@ -911,6 +911,27 @@ struct Voice
   float glideTime = 0.f;             // seconds to the new pitch
   bool mono = false, legato = false;
   bool held = false;                // a key is down
+  /* MONO's stack of the keys held lives with the patch (SharedEnv), since the keys span voices */
+  static void Hold(SharedEnv* sh, int nt)
+  {
+    uint32_t k;
+    if (!sh) return;
+    for (k = 0; k < sh->nHeld && sh->holdNotes[k] != nt; k++)
+      ;
+    if (k == sh->nHeld && sh->nHeld < 16u) sh->holdNotes[sh->nHeld++] = nt;
+  }
+  static void Unhold(SharedEnv* sh, int nt)
+  {
+    uint32_t k;
+    if (!sh) return;
+    for (k = 0; k < sh->nHeld && sh->holdNotes[k] != nt; k++)
+      ;
+    if (k == sh->nHeld) return;
+    for (; k + 1u < sh->nHeld; k++) sh->holdNotes[k] = sh->holdNotes[k + 1u];
+    sh->nHeld--;
+  }
+  /** the top key still held, or 0 (MONO falls back to it). */
+  static int TopHeld(const SharedEnv* sh) { return sh && sh->nHeld ? sh->holdNotes[sh->nHeld - 1u] : 0; }
   double aCur = 0, bCur = 0, aTgt = 0, bTgt = 0;   // the oscs' step, sliding toward the target
   float glideStep = 0;              // per-sample fraction of the way (set in Render)
   bool targetSet = false;           // NoteOn set the oscs' step
@@ -926,7 +947,10 @@ struct Voice
       aTgt = aInc; bTgt = bInc;
       targetSet = true;
     }
-    const bool over = legato && (held || (shEnv && shEnv->held > 0u));   // a note played over another
+    Hold(shEnv, note);
+    /* MONO keeps the keys held: a note played over another is "over" while an earlier key is
+     * still down (the top one released, the next still held, goes back to it) */
+    const bool over = legato && (held || (shEnv && shEnv->held > 0u) || (shEnv && shEnv->nHeld > 1u));
     if (!(mono && over)) {
       rnd.seed = rnd.seed * 1664525u + 1u;
       rndCut = rnd.Next() * randAmount[0];
@@ -965,6 +989,7 @@ struct Voice
   {
     const bool wasHeld = held;                       // a second NoteOff must not free another voice's hold
     held = false;
+    Unhold(shEnv, note);
     if (nSteps) stepIdx++;
     amp.NoteOff();
     if (!shEnv) {
