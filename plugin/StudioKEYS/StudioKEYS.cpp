@@ -903,18 +903,25 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         const IRECT wave = heroBody.GetReducedFromTop(20.f).GetFromTop(40.f).GetPadded(-2.f);
         attach(new skengui::HeaderWave(wave));
         const IRECT kArea = heroBody.GetReducedFromTop(64.f).GetPadded(-2.f);
-        const int perGroup = ngroups >= 2 ? 4 : (int)eng->nParams;
-        for (int gi = 0; gi < ngroups && gi < 2; ++gi)
+        const int shown = ngroups < 1 ? 1 : ngroups;
+        for (int gi = 0; gi < shown; ++gi)
         {
-          const IRECT col = kArea.GetGridCell(gi, 1, 2).GetPadded(-3.f);
-          attach(new skengui::ModulePanel(col, groups[gi].title));
+          const skengui::GroupDef gd = ngroups < 1 ? skengui::GroupDef{"EDIT PARAMETERS", 0, (int)eng->nParams}
+                                                  : groups[gi];
+          const IRECT col = kArea.GetGridCell(gi, 1, shown).GetPadded(-3.f);
+          attach(new skengui::ModulePanel(col, gd.title));
           const IRECT cells = col.GetReducedFromTop(22.f).GetPadded(-4.f);
-          for (int i = 0; i < perGroup; ++i)
+          /* up to 4 knobs in a 2x2, or one row when the group has 3 (WTABLE's) */
+          const int rows = gd.count <= 3 ? 1 : 2, cols = gd.count <= 3 ? 3 : 2;
+          for (int i = 0; i < gd.count && i < 4; ++i)
           {
-            const int ei = groups[gi].start + i;
+            const int ei = gd.start + i;
             if (ei >= (int)eng->nParams)
               break;
-            attachParam(cells.GetGridCell(i, 2, 2).GetPadded(-4.f), (uint32_t)ei);
+            if (rows == 1)
+              attachParam(cells.GetGridCell(i, 1, cols).GetPadded(-4.f), (uint32_t)ei);
+            else
+              attachParam(cells.GetGridCell(i, 2, 2).GetPadded(-4.f), (uint32_t)ei);
           }
         }
       }

@@ -415,6 +415,7 @@ inline const GroupDef* GroupsFor(const char* eng, int& nOut)
   static const GroupDef kPhys[] = {{"BODY", 0, 4}, {"EXCITE", 4, 4}};
   static const GroupDef kNoise[] = {{"SOURCE", 0, 4}, {"MOTION", 4, 4}};
   static const GroupDef kDrum[] = {{"KIT", 0, 4}, {"HIT", 4, 4}};
+  static const GroupDef kWt[] = {{"OSC", 0, 3}, {"SHAPE", 3, 3}, {"MOD", 6, 3}};   /* E0-E8, E9-E11 */
   static const GroupDef kDefault[] = {{"EDIT 1", 0, 4}, {"EDIT 2", 4, 4}};
 
   auto pick = [&](const GroupDef* g, int n) { nOut = n; return g; };
@@ -430,6 +431,7 @@ inline const GroupDef* GroupsFor(const char* eng, int& nOut)
   if (!std::strcmp(eng, "PHYS")) return pick(kPhys, 2);
   if (!std::strcmp(eng, "NOISE")) return pick(kNoise, 2);
   if (!std::strcmp(eng, "DRUM")) return pick(kDrum, 2);
+  if (!std::strcmp(eng, "WTABLE")) return pick(kWt, 3);
   return pick(kDefault, 2);
 }
 
