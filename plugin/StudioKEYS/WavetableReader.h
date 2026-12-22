@@ -708,6 +708,11 @@ struct Voice
   float pan = 0.f;                 // PAN: -1 left .. +1 right
   float subPhase = 0, subLevel = 0.25f;
   SubShape subShape = SubShape::Sine;
+  int subOct = 0;                  // SUB OCT (-4..+4): the sub's pitch, octaves from OSC A
+  float subPitch = 0.f;             // SUB PITCH: fine, in semitones
+  float noiseLevel = 0.f;          // NOISE level (the sub/noise page)
+  float noiseColor = 0.f;          // NOISE COLOR: 0 dark .. 1 bright (a one-pole's cutoff)
+  float noiseZ = 0.f;              // the noise filter's state
   SubNoise subNoise;                           // the noise shapes' LCG / pink state, per voice
   NoteRandom rnd;                              // per note: the seed changes on NoteOn
   float rndCut = 0, rndTune = 0, rndPan = 0, rndVol = 0;   // the last note's offsets (-1..1)
@@ -777,6 +782,7 @@ struct Voice
     if (!targetSet) { aTgt = aInc; bTgt = bInc; aCur = aInc; bCur = bInc; }   // NoteOn not called: no glide
     glideStep = glideTime > 0 ? 1.f / (glideTime * rate) : 1.f;
     const double koct = std::pow(2.0, (double) oct + (double) semi / 12.0 + (double) fine / 1200.0);   // OCT/SEMI/FINE
+    const double ksub = std::pow(2.0, (double) subOct + (double) subPitch / 12.0);                    // SUB OCT / PITCH
     const float gl = pan > 0 ? 1.f - pan : 1.f, gr = pan < 0 ? 1.f + pan : 1.f;   // PAN: the far side lowers
     for (uint32_t i = 0; i < n; i++)
     {
@@ -824,8 +830,16 @@ struct Voice
       a.frame = b.frame = posBase + frame;            // WT POS, then the matrix on top
       float x = (a.Tick(ta, aInc * pmul * koct, warp, warpAmt, 1.f, 0.f) +
                  b.Tick(tb, bInc * pmul * koct, warp, warpAmt, 1.f, 0.f)) * oscLevel;
-      subPhase = subPhase + (float) aInc >= 1 ? subPhase + (float) aInc - 1 : subPhase + (float) aInc;
-      x += subLevel * SubAt(subShape, subPhase, subNoise);
+      {   /* the sub at SUB OCT / SUB PITCH from OSC A, and the noise */
+        const double subInc = aInc * ksub;
+        subPhase = subPhase + (float) subInc >= 1 ? subPhase + (float) subInc - 1 : subPhase + (float) subInc;
+        x += subLevel * SubAt(subShape, subPhase, subNoise);
+        if (noiseLevel > 0) {
+          const float wn = (float)(int32_t) (rnd.Next() * 4096.f);      /* the voice's LCG, -4096..4096 */
+          noiseZ += (wn - noiseZ) * (0.02f + 0.5f * noiseColor);        /* COLOR: the one-pole's cutoff */
+          x += noiseLevel * noiseZ;
+        }
+      }
       float lp, bp, hp;
       shared.Run(x, cut, res, lp, bp, hp);
       const float env = amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);

@@ -325,6 +325,35 @@ int main()
       pr.NoteOn();
       check("voice: PHASE RAND starts the oscs off zero", pr.a.phase != 0.0 || pr.b.phase != 0.0);
     }
+    {   // NOISE + COLOR: the noise adds energy, and more COLOR is brighter (more sample-to-sample moves)
+      static float nb[256];
+      auto noiseRun = [&](float col, double& e, double& rough) {
+        skwt::Voice nv;
+        nv.noiseLevel = 0.5f; nv.noiseColor = col;
+        nv.NoteOn();
+        nv.Render(pl, pl, nb, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+        e = 0; rough = 0;
+        for (int i = 1; i < 256; i++) { e += (double) nb[i] * nb[i]; rough += std::abs(nb[i] - nb[i - 1]); }
+      };
+      double eDark, rDark, eBright, rBright;
+      noiseRun(0.f, eDark, rDark);
+      noiseRun(1.f, eBright, rBright);
+      check("voice: NOISE adds energy, COLOR brightens it", eDark > 0 && rBright > rDark * 1.5);
+    }
+    {   // SUB OCT: an octave down halves the sub's phase step (the block changes)
+      static float s0[256], s1[256];
+      skwt::Voice sw;
+      sw.subLevel = 0.5f;
+      sw.NoteOn();
+      sw.Render(pl, pl, s0, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+      sw = skwt::Voice();
+      sw.subLevel = 0.5f; sw.subOct = -1;
+      sw.NoteOn();
+      sw.Render(pl, pl, s1, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+      bool d = false;
+      for (int i = 0; i < 256; i++) d |= s0[i] != s1[i];
+      check("voice: SUB OCT moves the sub's pitch", d);
+    }
   }
 
   {   // the LFO modes: FREE keeps running, RETRIG restarts with a note, ENVELOPE runs once
