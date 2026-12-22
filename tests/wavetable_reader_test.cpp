@@ -437,6 +437,13 @@ int main()
       check("lfo: BPM sync - one beat at 120 bpm is half a cycle in half a second, half a beat is a cycle",
             std::abs(half - 0.5) < 0.01 && bh.phase < 0.05);
     }
+    {   // PHASE: a RETRIG LFO restarts from the set phase, not zero
+      skwt::Lfo rr;
+      rr.mode = skwt::Lfo::Retrig;
+      rr.phaseStart = 0.25;
+      rr.NoteOn();
+      check("lfo: PHASE sets where a RETRIG LFO restarts", std::abs(rr.phase - 0.25) < 1e-9);
+    }
   }
 
   {   // the LFO's shape: SKEW moves the peak, START/PEAK/END its levels, RANDOM steps or glides

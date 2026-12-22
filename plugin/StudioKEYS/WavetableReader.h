@@ -440,6 +440,7 @@ struct Lfo
   float rate = 1.f;              // Hz (free-running)
   float bpm = 0.f;              // BPM (page 2): 0 = free; set, the rate is a note length at it
   float rateLen = 1.f;          // the synced length, in beats (RATE steps through these)
+  double phaseStart = 0.0;     // PHASE (page 2): the cycle position a RETRIG / ENVELOPE starts from
   bool done = false;
   float skew = 0.5f;             // the peak's place in the cycle (0.5 = a plain sine)
   float start = 0.f, peak = 1.f, end = 0.f;   // the levels at phase 0, at the peak and at the cycle's end
@@ -451,7 +452,7 @@ struct Lfo
   float NextRand() { seed = seed * 1664525u + 1013904223u; return ((seed >> 8) & 0xFFFFu) / 32768.f - 1.f; }
   void NoteOn()
   {
-    if (mode != Free) { phase = 0; done = false; }
+    if (mode != Free) { phase = phaseStart; done = false; }   // PHASE: where a restart starts
     rnd = rndNext = NextRand();
   }
   /** the shaped sine: the rising part 0..skew stretched to phase 0..1, the fall back to 0 */
