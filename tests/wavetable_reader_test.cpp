@@ -1376,6 +1376,27 @@ int main()
         const float quiet = r1.Run(0.01f);
         ok &= loud < 0.9f && quiet > 0.f;
         check("fx: the MASTER GLUE compresses (off it passes the signal)", ok);
+      {   // FILTER: every type is bounded and renders its own response to the same input
+        static float resp[(size_t) skwt::FilterType::Count][8];
+        bool ok2 = true;
+        for (uint8_t ft = 0; ft < (uint8_t) skwt::FilterType::Count; ft++) {
+          skwt::Filter fl;
+          fl.type = (skwt::FilterType) ft;
+          for (int i = 0; i < 8; i++) {
+            float lp, bp, hp;
+            fl.Run(i == 0 ? 1.f : 0.f, 0.3f, 0.7f, lp, bp, hp);   // an impulse in
+            resp[ft][i] = lp;
+            ok2 &= std::abs(lp) < 2.f;
+          }
+        }
+        for (uint8_t ft = 0; ft < (uint8_t) skwt::FilterType::Count; ft++)
+          for (uint8_t f2 = 0; f2 < ft; f2++) {
+            bool same = true;
+            for (int i = 0; i < 8; i++) same &= resp[ft][i] == resp[f2][i];
+            ok2 &= !same;
+          }
+        check("filter: every type is bounded and has its own impulse response", ok2);
+      }
       }
     }
     {   // MOVE: a slot swaps with the one above

@@ -323,12 +323,70 @@ struct Svf
   }
 };
 
+/** The filter types we build first (the guide's set is 76: docs/SHRUB_SPEC.md). Svf is the
+ *  default; the others are variants of it or its neighbours. */
+enum class FilterType : uint8_t { Svf, Ladder, Hp2, Bp2, Comb, Count };
+/** One filter: the type, then its state. Run() fills lp / bp / hp as Svf does, so a caller
+ *  written for the SVF works with every type. */
+struct Filter
+{
+  FilterType type = FilterType::Svf;
+  Svf svf;
+  float st[4] = {};        // the ladder's four stages
+  float line[64] = {};     // the comb's delay line
+  uint32_t pos = 0;
+  void Reset() { svf.Reset(); for (float& s : st) s = 0; for (float& s : line) s = 0; pos = 0; }
+  void Run(float in, float cutoff, float res, float& lp, float& bp, float& hp)
+  {
+    cutoff = cutoff < 0 ? 0 : cutoff > 1 ? 1 : cutoff;
+    res = res < 0 ? 0 : res > 1 ? 1 : res;
+    switch (type)
+    {
+      case FilterType::Ladder: {   // four one-poles with feedback, tanh in the loop: the MG flavour
+        const float g = 0.004f + 0.44f * cutoff, k = 3.9f * res;
+        const float u = std::tanh(in - k * st[3]);
+        float s = u;
+        for (int i = 0; i < 4; i++) { st[i] += g * (std::tanh(s) - std::tanh(st[i])); s = st[i]; }
+        lp = st[3];
+        bp = st[1] - st[3];
+        hp = in - lp - k * lp;
+        break;
+      }
+      case FilterType::Hp2:         // the SVF's high-pass output again through it: 24 dB
+      case FilterType::Bp2: {
+        float l1, b1, h1;
+        svf.Run(in, cutoff, res, l1, b1, h1);
+        const float x = type == FilterType::Hp2 ? h1 : b1;
+        float l2, b2, h2;
+        svf.Run(x, cutoff, res, l2, b2, h2);
+        lp = type == FilterType::Hp2 ? h2 : b2;
+        bp = b2;
+        hp = h2;
+        break;
+      }
+      case FilterType::Comb: {     // a short delay, feedforward + feedback: the comb family
+        const uint32_t len = 2u + (uint32_t)(60.f * (1.f - cutoff));
+        const uint32_t i = pos % 64u, j = (i + 64u - len) % 64u;
+        const float d = line[j];
+        line[i] = in + d * 0.7f * res;
+        pos++;
+        lp = in * 0.5f + d * 0.5f;
+        bp = d;
+        hp = in - d;
+        break;
+      }
+      default:
+        svf.Run(in, cutoff, res, lp, bp, hp);
+    }
+  }
+};
+
 /** A wavetable oscillator: the phase, the frame position, the warp and the filter in one step. */
 struct Osc
 {
   double phase = 0;       // 0..1 in the cycle (unison voice 0)
   double frame = 0;       // 0..frames-1
-  Svf filt;
+  Filter filt;          // FILTER: the type (page 3) and its state
   uint32_t voices = 1;    // VOICES: unison copies, detuned around the pitch a spread
   float detune = 0.f;    // DETUNE: the spread, as a fraction of the pitch step
   float blend = 0.f;    // BLEND: the centre voice against the detuned copies
@@ -401,7 +459,7 @@ struct Osc
     return lp;
   }
   float rOut = 0.f;      // the right channel of the last Tick (WIDTH); equals the left when mono
-  Svf filtR;             // the right channel's filter state
+  Filter filtR;          // the right channel's filter state
 };
 
 /** The modulation matrix (docs/SHRUB_SPEC.md): 16 slots, each a source to a destination by an
