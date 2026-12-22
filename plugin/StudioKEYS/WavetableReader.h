@@ -309,12 +309,13 @@ struct Osc
   uint32_t voices = 1;    // VOICES: unison copies, detuned around the pitch a spread
   float detune = 0.f;    // DETUNE: the spread, as a fraction of the pitch step
   float blend = 0.f;    // BLEND: the centre voice against the detuned copies
+  float width = 0.f;    // WIDTH: the unison copies' stereo spread
 
   /** One sample; inc is the phase step (frequency / rate), wave the table. */
   float Tick(const Play& p, double inc, skwt::Remap warp, float warpAmt, float cutoff, float res)
   {
     const uint32_t lv = p.Level(1.0 / (inc > 0 ? inc : 1e-9));
-    float x;
+    float x, xr = 0.f;
     if (voices <= 1u)
     {
       x = p.Sample(phase, frame, lv);
@@ -324,14 +325,20 @@ struct Osc
     else
     {   // the copies spread evenly from -detune to +detune (voice 0 keeps the note's phase)
       x = 0;
+      xr = 0;
       for (uint32_t u = 0; u < voices; u++)
       {
         const double off = (2.0 * (double) u / (double) (voices - 1u) - 1.0) * detune;
         double ph = phase + off * 0.5;
         ph -= std::floor(ph);
-        x += p.Sample(warpAmt > 0 ? skwt::RemapWarp(warp, warpAmt, (float) ph) : ph, frame, lv);
+        const float sv = p.Sample(warpAmt > 0 ? skwt::RemapWarp(warp, warpAmt, (float) ph) : ph, frame, lv);
+        x += sv;
+        /* WIDTH: the copies spread across the pair (the leftmost to the left, the rightmost right) */
+        const float side = voices > 1u ? (2.f * (float) u / (float) (voices - 1u) - 1.f) : 0.f;
+        xr += sv * (1.f - side * width);
       }
       x /= (float) voices;
+      xr /= (float) voices;
       /* BLEND: 0 the detuned copies alone, 1 the centre voice alone (the guide's page 2) */
       if (blend != 0.f)
       {
@@ -339,13 +346,21 @@ struct Osc
         x = x + (centre - x) * blend;
       }
     }
-    float lp, bp, hp;
+    float lp, bp, hp, lpr, bpr, hpr;
     filt.Run(x, cutoff, res, lp, bp, hp);
+    if (voices > 1u && width > 0.f && xr != x) {   // the right copy through its own filter state
+      filtR.Run(xr, cutoff, res, lpr, bpr, hpr);
+    } else {
+      lpr = lp;
+    }
+    rOut = lpr;
     phase += inc;
     if (phase >= 1)
       phase -= 1;
     return lp;
   }
+  float rOut = 0.f;      // the right channel of the last Tick (WIDTH); equals the left when mono
+  Svf filtR;             // the right channel's filter state
 };
 
 /** The modulation matrix (docs/SHRUB_SPEC.md): 16 slots, each a source to a destination by an
@@ -918,6 +933,7 @@ struct Voice
       const float wAmt = wsum < 0 ? 0 : wsum > 1 ? 1 : wsum;
       const float xa = a.Tick(ta, aInc * pmul * koct, warp, wAmt, 1.f, 0.f);
       const float xb = b.Tick(tb, bInc * pmul * koct, warp, wAmt, 1.f, 0.f);
+      const float xaR = a.rOut, xbR = b.rOut;          /* WIDTH's right side */
       float xs, xn;
       {
         const double subInc = aInc * ksub;            /* the sub at SUB OCT / SUB PITCH from OSC A */
@@ -980,8 +996,10 @@ struct Voice
       const float sig = dry + (filtered - dry) * filterMix;   // MIX: 0 dry, 1 filtered
       const float env = amp.Tick(1.f / rate) * (1.f + rndVol) * (1.f + mlevel);
       out[i] = sig * env * gl;
-      if (outR)
-        outR[i] = sig * env * gr;
+      if (outR) {   // the right channel: the pan, and the oscs' stereo width (the rest is mono)
+        const float sigR = sig + ((xaR + xbR) - (xa + xb)) * oscLevel * filterMix;
+        outR[i] = sigR * env * gr;
+      }
     }
   }
   float* outR = nullptr;             // optional right channel: PAN gives the pair; null keeps mono

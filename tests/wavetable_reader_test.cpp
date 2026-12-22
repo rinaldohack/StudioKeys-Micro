@@ -312,6 +312,17 @@ int main()
         for (int i = 0; i < 256; i++) d2 |= bl[i] != uni[i];
         check("voice: BLEND pulls toward the centre voice", d2);
       }
+      {   // WIDTH: with unison copies the right channel differs from the left
+        static float wl[256], wr[256];
+        skwt::Voice ww;
+        ww.a.voices = 4; ww.a.detune = 0.3f; ww.a.width = 1.f;
+        ww.outR = wr;
+        ww.NoteOn();
+        ww.Render(pl, pl, wl, 256, 44100.f, 220.0 / 44100.0, 220.0 / 44100.0, 1.f, 0.f);
+        bool d3 = false;
+        for (int i = 0; i < 256; i++) d3 |= wl[i] != wr[i];
+        check("voice: WIDTH spreads the unison copies across the pair", d3);
+      }
     }
     {   // OCT/SEMI/FINE move the pitch; PAN splits the pair; PHASE RAND starts off zero
       static float up[256], ur[256];
