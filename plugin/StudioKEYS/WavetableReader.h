@@ -631,13 +631,14 @@ struct FxRack
   static constexpr uint32_t kSlots = 7u;
   FxSlot slot[kSlots];
   float rate = 44100.f;
+  float bpm = 0.f;               // the tempo for the tempo-synced modules (0: free)
 
   /** one sample through every on slot, in order; aux is the side bus (0 when there is none) */
   float Run(float x, float aux = 0.f)
   {
     for (FxSlot& s : slot)
       if (s.on && s.module != FxModule::None) {
-        float y = One(s, x, aux);
+        float y = One(s, x, aux, bpm, rate);
         if (s.module != FxModule::AuxIn && s.module != FxModule::BusMerge) {   // MIX and LEVEL
           y = x + (y - x) * s.mix;                    // the effect's share of the signal
           y *= s.level;                              // its output trim
@@ -646,7 +647,7 @@ struct FxRack
       }
     return x;
   }
-  static float One(FxSlot& s, float x, float aux)
+  static float One(FxSlot& s, float x, float aux, float bpm, float rate)
   {
     const float m = s.move < 0 ? 0 : s.move > 1 ? 1 : s.move;
     switch (s.module)
@@ -694,8 +695,16 @@ struct FxRack
         if (s.ph > 6.2831853f) s.ph -= 6.2831853f;
         return 0.7f * x + 0.3f * s.line[0][j];
       }
-      case FxModule::Delay: {      // a quarter-line echo at the move's time
-        const uint32_t n = 32u + (uint32_t)(95.f * m);
+      case FxModule::Delay: {      // an echo; with BPM set, at the move's note length
+        uint32_t n;
+        if (bpm > 0.f) {
+          /* the move picks a length in beats (1/16 at 0 .. 4 at 1) at the tempo, in samples */
+          const float beats = 0.0625f * 64.f * m;       // 0.0625..4
+          n = (uint32_t)(beats * 60.f / bpm * rate);
+          n = n < 1u ? 1u : n > 126u ? 126u : n;         // the line is 128 samples
+        } else {
+          n = 32u + (uint32_t)(95.f * m);
+        }
         const uint32_t i = s.pos % 128u, j = (i + 128u - n) % 128u;
         const float y = s.line[0][j];
         s.line[0][i] = x + y * 0.5f;                    // the feedback

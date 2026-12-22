@@ -974,6 +974,27 @@ int main()
       check("fx: MIX 0 is dry, LEVEL scales the slot",
             std::abs(dry - 0.3f) < 1e-6f && full != dry && std::abs(half - full * 0.5f) < 1e-6f);
     }
+    {   // the DELAY's BPM: the same move is a different time at 60 and 240 bpm
+      auto delayRun = [](float bpm, float* out) {
+        skwt::FxRack dx;
+        dx.bpm = bpm;
+        dx.rate = 1000.f;                        // so a note length fits the 128-sample line
+        dx.slot[0].module = skwt::FxModule::Delay;
+        dx.slot[0].on = true;
+        dx.slot[0].move = 0.5f;
+        for (int i = 0; i < 128; i++)             // a click, then the echo's tail
+          out[i] = dx.Run(i == 0 ? 1.f : 0.f);
+      };
+      static float ds[128], df[128];
+      delayRun(400.f, ds);
+      delayRun(2000.f, df);
+      int atS = -1, atF = -1;
+      for (int i = 1; i < 128; i++) {
+        if (atS < 0 && ds[i] != 0.f) atS = i;
+        if (atF < 0 && df[i] != 0.f) atF = i;
+      }
+      check("fx: the DELAY's BPM changes its echo time", atS > 0 && atF > 0 && atF < atS);
+    }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
       mv.slot[0].module = skwt::FxModule::Distortion;
