@@ -748,6 +748,9 @@ struct FxRack
   }
   float rate = 44100.f;
   float bpm = 0.f;               // the tempo for the tempo-synced modules (0: free)
+  // MASTER GLUE (the guide: a bus compressor after BUS MERGE): 0 off, else its amount
+  float glue = 0.f;
+  float glueEnv = 0.f;
   /** A note length in beats as samples at this rack's tempo and rate (0 when free-running). */
   static uint32_t Beats(float beats, float bpm, float rate)
   {
@@ -770,6 +773,13 @@ struct FxRack
         }
         x = y;
       }
+    }
+    if (glue > 0.f)      // the glue bus: a slow follower squashing the peaks, makeup after
+    {
+      const float ab = std::abs(x);
+      glueEnv = ab > glueEnv ? glueEnv + (ab - glueEnv) * 0.3f : glueEnv * 0.9995f;
+      const float g = 1.f / (1.f + glueEnv * glue);
+      x = x * g * (1.f + 0.5f * glue);
     }
     return x;
   }

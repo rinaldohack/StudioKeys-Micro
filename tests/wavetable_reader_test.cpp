@@ -1366,6 +1366,17 @@ int main()
         return acc;
       };
       check("fx: the CHORUS's LPF changes the output", choRun(0.f) != choRun(1.f));
+      {   // MASTER GLUE: off it does not touch the signal; on, after the follower settles, a loud
+          // peak is turned down and a quiet sample is still passed (with makeup)
+        skwt::FxRack r0, r1;
+        r1.glue = 1.f;
+        bool ok = r0.Run(0.5f) == 0.5f;
+        float loud = 0.f;
+        for (int i = 0; i < 200; i++) { r0.Run(0.01f); loud = r1.Run(0.9f); }
+        const float quiet = r1.Run(0.01f);
+        ok &= loud < 0.9f && quiet > 0.f;
+        check("fx: the MASTER GLUE compresses (off it passes the signal)", ok);
+      }
     }
     {   // MOVE: a slot swaps with the one above
       skwt::FxRack mv;
