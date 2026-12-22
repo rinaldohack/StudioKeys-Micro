@@ -65,6 +65,39 @@ int main(void)
     sy_multi_midi(&M, 0x80, 64, 0);
     render(4, &peak);
 
+    /* SPLIT: B below the split key, A from it up */
+    M.mode = SY_M_SPLIT;
+    M.split = 60;
+    M.max_voices = SY_MAX_VOICES;
+    sy_multi_midi(&M, 0x90, 50, 100);
+    render(6, &peak);
+    heldA = sy_voices_active(&A);
+    heldB = sy_voices_active(&B);
+    printf("split below: A %d, B %d\n", heldA, heldB);
+    if (!(heldB > 0 && heldA == 0)) { printf("FAIL: a key below the split did not go to B alone\n"); fail = 1; }
+    sy_multi_midi(&M, 0x80, 50, 0);
+    render(40, &peak);                          /* let B's release finish */
+    sy_multi_midi(&M, 0x90, 70, 100);
+    render(6, &peak);
+    heldA = sy_voices_active(&A);
+    heldB = sy_voices_active(&B);
+    printf("split above: A %d, B %d\n", heldA, heldB);
+    if (!(heldA > 0 && heldB == 0)) { printf("FAIL: a key at or above the split did not go to A alone\n"); fail = 1; }
+    sy_multi_midi(&M, 0x80, 70, 0);
+    render(4, &peak);
+
+    /* CHANNELS: part B's channel goes to B alone */
+    M.mode = SY_M_CHANNELS;
+    M.ch_b = 3;
+    sy_multi_midi(&M, 0x93, 62, 100);
+    render(6, &peak);
+    heldA = sy_voices_active(&A);
+    heldB = sy_voices_active(&B);
+    printf("channels:  A %d, B %d (on B's channel)\n", heldA, heldB);
+    if (!(heldB > 0 && heldA == 0)) { printf("FAIL: B's channel did not go to B alone\n"); fail = 1; }
+    sy_multi_midi(&M, 0x83, 62, 0);
+    render(4, &peak);
+
     if (!finite || peak > 4.f) { printf("FAIL: not finite or too loud (peak %.4f)\n", peak); fail = 1; }
     printf(fail ? "FAILED\n" : "PASS\n");
     return fail;
