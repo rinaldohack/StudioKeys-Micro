@@ -420,18 +420,23 @@ struct Adsr
 {
   enum Stage { Idle, Attack, Hold, Decay, Sustain, Release } stage = Idle;
   float level = 0, a = 0.01f, h = 0.f, d = 0.2f, sus = 0.7f, r = 0.2f;
-  uint32_t curve = 0;              // 0 linear, 1 exp (slow start), 2 S
+  uint32_t aCurve = 0, dCurve = 0, rCurve = 0;   // per stage: 0 linear, 1 exp (slow start), 2 S
   float held = 0;                  // seconds held so far
   void Reset() { stage = Idle; level = 0; held = 0; }
   void NoteOn() { stage = Attack; held = 0; }
   void NoteOff() { if (stage != Idle) stage = Release; }
   /** the progress 0..1 bent by the curve (1 exp: slow start, 2 S: slow at both ends) */
-  float Shape(float x) const
+  static float CurveOf(uint32_t curve, float x)
   {
     x = x < 0 ? 0 : x > 1 ? 1 : x;
     if (curve == 1u) return x * x;
     if (curve == 2u) return 0.5f - 0.5f * std::cos(3.14159265358979f * x);
     return x;
+  }
+  /** the level with the stage's curve applied (A, D or R by where it is) */
+  float Shape(float x) const
+  {
+    return CurveOf(stage == Release ? rCurve : stage == Decay || stage == Sustain ? dCurve : aCurve, x);
   }
   float Tick(float rate)
   {

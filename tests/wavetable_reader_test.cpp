@@ -856,10 +856,10 @@ int main()
     }
     check("adsr: HOLD keeps the peak before the decay (then the sustain)", holdSeen > 100 && e.stage == skwt::Adsr::Sustain);
     skwt::Adsr lin, ex;
-    ex.curve = 1;
+    ex.aCurve = 1;
     check("adsr: the exp curve starts slower than linear", ex.Shape(0.25f) < lin.Shape(0.25f));
     skwt::Adsr sy;
-    sy.curve = 2;
+    sy.aCurve = 2;
     check("  the S curve is symmetric around its middle",
           std::abs(sy.Shape(0.5f) - 0.5f) < 1e-6f && std::abs(sy.Shape(0.25f) + sy.Shape(0.75f) - 1.f) < 1e-6f);
   }
