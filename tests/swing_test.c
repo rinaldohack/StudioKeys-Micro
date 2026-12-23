@@ -4,10 +4,10 @@
 /* Host test of SWING (issue #31), same sources as the firmware (through hostsim.c):
  *   build/host/swing_test
  * 1. the sum: a track's SWG plus the global SWG is at most 100 (core.h track_swing).
- * 2. the sequencer: with both at 100 the steps play 1.4 x / 0.6 x the straight length (not 1.8 x /
- *    0.2 x), measured from the transport; with the sum at 100 or below nothing changes.
- * 3. the SLICER: its step lengths are the sequencer's (one helper), and it stays on the sequencer's
- *    step at the extremes.
+ * 2. the step lengths: with both at 100 a step runs 1.4 x / 0.6 x the straight length (not 1.8 x /
+ *    0.2 x) and a long / short pair still spans two straight steps; below a sum of 100 nothing is lost.
+ * 3. the SLICER: its step lengths come from that same helper, and every step it runs while the
+ *    transport is going is timed by it.
  * 4. the display: SWG (0..100) shows its value, 100 is "100" (not 79); 0..127 percents unchanged. */
 #define main hostsim_main
 #include "hostsim.c"
@@ -39,60 +39,42 @@ static int test_sum(void)
     return check("track SWG + global SWG, at most 100 (0+0 30+20 60+40 100+0 0+100 70+50 100+100)", !bad);
 }
 
-/* ----------------------------------------------------- 2. sequencer --- */
-/* the sample where each step of track 1 starts (block exact: CTL), n steps from the transport start */
-static uint32_t seq_starts(uint32_t *at, uint32_t n)
-{
-    uint32_t f, got = 0, last = 0xFFFFFFFFu;
-    transport_req = 1;
-    for (f = 0; got < n && f < 20u * FS; f += CTL) {
-        int32_t o[2 * CTL];
-        mix_block(o, CTL);
-        if (trk[0].seq_idx != last) {
-            last = trk[0].seq_idx;
-            at[got++] = f;
-        }
-    }
-    transport_req = 2;
-    {
-        int32_t o[2 * CTL];
-        mix_block(o, CTL);
-    }
-    return got;
-}
-
-static int test_seq(void)
+/* --------------------------------------------------- 2. step lengths --- */
+/* The rule the sequencer timed its steps with and the SLICER still does: an even step takes part of the
+ * next one, so at SWG 100 they run 1.4 x and 0.6 x, never past, and a long/short pair still spans exactly
+ * two straight steps. Measured from the helper rather than from the transport: the sequencer that stepped
+ * through it is gone, and the transport cannot show a step the firmware no longer has. */
+static int test_lengths(void)
 {
     static const int C[][3] = {{100, 100, 100}, {100, 0, 100}, {0, 100, 100}, {30, 20, 50}, {0, 0, 0}};
-    uint32_t c, k, at[17];
+    uint32_t c, k;
     int bad = 0;
     char what[160];
     for (c = 0; c < sizeof C / sizeof C[0]; c++) {
-        uint32_t base, longs = 0, shorts = 0, err = 0, got;
+        uint32_t base, longs = 0, shorts = 0, err = 0;
         host_tracks_init();
         song.g[G_BPM] = 120;
         trk[0].p[P_SLEN] = 16;
         set_swing(&trk[0], C[c][0], C[c][1]);
         base = div_samples((uint32_t)trk[0].p[P_SDIV]);
-        got = seq_starts(at, 17);
-        for (k = 1; k < got; k++) {
-            uint32_t len = at[k] - at[k - 1], idx = (k - 1u) & 1u;     /* step 0 is even (long) */
-            int32_t want = (int32_t)base + ((idx ? -1 : 1) * C[c][2] * (int32_t)base / 250);
-            err += abs((int32_t)len - want) > CTL;
-            if (idx)
+        for (k = 0; k < 16u; k++) {
+            uint32_t len = swing_step_len(&trk[0], base, k);
+            int32_t want = (int32_t)base + ((k & 1u) ? -1 : 1) * C[c][2] * (int32_t)base / 250;
+            err += len != (uint32_t)want;
+            if (k & 1u)
                 shorts += len;
             else
                 longs += len;
         }
-        snprintf(what, sizeof what, "sequencer: SWG %d + global %d -> %d: steps %.2f x / %.2f x, pairs = 2 steps",
+        snprintf(what, sizeof what, "steps: SWG %d + global %d -> %d: steps %.2f x / %.2f x, pairs = 2 steps",
                  C[c][0], C[c][1], C[c][2], (double)longs / 8.0 / base, (double)shorts / 8.0 / base);
-        bad += check(what, got == 17 && !err && abs((int32_t)(longs + shorts) - 16 * (int32_t)base) <= (int32_t)CTL);
+        bad += check(what, !err && longs + shorts == 16u * base);
     }
     /* the extremes: 1.4 x and 0.6 x, never past */
     host_tracks_init();
     set_swing(&trk[0], 100, 100);
-    bad += check("step_samples at 100 + 100: 1.4 x and 0.6 x of the straight step (was 1.8 x / 0.2 x)",
-                 step_samples(&trk[0], 6000, 0) == 8400 && step_samples(&trk[0], 6000, 1) == 3600);
+    bad += check("swing_step_len at 100 + 100: 1.4 x and 0.6 x of the straight step (was 1.8 x / 0.2 x)",
+                 swing_step_len(&trk[0], 6000, 0) == 8400 && swing_step_len(&trk[0], 6000, 1) == 3600);
     return bad;
 }
 
@@ -100,7 +82,7 @@ static int test_seq(void)
 static int test_slicer(void)
 {
     static const int C[][2] = {{100, 100}, {100, 0}, {0, 100}, {80, 70}, {0, 0}};
-    uint32_t c, k, f, miss = 0, lens = 0, blocks = 0;
+    uint32_t c, k, f, miss = 0, lens = 0, blocks = 0, steps = 0, last[NTRK];
     int bad = 0;
     for (c = 0; c < sizeof C / sizeof C[0]; c++) {
         sl_t s;
@@ -112,14 +94,14 @@ static int test_slicer(void)
         s.idx = 15;
         for (k = 0; k < 32u; k++) {
             sl_enter(&trk[0], &s);
-            lens += s.len != step_samples(&trk[0], s.base, s.idx);
+            lens += s.len != swing_step_len(&trk[0], s.base, s.idx);
         }
     }
-    bad += check("SLICER step lengths == the sequencer's (one helper) at 100+100, 100+0, 0+100, 80+70, 0+0", !lens);
+    bad += check("SLICER step lengths == the swung helper (one function) at 100+100, 100+0, 0+100, 80+70, 0+0", !lens);
 
     host_tracks_init();
     song.g[G_BPM] = 131;
-    for (k = 0; k < NTRK; k++) {                     /* every track past 100 in sum, the SLICER on */
+    for (k = 0; k < NTRK; k++) {                     /* past 100 in sum, the SLICER on */
         trk[k].p[P_SLEN] = 16;
         trk[k].p[P_SLRATE] = 1;
         trk[k].p[P_SLCR] = SL_GATE;
@@ -129,18 +111,23 @@ static int test_slicer(void)
     }
     song.g[G_SWING] = 100;
     memset(sl, 0, sizeof sl);
+    memset(last, 0, sizeof last);
     transport_req = 1;
     for (f = 0; f < 8u * FS; f += CTL) {
         int32_t o[2 * CTL];
         mix_block(o, CTL);
         blocks++;
-        for (k = 0; k < NTRK; k++) {                 /* the SLICER step that holds the block's first sample */
-            uint32_t idx = sl[k].pos >= CTL ? sl[k].idx : (sl[k].idx + 15u) & 15u;
-            miss += idx != trk[k].seq_idx % 16u;
+        for (k = 0; k < NTRK; k++) {                 /* the step the SLICER runs, timed with the one helper */
+            miss += sl[k].len != swing_step_len(&trk[k], sl[k].base, sl[k].idx);
+            if (sl[k].idx != last[k]) {
+                last[k] = sl[k].idx;
+                steps++;
+            }
         }
     }
     transport_req = 2;
-    bad += check("SLICER on the sequencer's step, SWG 40..100 + global 100, 131 BPM, 4 tracks", !miss && blocks > 1000u);
+    bad += check("SLICER times every step with the swung helper as the transport runs, SWG 40 + global 100, 131 BPM",
+                 !miss && steps >= 16u && blocks > 1000u);
     return bad;
 }
 
@@ -168,7 +155,7 @@ static int test_display(void)
 
 int main(void)
 {
-    int bad = test_sum() + test_seq() + test_slicer() + test_display();
+    int bad = test_sum() + test_lengths() + test_slicer() + test_display();
     printf("swing: %s\n", bad ? "FAILED" : "all ok");
     return bad ? 1 : 0;
 }
