@@ -287,6 +287,10 @@ static void sk_live_poll(uint32_t pressed)
         sk_live.keys_to_daw ^= 1u;
         sk_live_keys_daw = sk_live.keys_to_daw;
         sk_live.dirty = 1;
+        /* keys back to the synth: the DAW holds whatever note it got on cable 0 and would
+         * never see its note-off (that now goes to the synth instead) */
+        if (!sk_live.keys_to_daw)
+            midi_out_event((0u << 4) | 0xBu | (0xB0u << 8) | (123u << 16));   /* cable 0: CC 123, all notes off */
         ui_message(sk_live.keys_to_daw ? "KEYS -> LIVE" : "KEYS -> SYNTH");
     }
 

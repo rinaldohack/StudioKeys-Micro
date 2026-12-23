@@ -181,9 +181,13 @@ int main(void)
     frame(0);
     bad += (uint32_t)check("GLOBE: keys to the DAW, and the exported routing follows",
         s->keys_to_daw == 1u && sk_live_keys_daw == 1u);
+    clear();
     frame(1u << panel.btn[B_GLO]);
     frame(0);
     bad += (uint32_t)check("GLOBE again: keys back to the synth", !s->keys_to_daw && !sk_live_keys_daw);
+    bad += (uint32_t)check("GLOBE off: an All Notes Off (CC 123, cable 0) goes out for the held keys",
+        host_out_n >= 2u &&
+        host_out[host_out_n - 2u] == ((0u << 4) | 0xBu | (0xB0u << 8) | (123u << 16)));
     frame(1u << panel.btn[B_EDIT]);
     frame(0);
     bad += (uint32_t)check("PARA again: back to Session", s->face == SKL_FACE_SESSION);
