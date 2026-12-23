@@ -302,12 +302,24 @@ int main(void)
         smk_remote = 0u;
     }
 
+    /* ---- entering while the hold key is still down: no bank note on entry --- */
+    {
+        sk_host_extra = 1u << SKL_X_RIGHT;      /* the > key that switched the panel to Live */
+        sk_live_enter();
+        clear();
+        frame(0);
+        bad += (uint32_t)check("enter while > is held: no bank+ note is sent",
+            host_out_n == 0u);
+        sk_host_extra = 0;
+        frame(0);                               /* a note-off on release is harmless */
+        clear();
+    }
+
     /* ---- leaving the surface releases held notes --------------------------- */
     {
         sk_live.keys_to_daw = 0;                 /* the SysEx 01 above left key routing on */
         sk_live_keys_daw = 0;
-        frame(1u << panel.btn[B_EDIT]);         /* back to Session face: clips */
-        frame(0);
+        sk_live.face = SKL_FACE_SESSION;        /* clips: pads send notes 36..43 */
         clear();
         skl_pad_down[2] = 1;
         frame(0);

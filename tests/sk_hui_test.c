@@ -326,6 +326,19 @@ int main(void)
             !strcmp(h->tc, "00:00:00:02"));
     }
 
+    /* ---- entering while the hold key is still down: the strip window stays ---- */
+    {
+        sk_host_extra = 1u << MCU_X_FADER;      /* the FADER key that switched the panel to MCU */
+        sk_hui_enter();
+        clear();
+        frame(0);
+        bad += (uint32_t)check("enter while FADER is held: the strip window does not flip",
+            h->nibble == 0u);
+        sk_host_extra = 0;
+        frame(0);
+        clear();
+    }
+
     /* ---- leaving the surface releases held notes --------------------------- */
     {
         clear();

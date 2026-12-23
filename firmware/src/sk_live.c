@@ -103,7 +103,15 @@ static void sk_live_reset(void)
     sk_live.dirty = 1;
 }
 
-static void sk_live_enter(void) { sk_live_reset(); }
+static void sk_live_enter(void)
+{
+    uint32_t d = smk_extra_down();
+    sk_live_reset();
+    /* the key that switched here is held: it is not a fresh press of the surface's buttons */
+    skl_was_bank_m = (int)((d & (1u << SKL_X_LEFT)) != 0);
+    skl_was_bank_p = (int)((d & (1u << SKL_X_RIGHT)) != 0 || (d & (1u << SKL_X_FADER)) != 0);
+    skl_was_cap = (int)((d & (1u << SKL_X_CHORD)) != 0);
+}
 
 /* leaving Live with a key or pad still down: release what the surface would have sent on key-up */
 static void sk_live_leave(void)

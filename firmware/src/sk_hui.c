@@ -49,6 +49,7 @@ static uint8_t skh_fader_was[4] = {0xFF, 0xFF, 0xFF, 0xFF};
 static int skh_was_play, skh_was_stop, skh_was_rec, skh_was_rew, skh_was_ff;
 static int skh_was_bank_l, skh_was_bank_r;
 static int skh_was_mute[4], skh_was_solo[4], skh_was_recb[4], skh_was_sel[4];
+static uint32_t skh_extra_prev;             /* extra-key level: its edges are derived from this */
 
 static uint32_t skh_pkt(uint32_t st, uint32_t d1, uint32_t d2)
 {
@@ -161,6 +162,7 @@ static void skh_conn_query(void)
 static void sk_hui_enter(void)
 {
     sk_hui_reset();
+    skh_extra_prev = smk_extra_down();           /* the key that switched here is not a fresh press */
     skh_conn_query();                            /* the MCU announces itself when the surface opens */
 }
 
@@ -351,7 +353,6 @@ static void sk_hui_poll(uint32_t pressed)
     static const uint8_t faddr[4] = {3, 0, 1, 2};
     /* ui_input's smk_side_buttons() consumes the hardware edge latch before this poll runs,
      * so derive the edges from the level: the FADER-bank nibble flip and the channel keys. */
-    static uint32_t skh_extra_prev;
     uint32_t i, e, base, down, xe;
 
     sk_surf_dispatch();
