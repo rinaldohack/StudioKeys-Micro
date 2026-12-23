@@ -109,7 +109,7 @@ def raster_font(spec, px, chars, tracking=0.0, gamma=1.0, tabular=True, kern_min
     space within about half a step. The FIXED characters have one phase and sit at the rounded pen: a number
     drawn a character at a time at its rounded pens (the rolling digits) then lands exactly where the whole
     string does; with tabular, the WHOLE ones also advance by whole pixels, so a number has no rounding at all.
-    tracking: extra advance per glyph in em (negative = tighter; the stand-in for "Inter Tight").
+    tracking: extra advance per glyph in em (negative = tighter; useful for custom tighter variants).
     tabular: digits share one advance (the widest, OpenType tnum), each centred in it, so values do not jiggle.
     kern_min: keep kerning pairs of at least this many 1/16 px.
     """

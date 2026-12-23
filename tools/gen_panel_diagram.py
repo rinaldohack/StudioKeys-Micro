@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 # Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion
 """The FM-1 controls cheat sheet of the README (1200 px wide, the style of the 1.0 feature sheet: dark
-rounded cards, white Inter Tight text, Fukiai line icons). On top a small, dimmed photo of the panel with
+rounded cards, white Plus Jakarta Sans text, Fukiai line icons). On top a small, dimmed photo of the panel with
 each group of controls marked by a coloured band and its number; below, in two columns, one card per
 group: rows of a keycap (the pill the device's key hints use, tools/gen_aa_keycaps.py) and what the
 control does. Hold actions carry the clock icon.
@@ -12,8 +12,8 @@ control does. Hold actions carry the clock icon.
 
 PHOTO is the 1750 x 1050 photo of the panel (docs/manual/fm1_photo.jpg); every control's box (CTRL) is
 measured in its pixels, and each band is its controls' boxes and a small margin. Everything else is in
-one table (GROUPS), English and Japanese side by side. The text is written as outlines (Inter Tight,
-assets/fonts, OFL-1.1; for --lang ja the function texts in Noto Sans JP, OFL-1.1, given with --ja-font;
+one table (GROUPS), English and Japanese side by side. The text is written as outlines (Plus Jakarta Sans,
+assets/fonts/OFL-PlusJakartaSans.txt, OFL-1.1; for --lang ja the function texts in Noto Sans JP, OFL-1.1, given with --ja-font;
 icons from web/fukiai.ttf, MIT), so the SVG needs no font. --png / --jpg render it with rsvg-convert.
 Checked: every text, keycap and icon inside its card (every keycap's label inside its pill), nothing
 overlapping, the cards apart, the bands and their numbers on the photo and apart, each band around the
@@ -35,7 +35,11 @@ from fontTools.varLib import instancer
 
 logging.getLogger("fontTools").setLevel(logging.ERROR)   # fukiai.ttf: a harmless post-table note
 ROOT = Path(__file__).resolve().parents[1]
-FONT = ROOT / "assets/fonts/InterTight[wght].ttf"
+FONTS = {
+    400: ROOT / "assets/fonts/PlusJakartaSans-Regular.ttf",
+    500: ROOT / "assets/fonts/PlusJakartaSans-Medium.ttf",
+    600: ROOT / "assets/fonts/PlusJakartaSans-SemiBold.ttf",
+}
 ICONS = ROOT / "assets/fonts/fukiai.ttf"
 
 W = 1200
@@ -186,8 +190,9 @@ FACES = {}
 
 
 def load_faces(ja_font, ja_text):
-    for w in (450, 600):
-        FACES["lat", w] = Face(instancer.instantiateVariableFont(TTFont(FONT), {"wght": w}), f"t{w}_")
+    FACES["lat", 450] = Face(TTFont(FONTS[400]), "t450_")
+    FACES["lat", 500] = Face(TTFont(FONTS[500]), "t500_")
+    FACES["lat", 600] = Face(TTFont(FONTS[600]), "t600_")
     if ja_font:
         f = TTFont(ja_font)
         opt = subset.Options()

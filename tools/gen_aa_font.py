@@ -3,15 +3,13 @@
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 # Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion
 """Pre-rasterise TTF fonts into anti-aliased 4-bit alpha glyph tables for the UI (run by
-tools/build.py generate() with --preset inter-tight).
+tools/build.py generate() with --preset jakarta).
 
-  gen_aa_font.py OUT.h --preset standin|inter-tight [--tracking EM] [--gamma G] [--kern-min N]
+  gen_aa_font.py OUT.h [--preset jakarta] [--tracking EM] [--gamma G] [--kern-min N]
   gen_aa_font.py OUT.h --face NAME=FONT[#index]:PX:FIRST-LAST[+0xNN,...] ...   (explicit faces)
 
-Faces of the presets (S labels, M values/headers, L big numerals / titles):
-  standin     an installed Inter (~/Library/Fonts/Inter.ttc, else Inter in fonts/ next to tools/) with
-              -2.5 % tracking: a stand-in for Inter Tight, for previews only.
-  inter-tight assets/fonts/InterTight[wght].ttf (SIL OFL 1.1, Google Fonts) at weights 400 / 500 / 600.
+Faces of the preset (XS compact cards, S labels, M values/headers, L big numerals / titles):
+  jakarta     assets/fonts/PlusJakartaSans-{Regular,Medium,SemiBold}.ttf (SIL OFL 1.1) at 9 / 11 / 14 / 27 px.
 
 Output (a C header; the glyph / font types live in the renderer, firmware/src/gfx.c):
   AF_<N>_DATA   4-bit alpha, trimmed to the ink box, rows back to back, each glyph a byte-aligned bit stream
@@ -35,8 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aa_raster as ar  # noqa: E402
 
-FONTS = Path(__file__).resolve().parents[1] / "fonts"
-LOCAL_INTER = os.path.expanduser("~/Library/Fonts/Inter.ttc")   # 4.001: 0 Regular, 10 Medium, 12 SemiBold
+ASSETS_FONTS = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 EXTRAS = [0xA9, 0xB0, 0xB7, 0xC4, 0xD6, 0xDC, 0xE4, 0xF6, 0xFC, 0x2026]  # (c) deg . A: O: U: a: o: u: (Latin-1), ...
 CODE = {0x2026: 0x85}                  # characters outside Latin-1 -> their one-byte code in the firmware
 PHASES, PHASES_L = 4, 2                # horizontal phases per glyph (aa_raster.raster_font): S M, L
@@ -52,31 +49,15 @@ L_CHARS = " #+-./0123456789<>ABCDEFGHIJKLMNOPQRSTUVWXY"
 
 
 def preset(name):
-    if name == "inter-tight":
-        v = str(FONTS.parent / "assets" / "fonts" / "InterTight[wght].ttf")   # SIL OFL 1.1, Google Fonts
-        return [("XS", v + "@400", 9, (32, 126), EXTRAS, 0.0, PHASES),
-                ("S", v + "@400", 12, (32, 126), EXTRAS, 0.0, PHASES),
-                ("M", v + "@500", 15, (32, 126), EXTRAS, 0.0, PHASES),
-                ("L", v + "@600", 28, (32, 32), [ord(c) for c in L_CHARS[1:]], 0.0, PHASES_L)]
     if name == "jakarta":
-        d = FONTS.parent / "assets" / "fonts"
-        reg = str(d / "PlusJakartaSans-Regular.ttf")
-        med = str(d / "PlusJakartaSans-Medium.ttf")
-        semi = str(d / "PlusJakartaSans-SemiBold.ttf")
+        reg = str(ASSETS_FONTS / "PlusJakartaSans-Regular.ttf")
+        med = str(ASSETS_FONTS / "PlusJakartaSans-Medium.ttf")
+        semi = str(ASSETS_FONTS / "PlusJakartaSans-SemiBold.ttf")
         # y_shift aligns Plus Jakarta Sans's taller TTF OS/2 ascender with the UI's pixel baseline grid.
         return [("XS", reg, 9, (32, 126), EXTRAS, 0.0, PHASES, -1),
                 ("S", reg, 11, (32, 126), EXTRAS, 0.0, 8, 0),
                 ("M", med, 14, (32, 126), EXTRAS, 0.0, PHASES, 0),
                 ("L", semi, 27, (32, 32), [ord(c) for c in L_CHARS[1:]], 0.0, PHASES_L, -1)]
-    if name == "standin":
-        if os.path.exists(LOCAL_INTER):
-            reg, med, semi = LOCAL_INTER + "#0", LOCAL_INTER + "#10", LOCAL_INTER + "#12"
-        else:                                  # the repo's Inter 3.019 (only Regular + Light)
-            reg = med = semi = str(FONTS / "Inter-Regular.ttf")
-        t = -0.025                             # Inter Tight is Inter with tighter spacing
-        return [("XS", reg, 9, (32, 126), EXTRAS, t, PHASES), ("S", reg, 12, (32, 126), EXTRAS, t, PHASES),
-                ("M", med, 15, (32, 126), EXTRAS, t, PHASES),
-                ("L", semi, 28, (32, 32), [ord(c) for c in L_CHARS[1:]], t, PHASES_L)]
     raise SystemExit(f"unknown preset {name}")
 
 
@@ -245,7 +226,7 @@ def emit(face, tracking, gamma, kern_min):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out")
-    ap.add_argument("--preset", choices=["standin", "inter-tight", "jakarta"])
+    ap.add_argument("--preset", choices=["jakarta"], default="jakarta")
     ap.add_argument("--face", action="append", default=[])
     ap.add_argument("--tracking", type=float, default=0.0, help="extra advance per glyph in em")
     ap.add_argument("--gamma", type=float, default=1.0, help="coverage curve; <1 thickens light-on-dark text")
@@ -253,12 +234,10 @@ def main():
     ap.add_argument("--huff", default=",".join(HUFF[0]), help="faces stored Huffman-coded (comma list, '' = none)")
     a = ap.parse_args()
     HUFF[0] = tuple(x for x in a.huff.split(",") if x)
-    faces = ([parse_face(s) for s in a.face] if a.face else []) or (preset(a.preset) if a.preset else None)
-    if not faces:
-        ap.error("--preset or --face is required")
-    credit = ("Plus Jakarta Sans, SIL OFL 1.1; see assets/fonts/OFL-PlusJakartaSans.txt"
-              if a.preset == "jakarta" else
-              "Inter Tight, SIL OFL 1.1, Copyright 2022 The Inter Project Authors; see assets/fonts/OFL.txt")
+    faces = [parse_face(s) for s in a.face] if a.face else preset(a.preset)
+    credit = ("custom --face font tables"
+              if a.face else
+              "Plus Jakarta Sans, SIL OFL 1.1; see assets/fonts/OFL-PlusJakartaSans.txt")
     out = [f"/* generated by tools/gen_aa_font.py: 4-bit alpha glyphs ({credit}) */",
            "#pragma once", "#include <stdint.h>", ""]
     total = 0
