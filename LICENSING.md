@@ -71,7 +71,7 @@ Felucca, the firmware lineage this tree derives from. All by Hügelton Instrumen
 | X0X by charlesvestal (<https://github.com/charlesvestal/fm1-x0x>), a Felucca fork: the design of the native host (the device clock driven by its audio, the exports); its files credit it in their headers | GPL-3.0 | `host/` |
 | JieLi AC79 SDK by JieLi Technology: three of its files go into every `.fwsc` package (below); none are in this tree | Apache-2.0 | `LICENSES/Apache-2.0.txt` |
 | InfeKt-FM1 (`j0kerpack/InfeKt-FM1` `91bb895`): clean-room Virus-class VA engine (no ROM, no proprietary assets) | GPL-3.0-only + additional permission | `vendor/infekt/` (`LICENSE`, `LICENSE-ADDITIONAL-PERMISSION.md`, `PROVENANCE.md`) |
-| gearmulator (`dsp56300/gearmulator` `6802b61`): `parameterDescriptions_TI.json` parameter metadata (data only, no ROM, no JUCE/RmlUi/skin assets) | GPL-3.0 | `vendor/ti-params/` (`LICENSE.md`) |
+| gearmulator (`dsp56300/gearmulator` `6802b61`): `parameterDescriptions_C.json` (Osirus Virus B/C) parameter metadata (data only, no ROM, no JUCE/RmlUi/skin assets) | GPL-3.0 | `vendor/ti-params/` (`LICENSE.md`) |
 
 On the device, HOME held > ABOUT opens the information screen; turning PRESETS scrolls on into
 CREDITS, a short list of these authors, licences and source URLs.

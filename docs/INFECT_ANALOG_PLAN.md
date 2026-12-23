@@ -1,12 +1,12 @@
-# ANALOG → InfeKt engine, with an OsTIrus-style VST editor
+# ANALOG → InfeKt engine, with an Osirus-style VST editor
 
 ## Context
 
 Our ANALOG engine (`firmware/src/eng_analog.c`, 476 lines) is a hand-built VA: 2 band-limited
 oscillators, a 7-saw supersaw, sync/ring, one SVF, 8 edit params. It was always meant to stand in
-for an Access Virus TI, and the VST already treats it that way (`plugin/StudioKEYS/VirusDesk.h`
-is the OsTIrus-style multi-page desk, layout reference only, and `ImportBay.h` maps Virus TI single
-dumps onto its 8 params).
+for an Access Virus B/C, and the VST already treats it that way (`plugin/StudioKEYS/VirusDesk.h`
+is the Osirus-style 5-tab desk, layout reference only, and `ImportBay.h` maps Virus B/C / TI single
+dumps onto its 256-byte patch and 8-knob window).
 
 Two upstream projects now let us do this properly instead of approximating it:
 
@@ -16,9 +16,9 @@ Two upstream projects now let us do this properly instead of approximating it:
   allocations, no libm, block-based (`SY_BLOCK 128` — the same block size our audio ISR already
   renders), and it consumes a **256-byte Virus-compatible patch**:
   `sy_init / sy_load_patch / sy_set_param_queued / sy_midi / sy_render / sy_shed`.
-- **gearmulator** (`github.com/dsp56300/gearmulator`, GPL-3.0) ships the OsTIrus parameter model as
-  data: `source/axel/osTIrusJucePlugin/parameterDescriptions_TI.json` (282 KB — page/index/name/
-  min/max/default/toText for every Virus TI parameter). That is the interface spec, not the ROM.
+- **gearmulator** (`github.com/dsp56300/gearmulator`, GPL-3.0) ships the Osirus Virus B/C parameter model as
+  data: `source/axel/osirusJucePlugin/parameterDescriptions_C.json` (133 KB — page/index/name/
+  min/max/default/valueLists for every Virus B/C parameter). That is the interface spec, not the ROM.
 
 Target outcome: ANALOG *is* the InfeKt engine (256-byte patch as the source of truth, existing
 ANALOG sound and its 23 presets ported across), our `fx.c` gains InfeKt's FX algorithms, and the
@@ -35,7 +35,7 @@ InfeKt's FM-1 app, only vendoring its engine into our own unity build.
 1. **Replace ANALOG.** The InfeKt engine takes the ANALOG slot; the existing ANALOG sound and its
    23 presets are ported into the new patch format, not dropped.
 2. **Both streams in parallel** (device + plugin), from one vendored engine.
-3. **Full multi-page TI editor** in the VST, generated from `parameterDescriptions_TI.json`.
+3. **Full 5-tab Osirus Virus B/C editor** in the VST, generated from `parameterDescriptions_C.json`.
 4. **InfeKt's FX are ported into our `fx.c`** — the engine renders voices; our FX chain owns
    distortion/chorus/phaser/EQ/delay/reverb, driven by the patch's FX bytes.
 
@@ -51,8 +51,8 @@ platform layer (MPL-2.0; we already have our own HAL).
 
 Attribution: keep every SPDX header, add `vendor/infekt/{LICENSE,LICENSE-ADDITIONAL-PERMISSION.md,
 CREDITS.txt,PROVENANCE.md}`, and record both upstreams in `LICENSING.md`. Our tree is already
-GPL-3.0-only, so both upstreams are compatible. `parameterDescriptions_TI.json` is vendored as
-*data* under the same GPL with attribution; no JUCE, no RmlUi, no TrancyTI skin/PNG/PSD assets, no
+GPL-3.0-only, so both upstreams are compatible. `parameterDescriptions_C.json` is vendored as
+*data* under the same GPL with attribution; no JUCE, no RmlUi, no Trancy skin/PNG/PSD assets, no
 Access ROM, no Access branding in our UI.
 
 Build gate: `SKM_INFECT` (default 1). With 0, ANALOG falls back to the current engine so every
@@ -141,10 +141,10 @@ papered over.
   of what could not be reproduced (e.g. our exact supersaw spread curve). Anything not reproducible
   gets reported, not hidden.
 
-### F. Plugin: OsTIrus-style multi-page editor
+### F. Plugin: Osirus-style 5-tab Virus B/C editor
 
-- `tools/gen_ti_params.py` reads the vendored `parameterDescriptions_TI.json` → a generated header
-  (page/index/name/min/max/default/format), the same pattern as `tools/gen_desk_params.py`.
+- `tools/gen_ti_params.py` reads the vendored `parameterDescriptions_C.json` → a generated header
+  (tabs/sub-sections/index/name/min/max/default/valueLists/format), the same pattern as `tools/gen_desk_params.py`.
 - New `plugin/StudioKEYS/VirusDesk.h` (iPlug2, our SkMint/`SkPanelControls.h` idiom, not RmlUi):
   pages OSC1/OSC2/OSC3 + SUB/NOISE/RING, MIXER, FILTER, ENV, LFO, MATRIX, FX, ARP, EQ, PATCH.
   `AnalogDesk.h`'s Easy Edit survives as the one-page view (it is already the "layout reference"
@@ -264,8 +264,15 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   `kNumCtrlTags` is 200; `gen_desk_params.py` requires exactly 8 labels per `EngineDesk`;
   `AnalogToVirusPages` refills unmapped bytes from `FillVirusInitPages` (a bay edit destroys the
   rest of the page).
-- **Stage 1 pages committed `f0d9f08`** ("VST/host: generate the OsTIrus parameter table and its
-  pages"): `tools/gen_ti_params.py`, `plugin/StudioKEYS/VirusParams.gen.h`, and the `--check` hook in
+- **Osirus Virus B/C desk revamp (2026-12-23)**: migrated `vendor/ti-params/` from
+  `parameterDescriptions_TI.json` to Osirus `parameterDescriptions_C.json` (gearmulator `6802b61`,
+  data only). `A38` (Ring Mod Volume), `A97..A102` (Unison/Input), and `B1` (Arp Mode) are now
+  native entries; `VirusParams.gen.h` exports 25 value lists (480 items), `ValueFormat` metadata,
+  5 top-level tabs (`EASY`, `OSC / FILTER`, `LFO / MATRIX`, `EFFECTS`, `ARP / VOICE`), and 24
+  sub-section pages covering the 186 active InfeKt bytes with zero duplicates. `VirusDesk.h` replaces
+  the flat 32-page `< PREV / NEXT >` browser with the 5-tab strip, proportional sub-section pills,
+  2x8 / 1xN SkMint knob & toggle grid, bipolar centre arcs, and `FormatDisplayValue()` labels.
+- **Stage 1 pages committed `f0d9f08`** (historical; later migrated to `parameterDescriptions_C.json` above): `tools/gen_ti_params.py`, `plugin/StudioKEYS/VirusParams.gen.h`, and the `--check` hook in
   `host/check_phase1.sh`. Host suite exit 0, phase-1 gate exit 0.
 - **Firmware survey (read-only agent)**: the part voice has a ready home - `fx.c:308 part_buf[CTL]`
   consumed by `mix_part` (`fx.c:376-430`); CTL is 32 against the engine's 128-frame block, so

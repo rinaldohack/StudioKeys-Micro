@@ -204,7 +204,7 @@ same note and velocity. Compare pitch, level (±1 dB), attack/decay shape, filte
 
 - [ ] **G1** DX7 32-voice `.syx` → bay shows 32 rows; drag to librarian stores FM6 patches with
       names; the original dump stays attached.
-- [ ] **G2** Virus TI dump → ANALOG rows; export one row back, name matches.
+- [ ] **G2** Virus B/C (or TI) single dump → ANALOG rows; export one row back, name matches.
 - [ ] **G3** Export program (`.skp`), export USER bank, re-import both.
 - [ ] **G4** USER slots to U100: save, load, favorite, erase.
 - [ ] **G5** Project saved on the keyboard loads in the plugin; a project saved in the plugin

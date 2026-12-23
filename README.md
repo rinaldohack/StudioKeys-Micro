@@ -49,7 +49,7 @@ keep their own licences ([LICENSES/](LICENSES/)).
   playback (`SKM_UAC_PLAY=1`). Four USB MIDI cables: Performance, Ableton Live, Mackie MCU, and Link
 - **MIDI:** USB and TRS MIDI IN; pitch bend, sustain, panic; clock from internal, USB or TRS
 - **Plugin:** native VST3 companion (`plugin/StudioKEYS/`) with single-patch `PATCH OUTPUT` panel,
-  25-page inspector, dedicated `Fm6Desk`, InfeKt-aligned OsTIrus-style `VirusDesk`, and 3-tab
+  25-page inspector, dedicated `Fm6Desk`, InfeKt-aligned Osirus-style `VirusDesk`, and 3-tab
   `WavetableDesk`; the device bring-up host lives under `host/`
 
 ## Controls
@@ -122,9 +122,10 @@ In the order the device lists them:
 
 - **ANALOG**: virtual analog. In the VST3 companion and host builds (`SKM_INFECT=1`), runs the
   clean-room [InfeKt-FM1](https://github.com/j0kerpack/InfeKt-FM1) Virus-class engine (256-byte patch,
-  `ED_VA_GET`/`ED_VA_PUT`, 16-slot `OBJ_UPVA` bank, Virus TI single-dump SysEx import/export) with an
-  OsTIrus-style `VirusDesk` aligned strictly to the 186 active InfeKt bytes (31 pages + 16-slot Easy
-  Edit, `Vocoder`/`Input Follower` and TI-BIOS-only no-ops omitted). On device, `SKM_INFECT` stays `0`
+  `ED_VA_GET`/`ED_VA_PUT`, 16-slot `OBJ_UPVA` bank, Virus B/C single-dump SysEx import/export) with an
+  Osirus-style 5-tab `VirusDesk` aligned strictly to the 186 active InfeKt bytes (`EASY`, `OSC / FILTER`,
+  `LFO / MATRIX`, `EFFECTS`, `ARP / VOICE` — 24 sub-sections + 16-slot Easy Edit, with real Virus B/C
+  value-list/bipolar labels; `Vocoder`/`Input Follower` and TI-BIOS-only no-ops omitted). On device, `SKM_INFECT` stays `0`
   (original two-oscillator `eng_analog.c`) until a `pi32v2` cross-compile verifies the XIP flash slot;
   see [docs/INFECT_ANALOG_PLAN.md](docs/INFECT_ANALOG_PLAN.md) and
   [docs/ANALOG_AB_REPORT.md](docs/ANALOG_AB_REPORT.md)
@@ -184,7 +185,7 @@ sevenths, or a fixed shape) and VOIC the voicing.
 | `plugin/StudioKEYS/` | VST3 companion shell |
 | `tools/` | build script, generators, package maker, installer and sample uploader |
 | `assets/` | UI font, icon names, CC0 instrument samples |
-| `vendor/` | vendored clean-room InfeKt-FM1 engine (`vendor/infekt/`) and gearmulator TI parameter data (`vendor/ti-params/`) |
+| `vendor/` | vendored clean-room InfeKt-FM1 engine (`vendor/infekt/`) and gearmulator Osirus Virus B/C parameter data (`vendor/ti-params/`) |
 | `docs/` | implementation notes and parity reports (`INFECT_ANALOG_PLAN.md`, `ANALOG_AB_REPORT.md`, `SEQUENCER_REMOVAL.md`, `SHRUB_SPEC.md`) |
 | `host/` | native host library the companion links: device bring-up, 44.1 kHz render, 240×240 framebuffer, NOR image |
 | `tests/` | tests that run on the build machine |
@@ -205,7 +206,7 @@ sevenths, or a fixed shape) and VOIC the voicing.
 - **InfeKt-FM1** ([`j0kerpack/InfeKt-FM1`](https://github.com/j0kerpack/InfeKt-FM1), `91bb895`, GPL-3.0-only + additional permission):
   clean-room Virus-class VA engine vendored under `vendor/infekt/` (no ROM, no proprietary assets)
 - **gearmulator** ([`dsp56300/gearmulator`](https://github.com/dsp56300/gearmulator), `6802b61`, GPL-3.0):
-  `parameterDescriptions_TI.json` parameter metadata vendored under `vendor/ti-params/` (data only, no ROM or UI skin)
+  `parameterDescriptions_C.json` (Osirus Virus B/C) parameter metadata vendored under `vendor/ti-params/` (data only, no ROM or UI skin)
 - Fonts: [Inter Tight](https://github.com/rsms/inter-tight) by The Inter Project Authors, [SIL OFL 1.1](LICENSES/OFL-InterTight.txt);
   the browser emulator's labels: [DotGothic16](https://github.com/fontworks-fonts/DotGothic16) by The DotGothic16 Project Authors, [SIL OFL 1.1](LICENSES/OFL-DotGothic16.txt)
 - Samples: FLUTE and SAX from [Versilian Studios](https://versilian-studios.com/) [VSCO-2 Community Edition](https://github.com/sgossner/VSCO-2-CE) and [VCSL](https://github.com/sgossner/VCSL), CC0 1.0 ([attribution](assets/samples-cc0/ATTRIBUTION.txt)); STRINGS, HORN and other SAMPLE sets are original recordings by Rinaldo Jonathan
