@@ -549,13 +549,23 @@ static void pad_perf_save(uint32_t slot)
             if (e && e->presets && TSEL->preset < e->npresets)
                 str_cpy(nm, e->presets[TSEL->preset].name, sizeof nm);
         }
-        if (up_store(slot, nm[0] ? nm : 0)) {
-            ui_say("SAVE FAILED ", l);
-            return;
+        {
+            int rc = up_store(slot, nm[0] ? nm : 0);
+            if (rc == UP_ERR_NOROOM) {
+                ui_message("NO ROOM");
+                return;
+            }
+            if (rc && rc != 3) {
+                if (transport_busy())
+                    ui_message("STOP TO SAVE");
+                else
+                    ui_say("SAVE FAILED ", l);
+                return;
+            }
+            TSEL->user = (uint8_t)(slot + 1u);          /* the recall surface follows the write */
+            ui_say(rc == 3 ? "SAVED (RAM) " : "SAVED ", l);
         }
     }
-    TSEL->user = (uint8_t)(slot + 1u);              /* the recall surface follows the write */
-    ui_say("SAVED ", l);
     ui.force = 1;
 }
 

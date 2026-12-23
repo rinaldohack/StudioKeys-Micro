@@ -62,6 +62,7 @@
 #define UP_SLOTS 90u             /* user presets: 6 PERFORM pages of 15 (see the ceilings above) */
 #define UP_PER_BANK 16u
 #define UP_BANKS ((UP_SLOTS + UP_PER_BANK - 1u) / UP_PER_BANK)
+#define UP_ERR_NOROOM 4          /* up_store: slot past VA_SLOTS (distinct from flash error 2) */
 /* The persisted favorites width is part of the settings blob's size (settings_persist.c keys
  * validity off sizeof(persist_t)), so it must NOT track UP_SLOTS: shrinking it when the slot count
  * drops would invalidate every saved settings block on upgrade. Fixed at 4 words (128 bits); the

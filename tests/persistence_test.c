@@ -489,6 +489,24 @@ int main(void)
      * checks here cover the rule those cases ended up proving: a write is refused while PLAY runs, and
      * transport_busy() again reads the queued request under its snapshot (ui.c:261), which ui_test checks. */
     bad += mig_test();
+    {   /* up_va.c va_save() returns 0 ok, 2 flash error (keeping va_dirty), 3 no flash (RAM-only) */
+        uint8_t vp[256];
+        memset(vp, 0x33, sizeof vp);
+        va_empty();
+        va_set(0, vp);
+        erase_error = 1;
+        ok = va_save() == 2 && va_dirty == 1;
+        erase_error = 0;
+        bad += check("VA patch save flash error returns 2 and keeps va_dirty", ok);
+        ok = va_save() == 0 && va_dirty == 0;
+        bad += check("VA patch save succeeds on retry (rc 0, clears va_dirty)", ok);
+        flash_ok = 0;
+        va_dirty = 1;
+        ok = va_save() == 3 && va_dirty == 1;
+        flash_ok = 1;
+        va_dirty = 0;
+        bad += check("VA patch save without flash returns 3 (RAM-only, keeps va_dirty)", ok);
+    }
     printf("%s\n", bad ? "PERSISTENCE TEST FAILED" : "persistence test passed");
     return bad != 0;
 }

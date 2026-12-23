@@ -2665,7 +2665,8 @@ int sk_host_user_save(uint32_t slot)
         return 0;
     if (song.playing || transport_req == 1u)
         return 0;
-    return up_store(slot, 0) != 2; /* 2 = hard error */
+    const int rc = up_store(slot, 0);
+    return rc == 0 || rc == 3; /* 0 = flash ok, 3 = RAM only; 2/4 = refused */
 }
 
 /* P11: the full parameter set of a used user slot, in record order (ids 0..P_COUNT-1).

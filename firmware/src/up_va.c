@@ -77,11 +77,21 @@ static void va_empty(void)
     va_bank.nslot = VA_SLOTS;
 }
 static int va_dirty;
-static void va_save(void)
+/* flash save of the VA patch bank: 0 ok, 2 flash error (va_dirty kept), 3 no flash (kept in RAM) */
+static int va_save(void)
 {
 #if SKM_FLASH
-    if (flash_ok && va_dirty && st_save(OBJ_UPVA, &va_bank, sizeof va_bank) == 0)
+    if (!flash_ok)
+        return 3;
+    if (!va_dirty)
+        return 0;
+    if (st_save(OBJ_UPVA, &va_bank, sizeof va_bank) == 0) {
         va_dirty = 0;
+        return 0;
+    }
+    return 2;
+#else
+    return 3;
 #endif
 }
 /* the patch of user preset k, if its entry is the record's own; 1 = none (the caller loads the factory) */
@@ -114,16 +124,27 @@ static void va_boot(void)                        /* up_boot, after the user pres
     va_empty();
 #endif
 }
-/* up_store: slot k (its record just written from track tr) gets that track's patch; 1 = stored */
+/* up_store: slot k (its record just written) gets the 256-byte patch p; va_save's result (0 ok, 2 error, 3 RAM-only) */
+static int va_store_patch(uint32_t k, const uint8_t *p)
+{
+#if SKM_INFECT
+    if (!p || k >= VA_SLOTS)
+        return 2;
+    va_set(k, p);
+    return va_save();
+#else
+    (void)k; (void)p;
+    return 0;                                      /* no InfeKt engine in this build: nothing to store */
+#endif
+}
+/* up_store helper: slot k (its record just written from track tr) gets that track's patch; va_save's result */
 static int va_store(uint32_t k, uint32_t tr)
 {
 #if SKM_INFECT
     uint8_t p[256];
     if (k >= VA_SLOTS || !infekt_patch_get(&trk[tr % NTRK], p))
-        return 0;
-    va_set(k, p);
-    va_save();
-    return 1;
+        return 2;
+    return va_store_patch(k, p);
 #else
     (void)k; (void)tr;
     return 0;                                      /* no InfeKt engine in this build: nothing to store */

@@ -373,11 +373,20 @@ static int up_store(uint32_t k, const char *name)
     up_rec_t r;
     uint32_t i;
 #if SKM_INFECT
-    if (TSEL->eng_req % NENGINES == 0u && k >= VA_SLOTS) {
-        /* the InfeKt patch bank holds 16 slots (VA_SLOTS, one flash sector); past it the record's
-         * 256-byte patch has nowhere to go, so the save is refused rather than stored patch-less */
-        ui_message("NO ROOM");
-        return 2;
+    uint8_t va_p[256];
+    int have_va = 0;
+    if (TSEL->eng_req % NENGINES == 0u) {
+        if (k >= VA_SLOTS) {
+            /* the InfeKt patch bank holds 16 slots (VA_SLOTS, one flash sector); past it the record's
+             * 256-byte patch has nowhere to go, so the save is refused rather than stored patch-less */
+            ui_message("NO ROOM");
+            return UP_ERR_NOROOM;
+        }
+        /* Validate the 256-byte patch BEFORE writing the user preset record so a failure never
+         * leaves a dangling patch-less record behind. */
+        if (!infekt_patch_get(TSEL, va_p))
+            return 2;
+        have_va = 1;
     }
 #endif
     memset(&r, 0, sizeof r);
@@ -400,8 +409,9 @@ static int up_store(uint32_t k, const char *name)
                 rc = 2;
         } else if ((rc == 0 || rc == 3) && r.engine % NENGINES == 0u) {
 #if SKM_INFECT
-            if (!va_store(k, (uint32_t)(TSEL - trk)))   /* (up_va.c: ANALOG's 256-byte patch) */
-                rc = 2;                                 /* not stored: never claim success */
+            int u = have_va ? va_store_patch(k, va_p) : va_store(k, (uint32_t)(TSEL - trk));
+            if (u == 2)
+                rc = 2;                                 /* flash save failed: never claim success */
 #else
             (void)k;                                    /* eng_analog.c has no 256-byte patch */
 #endif
@@ -528,6 +538,8 @@ static void up_ui_named(uint32_t op, uint32_t k, const char *name)   /* 0 load, 
     rc = op == 1u ? up_put(k, 0) : op == 3u ? up_rename(k, name) : up_store(k, name);
     if (rc == 3)
         ui_message(op == 1u ? "ERASED (RAM)" : op == 3u ? "RENAMED (RAM)" : "SAVED (RAM)");
+    else if (rc == UP_ERR_NOROOM)
+        ui_message("NO ROOM");
     else if (rc)
         ui_message(op == 1u ? "ERASE ERROR" : "SAVE ERROR");
     else
