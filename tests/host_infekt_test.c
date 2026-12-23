@@ -77,6 +77,26 @@ int main(void)
       if (memcmp(back, third, 256) != 0) { printf("FAIL: the re-saved patch is not the third one\n"); fail = 1; }
     }
   }
+
+  /* the engine switch: loading a patch onto a track that is on another engine puts it on ANALOG */
+  {
+    uint32_t r, moved = 0;
+    for (r = 1; r < 12u; r++)
+      if (sk_host_engine_factory_apply(r, 0u) && sk_host_trk_engine_rank(0) != 0u) {
+        moved = r;
+        break;
+      }
+    if (!moved) {
+      printf("FAIL: could not move the track off ANALOG\n");
+      fail = 1;
+    } else {
+      if (!sk_host_infekt_load_patch(patch, 256u)) { printf("FAIL: the load after the switch was refused\n"); fail = 1; }
+      if (sk_host_trk_engine_rank(0) != 0u) { printf("FAIL: the track is not on ANALOG after the load\n"); fail = 1; }
+      memset(back, 0, sizeof back);
+      sk_host_infekt_read_patch(back, 256u);
+      if (memcmp(back, patch, 256) != 0) { printf("FAIL: the patch after the engine switch is wrong\n"); fail = 1; }
+    }
+  }
   printf(fail ? "FAILED\n" : "PASS\n");
   return fail;
 }
