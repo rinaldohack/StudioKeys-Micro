@@ -25,7 +25,7 @@ Pull requests are welcome, including AI-assisted ones, with the same bar for all
 - keep it small and focused on one thing;
 - make sure you understand the change and can explain it;
 - test it on hardware or in the companion / host suite;
-- run `tests/run_tests.sh` (see [BUILDING.md](BUILDING.md));
+- run `bash tests/run_tests.sh` and `bash host/check_phase1.sh` (see [BUILDING.md](BUILDING.md));
 - new files carry the GPL-3.0-only SPDX header.
 
 By contributing you agree that your contribution is licensed under GPL-3.0-only.

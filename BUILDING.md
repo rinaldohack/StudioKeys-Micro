@@ -95,6 +95,8 @@ Build options (environment, `0` or `1`; defaults in `firmware/src/studiokeys.c`,
 | `SKM_UAC_PLAY` | 1 | USB audio playback: the computer plays through the keyboard |
 | `SKM_UART` | 1 | TRS MIDI IN |
 | `SKM_ICONS` | 1 | parameter icons on the knob cards |
+| `SKM_INFECT` | 0 | InfeKt clean-room VA engine in the ANALOG slot (`0` default on device pending `pi32v2` XIP slot verification; `1` in VST/host CMake) |
+| `SKM_BLE_MIDI` | 0 | BLE-MIDI codec/adapter (no radio stack linked yet) |
 | `SKM_FM4` | 0 | the retired DIGITAL engine (4-operator FM) instead of its FM6 conversion |
 
 `SKM_USB_LAYOUT` (`0` to `3`, default `0`) picks other USB descriptor layouts for testing; see
@@ -108,28 +110,44 @@ again from the source repositories. Without that folder the build still works, w
 instrument sets in the SAMPLE engine: they play a plain sine
 at the note's pitch instead, and the screen says NO SAMPLE.
 
+## VST3 Companion
+
+Configure and compile the companion plugin (without overwriting an installed VST3 bundle):
+
+```sh
+cmake -S plugin/StudioKEYS -B plugin/StudioKEYS/build \
+  -DIPLUG2_DIR=plugin/third_party/iPlug2 \
+  -DSTUDIOKEYS_BUILD_APP=OFF
+cmake --build plugin/StudioKEYS/build --target StudioKEYS.o
+```
+
+`plugin/StudioKEYS/CMakeLists.txt` compiles `sk_host` with `SKM_INFECT=1 SY_UNI_CAP` and includes
+`vendor/infekt` automatically.
+
 ## Native host
 
 `host/` is the firmware's C compiled for the host process; the companion plugin links it.
 `host/studiokeys_host.c` builds the firmware's sources as the host tests do, against a simulated panel,
-and `host/native_check.c` renders a heavy song natively to a float32 reference file. Not emulated: USB (audio,
+and `host/native_check.c` renders a heavy patch natively to a float32 reference file. Not emulated: USB (audio,
 MIDI out, the editor, updates), TRS MIDI and the user sample slots.
 
 ## Tests
 
-```
-tests/run_tests.sh
+```sh
+bash tests/run_tests.sh
+bash host/check_phase1.sh
 ```
 
-Runs the host tests and, with Node.js, the web page tests (and, with Emscripten too, the browser emulator's). Run it after `./build.sh`
-(it uses `build/` and needs `AC79_SDK` set as for the build). The suites cover flash storage,
-user presets, projects of every format, backup, the keys and knobs, MIDI (USB, TRS, clock,
-control), USB audio, the update entry and loader, the command-line installer, the UI (the real
-drawing code against stubs: every screen in every palette is rendered and checked for clipped or
-overlapping text; PNGs land in `build/ui_new/`), every engine (DRUM, NOISE, PHYS, FM6, the
-DIGITAL conversion), the chord keys, the modulation matrix, the FX layer, the reverbs, the SLICER
-and swing. With `DAISYSP` pointing at a DaisySP checkout, the PHYS models are also compared with
-their floating-point originals; without it that test is skipped.
+Runs the host tests and phase-1 verification gates (both wrap themselves in a throwaway `HOME`).
+The suites cover flash storage, flash map, user presets, projects of every format, backup, the keys and
+knobs, MIDI (USB, TRS, clock, control), USB audio, the update entry and loader, the command-line
+installer, the UI, all 12 engines (incl. `WTABLE`, `FM6`, `NOISE`, `PHYS`, the `DIGITAL` conversion,
+and InfeKt/`VA` parity + `editor_va`/`editor_wt`), instant `patch_kill_test` (same-engine and
+cross-engine), `virus_desk_test`, generators (`gen_ti_params.py --check`, `gen_va_presets.py --check`,
+`gen_page_inspector.py --check`), SMK-37 pin rules (`tools/check_pin_rules.sh`), product rename and
+vendor-bytes scans, the chord keys, the modulation matrix, the FX layer, the reverbs, the SLICER
+insert FX and swing. With `DAISYSP` pointing at a DaisySP checkout, the PHYS models are also compared
+with their floating-point originals; without it that test is skipped.
 
 The regression suite (`tests/regress.c`) renders every engine and preset and compares a
 hash of each render with `tests/golden.txt`; it also checks levels, voices and the CPU

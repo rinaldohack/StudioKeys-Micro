@@ -52,12 +52,12 @@ notes when it fails.
       it is the base image with only the app slot replaced. Recover with
       `recovery/bootable/restore_0_9D000.bin`, also at 0.
 - [ ] **A4** `--info` again after the restart → identity `SKM_1001` (no `ota-` prefix).
-- [ ] **A5** SYSTEM → **ABOUT** (menu, SYSTEM tab, OCT+) shows `v1.0.0` and the StudioKEYS line.
+- [ ] **A5** SYSTEM → **ABOUT** (menu, SYSTEM tab, OCT+) shows `v1.1.2` and the StudioKEYS line.
 - [ ] **A6** Power-cycle three times. Boots to the home screen every time, no
       `bootguard`/rollback message, settings and theme kept.
 - [ ] **A7** User data survived: USER page still lists the previous `Uxx` presets, PROJECT still
       lists the saves, Bluetooth name unchanged (pair to a phone once).
-- [ ] **A8** Audio out (phones/line) works on all four parts; keys, pads, encoders, four faders,
+- [ ] **A8** Audio out (phones/line) works in single-patch mode; keys, pads, encoders, four faders,
       all 18 panel buttons respond.
 
 **Abort rule:** if A3 exits non-zero or A4 shows the loader identity, stop and re-run A3 before
@@ -66,7 +66,7 @@ testing anything else.
 ## B. VST3 in the DAW
 
 - [ ] **B1** Live scans and shows `StudioKEYS` (VST3). Insert it on a MIDI track.
-- [ ] **B2** Status line reads `v1.0.0 · Limited · 91 voices · …`; no "not linked" error when nothing is
+- [ ] **B2** Status line reads `v1.1.2 · Limited · 91 voices · …`; no "not linked" error when nothing is
       connected (standalone operation).
 - [ ] **B3** DAW MIDI plays the engine; keybed strip follows; octave, velocity and sustain behave.
 - [ ] **B4** Remove/re-insert the plugin, restart the DAW: settings, theme and patch reload
@@ -84,7 +84,7 @@ Run the same short phrase at each rate, with a tuner after the plugin.
 
 ## D. Link and lock (the point of the companion)
 
-Ports on the keyboard: **StudioKEYS** (perf), **StudioKEYS Live**, **StudioKEYS HUI**,
+Ports on the keyboard: **StudioKEYS** (perf), **StudioKEYS Live**, **StudioKEYS MCU**,
 **StudioKEYS Link**.
 
 - [ ] **D1** **LINK** → pick `StudioKEYS Link` → **Connect** → status
@@ -107,15 +107,15 @@ Ports on the keyboard: **StudioKEYS** (perf), **StudioKEYS Live**, **StudioKEYS 
 
 ## E. Desks, pages, panel
 
-11 engine desks + SETTINGS; 33 firmware pages.
+12 engine desks + SETTINGS; 25 firmware pages (single-patch mode).
 
 - [ ] **E1** Every desk draws and its eight knobs match the labels the hardware shows: ANALOG,
-      FM6, PHASE, LOFI, SAMPLE, VOICE, TRIO, WHEEL, GRAIN, PHYS, NOISE. (DRUM and SLICE retired: their
-      stored sounds load as SAMPLE.)
-- [ ] **E2** All 33 pages reachable from the plugin: ENV, LFO, MOD, FX, SLICER, DLY, REVERB,
+      FM6, PHASE, LOFI, SAMPLE, VOICE, TRIO, WHEEL, GRAIN, PHYS, NOISE, WTABLE. (DRUM and SLICE
+      retired: their stored sounds load as SAMPLE.)
+- [ ] **E2** All 25 pages reachable from the plugin: ENV, LFO, MOD, FX, SLICER, DLY, REVERB,
       CHORUS, SCL, CHORD, EDIT, EDIT 2, OP1–OP4 ENV, VOICE, GLOBAL, SYSTEM, PRESETS, USER,
-      PROJECT, TOOLS, PERFORM, SPLIT, ARP, STEP, PATTERN, PHRASES, MIXER, SONG, CHANCE, AUTOMATION.
-      (EDIT 2 — the engine's tail params E8–E11 — is WHEEL-only; check it on the WHEEL desk.)
+      PROJECT, TOOLS, PERFORM, ARP.
+      (EDIT 2 — the engine's tail params E8–E11 — is WHEEL/WTABLE; check it on those desks.)
 - [ ] **E3** Changing a control jumps to the page that owns it (both directions while locked).
 - [ ] **E4** SETTINGS rows all present and effective: COLOR, STYLE, LARGE, ANIM, LEDS, LANG, HOLD,
       KNOB ACCEL, FX LATCH, BPM SYNC, MASTER, MASTER EQ, USB LEVEL, REMOTE OUT, METRO, COUNT-IN,
@@ -158,10 +158,10 @@ Ports on the keyboard: **StudioKEYS** (perf), **StudioKEYS Live**, **StudioKEYS 
       first click, including the holds.
 - [ ] **E8** Hold a key, tap **OCT+** then **OCT−**, release: the note stops at the pitch it
       started (no hanging voice).
-- [ ] **E9** SPLIT chip opens the zones editor; keybed mirrors the zones; PERFORM pads recall
-      U01…U15 and pad 16 jumps to the edit page.
-- [ ] **E10** Undo/Redo (⌘Z / ⇧⌘Z, and SAVE hold on hardware) swaps the selected track's sound
-      back and forward — engine, preset, params, FM6 patch.
+- [ ] **E9** Right column shows the single-patch `PATCH OUTPUT` panel above the 8-up `PAGE` inspector
+      (no 4-track mixer, no `SPLIT` chip); PERFORM pads recall U01…U15 and pad 16 jumps to the edit page.
+- [ ] **E10** Undo/Redo (⌘Z / ⇧⌘Z, and SAVE hold on hardware) swaps the active patch back and
+      forward — engine, preset, params, FM6/WTABLE/InfeKt patch payload.
 - [ ] **E11** HOME's bottom strip is the **pads' legend**: 16 cells in the pads' order, each in the
       colour its LED shows, labelled with what it does. Turn a drawbar, toggle DRIVE / CHORUS /
       REVERB, cycle the Leslie and press an engine's pads on every engine page: the strip follows
@@ -171,7 +171,13 @@ Ports on the keyboard: **StudioKEYS** (perf), **StudioKEYS Live**, **StudioKEYS 
       Leslie pad is solid red at STOP, and breathes amber (slow) / green (fast) once per
       revolution.
 - [ ] **E13** **BPM SYNC off**: start the DAW at another tempo (or drag its tempo) — the keyboard's
-      tempo does not move and the sequencer keeps its own; turn SYNC on and it follows.
+      tempo does not move and ARP/SLICER keep their own; turn SYNC on and they follow.
+- [ ] **E14** **Instant patch-kill**: hold a note or sustain pad with delay/reverb tail, then switch
+      patches (same engine and cross-engine, incl. WTABLE/FM6/ANALOG): previous sound and FX tails cut
+      immediately before the new patch loads.
+- [ ] **E15** **VirusDesk (ANALOG)** & **WavetableDesk (WTABLE)**: all 31 InfeKt-aligned pages +
+      16-slot Easy Edit update live without clobbering other pages; 3-tab `WavetableDesk` additive
+      drawbars and `.skwt` save/load work cleanly.
 
 ## F. Sound parity (keyboard vs plugin, same preset)
 
@@ -213,7 +219,7 @@ same note and velocity. Compare pitch, level (±1 dB), attack/decay shape, filte
       Session ↔ Mixer; `Keys` routes the keys to Live and back.
 - [ ] **H3** Four faders ride four tracks; eight knobs move the selected device; Mixer shows
       level and pan.
-- [ ] **H4** Hold **Fader Bank** 0.5 s → `MACKIE HUI`; four faders + transport/timecode follow.
+- [ ] **H4** Hold **Fader Bank** 0.5 s → `MACKIE MCU`; four faders + transport/timecode follow.
 - [ ] **H5** Unplug: remote commands stop, the synth keeps playing, and a lock survives.
 - [ ] **H6** In remote mode the keyboard's own audio is muted; SETTINGS → **REMOTE OUT** on
       restores it. Toggle both ways.

@@ -33,14 +33,14 @@ source under the same licence. That includes devices that ship with modified Stu
 
 ## LangitCinta! StageLabs' own work
 
-All by Rinaldo Jonathan (LangitCinta! StageLabs) in collaboration with Cursor AI Agents
-(DeepSeek Flash, Claude, Google Gemini, and Cursor Auto/OpenRouter), in this tree:
+All by Rinaldo Jonathan (LangitCinta! StageLabs) in collaboration with AI agents
+(Cursor Agent, Qoder Agent, and Antigravity — see each commit's `Co-authored-by:` trailer), in this tree:
 
 | What | Licence | Where |
 | --- | --- | --- |
-| StudioKEYS Micro: the VST3 companion (desks, chrome, Program Bay, undo, motion window, easter eggs) | GPL-3.0-only | `plugin/StudioKEYS/` |
+| StudioKEYS Micro: the VST3 companion (single-patch `PATCH OUTPUT` panel, `Fm6Desk`, `VirusDesk`, `WavetableDesk`, chrome, Program Bay, undo, easter eggs) | GPL-3.0-only | `plugin/StudioKEYS/` |
 | The native host bridge the companion links: device bring-up, render, framebuffer, NOR image | GPL-3.0-only | `host/` |
-| The SMK-37 surface and the UI revamp (P1..P20): pages, pads, legend, performance mode, split, metronome, chords, motion, games | GPL-3.0-only | `firmware/src/`, `tests/` |
+| The SMK-37 surface, single-patch mode, `WTABLE` engine, and UI revamp (P1..P20): pages, pads, legend, performance mode, chords, games | GPL-3.0-only | `firmware/src/`, `tests/` |
 | The build / packaging scripts and the desktop tools | GPL-3.0-only | `build.sh`, `tools/` |
 
 ## Hügelton Instruments' own work
@@ -51,7 +51,7 @@ Felucca, the firmware lineage this tree derives from. All by Hügelton Instrumen
 | --- | --- | --- |
 | Felucca, the firmware lineage this tree derives from: its engines, DSP, UI tables and tests | GPL-3.0-only | `LICENSE` |
 | The PHASE engine's waveforms: a C port of the oscillator of CrispyZebra (<https://github.com/hugelton/CrispyZebra>) | GPL-3.0 | `firmware/src/eng_phase.c` |
-| The DRUM voices and kit | GPL-3.0-only | `firmware/src/drum_voice.c`, `firmware/src/eng_drum.c` |
+| The DRUM voices and kit (retired in Stage 3; removed from `firmware/src/`) | GPL-3.0-only | history |
 | The Hügelton Sample Pack: StudioKEYS's drum sounds, made by `tools/gen_waves.py` (not CC0) | GPL-3.0-only | `tools/gen_waves.py` |
 | The controls picture | GPL-3.0-only | `docs/controls.jpg` |
 | The Fukiai icon font (<https://github.com/hugelton/Fukiai>): the firmware's icons (rasterised at build time by `tools/gen_aa_icons.py`) | MIT | `assets/fonts/fukiai.ttf`, `LICENSES/MIT-Fukiai.txt` |
@@ -70,6 +70,8 @@ Felucca, the firmware lineage this tree derives from. All by Hügelton Instrumen
 | SMK37 OPEN SDK by M-VAVE (<https://github.com/m-vave/smk37_open>): design reference for the pads' rest-level tracking (`padgate` in `app/board/scan.c`); no code copied. StudioKEYS tracks the level by events (a boot run, a confirmed rise, a slew-limited fall) rather than their leaky counter, and sets its thresholds from it instead of a factory calibration block | GPL-3.0 with the GPL-3.0 linking exception | credit only, `firmware/hal/fm1_input.h` |
 | X0X by charlesvestal (<https://github.com/charlesvestal/fm1-x0x>), a Felucca fork: the design of the native host (the device clock driven by its audio, the exports); its files credit it in their headers | GPL-3.0 | `host/` |
 | JieLi AC79 SDK by JieLi Technology: three of its files go into every `.fwsc` package (below); none are in this tree | Apache-2.0 | `LICENSES/Apache-2.0.txt` |
+| InfeKt-FM1 (`j0kerpack/InfeKt-FM1` `91bb895`): clean-room Virus-class VA engine (no ROM, no proprietary assets) | GPL-3.0-only + additional permission | `vendor/infekt/` (`LICENSE`, `LICENSE-ADDITIONAL-PERMISSION.md`, `PROVENANCE.md`) |
+| gearmulator (`dsp56300/gearmulator` `6802b61`): `parameterDescriptions_TI.json` parameter metadata (data only, no ROM, no JUCE/RmlUi/skin assets) | GPL-3.0 | `vendor/ti-params/` (`LICENSE.md`) |
 
 On the device, HOME held > ABOUT opens the information screen; turning PRESETS scrolls on into
 CREDITS, a short list of these authors, licences and source URLs.

@@ -1,7 +1,7 @@
-# Sequencer and 4-track mixer removal (Stage 7, design only)
+# Sequencer and 4-track mixer removal (Stage 7)
 
-Status: **proposal, awaiting owner sign-off.** Nothing here is implemented; this round is doc-only by
-the roadmap's own rule. Owner approval is required before any code round.
+Status: **Implemented (merged to `main`).** Kept below with the original design rationale followed by
+the as-built summary.
 
 ## Why
 
@@ -68,3 +68,25 @@ Formats: stored patterns in projects and user presets. `project.c` (20 seq refer
 
 Each round keeps the house rules: version bump in the four homes, `tests/run_tests.sh` and
 `host/check_phase1.sh` green, one commit per topic, owner device check in `FIELD_TEST.md`.
+
+## As Built (merged to `main`)
+
+- **Single-patch architecture:** `NPART=1` and `NTRK=1`; one active patch at a time with instant
+  `patch_kill_now()` silencing sounding voices and FX tails before every same-engine and cross-engine
+  patch load (`editor_wt.c`, `editor.c`, `editor_fm6.c`, `editor_va.c`, `eng_fm6.c`/`ui_input.c`,
+  `ui.c`, `upreset.c`, `project.c`, `host/sk_host.c`).
+- **Removed firmware files:** `firmware/src/eng_grid.c`, `firmware/src/mixer_keep.c`,
+  `firmware/src/motion.c`, and `firmware/src/song_chain.c`; replaced mixer recall with
+  `firmware/src/patch_keep.c`.
+- **UI & pages:** collapsed from 33 to **25 pages** (removed `MIXER`, `STEP`, `PATTERN`, `PHRASES`,
+  `SONG`, `CHANCE`, `AUTOMATION`, `SPLIT`); `GLO` cycles `GLOBAL` ↔ `SYSTEM`; dead pad/graph/icon/UI
+  leftovers removed.
+- **Kept:** arpeggiator (`ARP`), `SLICER` insert FX (`slicer.c`), chord keys, 16 scales
+  (`WHITE`/`SNAP`/`OFF`), Ableton Live (`sk_live.c` `SKL_FACE_MIXER` remote face), Mackie MCU
+  (`sk_hui.c`), and legacy flash compatibility remaps (`ENG_DRUM_GONE`/`drum_to_sample`).
+- **VST3 companion:** replaced the 4-track mixer column with the single-patch `PATCH OUTPUT` panel
+  above the 8-up `PAGE` inspector; removed `skfm6::MixStrip`, `TrackTabsControl`, `MotionWindow.h`,
+  `SplitZone.h`/`SplitWindow`/`KeybedOverlay`, T1..T4 patch bay chips, `kDrum`, and stub motion hooks.
+- **Tests:** `tests/patch_kill_test.c` covers 9 same-engine and cross-engine switch paths;
+  `host/sk_desk_sync_smoke.c` verifies 12 engines and 25 pages; `tests/run_tests.sh` and
+  `host/check_phase1.sh` pass.

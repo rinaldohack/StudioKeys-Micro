@@ -122,3 +122,20 @@ INIT, INFO.
   signed, up to 16 frames**; **2 = 16-bit little-endian, up to 8 frames** (both read on the int8
   scale, a 16-bit sample as int16 >> 8). Still open: more frames, a RAM mip chain (the DSP sees
   only ~8 KiB of pooled headroom), and an allocation record if a table ever outgrows one slot.
+
+## As Built (WTABLE Engine & WavetableDesk)
+
+Our clean-room `WTABLE` implementation (no Xfer/SHRUB code, binaries, tables, or presets;
+`tools/vendor_bytes_scan.sh` enforces this):
+
+- **Engine (`firmware/src/eng_wt.c`):** 16 built-in wavetables, 32 warps (incl. 6 REMAPs), 12 filter
+  modes (incl. `LP 6`, `ALLPASS`, `FLANGE`), 10×10 modulation matrix (incl. `CHAOS`, `BEND`,
+  `WARP B`, `PAN`), and 32 factory presets (19 original 64-byte `WT_FACTORY_PATCH[]`).
+- **LCD & UI (`firmware/src/ui_graph.c`):** 3D wavetable graph on the device display.
+- **Persistence & SysEx (`firmware/src/project.c`, `upreset.c`, `editor_wt.c`):** zero-sector
+  64-byte patch persistence in projects and user presets (`UPW_MAGIC` `"WTP1"`), plus
+  `ED_WT_GET`/`ED_WT_PUT` SysEx (cmds 76/77, 128 7-bit bytes) calling `patch_kill_now()` before
+  live loads.
+- **VST3 companion (`plugin/StudioKEYS/WavetableDesk.h`):** 3-tab desk with 16-harmonic additive
+  drawbars, `.skwt` save/load, and `"SKW1"` DAW state persistence.
+- **Tests:** `tests/editor_wt_test.c`, `tests/wt_fswt_bridge_test.cpp`, and `tests/patch_kill_test.c`.
