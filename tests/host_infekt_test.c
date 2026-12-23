@@ -20,11 +20,24 @@ int main(void)
   patch[59] = 20;   /* amp attack */
   patch[5] = 30;    /* portamento */
 
-  /* load onto the selected track, then read it back */
+  /* load onto the selected track, render several audio blocks, and verify all 256 bytes survive
+   * (regression: infekt_patch_load used to set va_seen=-1, clobbering 16 bytes on the next block) */
   if (!sk_host_infekt_load_patch(patch, 256u)) { printf("FAIL: load refused\n"); fail = 1; }
+  {
+    float lbuf[128], rbuf[128];
+    sk_host_render_f32(lbuf, rbuf, 128u);
+    sk_host_render_f32(lbuf, rbuf, 128u);
+  }
   memset(back, 0, sizeof back);
   if (!sk_host_infekt_read_patch(back, 256u)) { printf("FAIL: read refused\n"); fail = 1; }
-  if (memcmp(back, patch, 256) != 0) { printf("FAIL: read-back differs from the load\n"); fail = 1; }
+  if (memcmp(back, patch, 256) != 0) {
+    int j, shown = 0;
+    printf("FAIL: read-back differs from the load after render:");
+    for (j = 0; j < 256 && shown < 8; j++)
+      if (back[j] != patch[j]) { printf(" byte %d got %d want %d;", j, back[j], patch[j]); shown++; }
+    printf("\n");
+    fail = 1;
+  }
 
   /* a short or null argument is refused, not read past */
   if (sk_host_infekt_load_patch(patch, 255u) || sk_host_infekt_load_patch(0, 256u) ||

@@ -513,6 +513,8 @@ cc -O2 -fno-fast-math -ffp-contract=off -DSY_I24_ONLY -DSY_NO_SOFTCLIP -Ihost -I
    "$VA"/sy_waves.c "$VA"/sy_dist_tab.c "$VA"/sy_arp_tab.c "$VA"/sy_hyb_lfow.c "$VA"/sy_fx.c "$VA"/sy_cln_rv.c -lm
 run "VA: the host wrapper is bit-identical to the engine (parts, patch, live byte)" "$OUT/sk_va_test"
 
+run "VA: 23 ANALOG presets convert cleanly to InfeKt patches" python3 tools/gen_va_presets.py --check
+
 # INFECT inside the firmware stack: the part voice (trk_note_on / track_render) against a direct
 # engine render. Two processes, one per side: the engine keeps process-global state, so two
 # instances in one process are not bit-comparable (this test proved exactly that).

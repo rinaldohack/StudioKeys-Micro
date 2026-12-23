@@ -81,12 +81,13 @@ int main(int argc, char **argv)
         return 2;
 
     if (isref) {
+        uint8_t ref_patch[256];
         memset(&ref, 0, sizeof ref);
         sy_init(&ref, 44100.f);
-        sy_load_patch(&ref, INIT_PATCH);
+        memcpy(ref_patch, INIT_PATCH, sizeof ref_patch);
+        sy_load_patch(&ref, ref_patch);
         sy_midi(&ref, 0x90, 60, 100);
-        for (k = 0; k < VA_NPARAM; k++)
-            sy_set_param_queued(&ref, va_map[k], va_value(&trk[0], k));
+        va_apply_all(&ref, ref_patch, &trk[0]);
         for (half = 0; half < 8; half++) {
             sy_render(&ref, rl, rr, 0, 0);
             for (i = 0; i < SY_BLOCK; i++)
@@ -133,12 +134,44 @@ int main(int argc, char **argv)
         fprintf(stderr, "released after %u halves, second note %s\n", half, voiced ? "sounds" : "SILENT");
         if (half >= 700 || !voiced) fail = 1;
     }
-    {   /* the read-back of a playing instance: the window the firmware params own (up_store stores what
-         * this returns), which is what the unstarted read above must have moved on from */
+    {   /* the read-back of a playing instance: preset 0 (SAW LEAD) maps WAVE=0 to saw (O1/O2_SHAPE=64,
+         * not sine 0), DRV=10 to SAT_TYPE=1 + OSC_VOL>64, and forwards FENV1 / KEY_MODE / PORTA */
         uint8_t p[256];
-        int ok = infekt_patch_get(&trk[0], p) && p[va_map[0]] == (uint8_t) va_value(&trk[0], 0);
+        int ok = infekt_patch_get(&trk[0], p);
+        ok = ok && p[VA_O1_SHAPE] == 64 && p[VA_O2_SHAPE] == 64 && p[VA_O1_WAVE] == 0 && p[VA_O2_WAVE] == 0;
+        ok = ok && p[VA_O2_DET] == (uint8_t) va_value(&trk[0], 1) && p[VA_OSC_BAL] == (uint8_t) va_value(&trk[0], 2);
+        ok = ok && p[VA_CUT1] == (uint8_t) va_value(&trk[0], 4) && p[VA_RESO1] == (uint8_t) va_value(&trk[0], 5);
+        ok = ok && p[VA_SAT_TYPE] == 1 && p[VA_OSC_VOL] > 64;
+        ok = ok && p[VA_FENV1] == 20 && p[VA_KEY_MODE] == 1 && p[VA_PORTA] == 40;
         ok = ok && memcmp(p, INIT_PATCH, 256) != 0;
-        fprintf(stderr, "patch read-back %s\n", ok ? "ok" : "WRONG");
+        fprintf(stderr, "patch read-back (SAW LEAD mapping) %s\n", ok ? "ok" : "WRONG");
+        if (!ok) fail = 1;
+    }
+    {   /* WAVE 0..8 mapping sanity check on a temporary patch copy */
+        uint8_t wp[256];
+        int ok = 1;
+        static sy_synth tmp;
+        sy_init(&tmp, 44100.f);
+        memcpy(wp, INIT_PATCH, sizeof wp); sy_load_patch(&tmp, wp);
+        va_apply_wave(&tmp, wp, 0, 10, 64, 0, 0);    /* SAW */
+        ok = ok && wp[VA_O1_SHAPE] == 64 && wp[VA_O2_SHAPE] == 64 && wp[VA_UNISON] == 0 && wp[VA_O2_SYNC] == 0 && wp[VA_RING_VOL] == 0;
+        va_apply_wave(&tmp, wp, 1, 0, 0, 0, 40);     /* SQR + DRV */
+        ok = ok && wp[VA_O1_SHAPE] == 127 && wp[VA_O2_SHAPE] == 127 && wp[VA_SAT_TYPE] == 1 && wp[VA_OSC_VOL] > 64;
+        va_apply_wave(&tmp, wp, 2, 8, 60, 0, 26);    /* TRI */
+        ok = ok && wp[VA_O1_WAVE] == 1 && wp[VA_O2_WAVE] == 1 && wp[VA_O1_SHAPE] == 0 && wp[VA_SAT_TYPE] == 1;
+        va_apply_wave(&tmp, wp, 3, 0, 0, 0, 0);      /* SIN */
+        ok = ok && wp[VA_O1_WAVE] == 0 && wp[VA_O1_SHAPE] == 0 && wp[VA_SAT_TYPE] == 0 && wp[VA_OSC_VOL] == 64;
+        va_apply_wave(&tmp, wp, 4, 8, 40, 0, 0);     /* PWM */
+        ok = ok && wp[VA_O1_SHAPE] == 127 && wp[VA_O1_PW] == 32 && wp[VA_O2_PW] == 96;
+        va_apply_wave(&tmp, wp, 5, 112, 110, 26, 0); /* SUP */
+        ok = ok && wp[VA_UNISON] == 6 && wp[VA_UNI_DET] == 112 && wp[VA_SUB_VOL] == 26 && wp[VA_NOISE_VOL] == 0 && wp[VA_F1_MODE] == 0;
+        va_apply_wave(&tmp, wp, 6, 0, 88, 0, 44);    /* SYNC + LP24 */
+        ok = ok && wp[VA_O2_SYNC] == 1 && wp[VA_UNISON] == 0 && wp[VA_F1_MODE] == 7;
+        va_apply_wave(&tmp, wp, 7, 12, 90, 0, 80);   /* RING + BP */
+        ok = ok && wp[VA_RING_VOL] == 90 && wp[VA_OSC_BAL] == 0 && wp[VA_O2_SYNC] == 0 && wp[VA_F1_MODE] == 2;
+        va_apply_wave(&tmp, wp, 8, 96, 110, 40, 100);/* HYPE + HP */
+        ok = ok && wp[VA_UNISON] == 6 && wp[VA_UNI_DET] == 127 && wp[VA_SUB_VOL] == 40 && wp[VA_F1_MODE] == 1;
+        fprintf(stderr, "WAVE 0..8 mapping %s\n", ok ? "ok" : "WRONG");
         if (!ok) fail = 1;
     }
     {   /* the budget hook (voice.c): sy_bud is set while the firmware's voice pot is under its

@@ -26,9 +26,10 @@ static ui_t ui;
 #if SKM_INFECT
 static uint8_t stored[256];
 static int have_patch = 1;
+static int seq, kill_at, load_at;
 static int infekt_patch_get(uint32_t part, uint8_t* p) { (void) part; if (!have_patch) return 0; memcpy(p, stored, 256); return 1; }
-static void infekt_patch_load(uint32_t part, const uint8_t* p) { (void) part; memcpy(stored, p, 256); }
-static void patch_kill_now(uint32_t part) { (void) part; }
+static void infekt_patch_load(uint32_t part, const uint8_t* p) { (void) part; load_at = ++seq; memcpy(stored, p, 256); }
+static void patch_kill_now(uint32_t part) { (void) part; kill_at = ++seq; }
 #endif
 
 #include "editor_va.c"
@@ -53,8 +54,10 @@ int main(void)
     for (i = 0; i < 256; i++)
         stored[i] = 0;
     nout = 0;
+    seq = kill_at = load_at = 0;
     ed_va_handle(ED_VA_PUT, wire);
     check("PUT: the 512 bytes unpack to the patch and rc 0", nout == 1 && outb[0] == 0 && ui.force == 1);
+    check("PUT: patch_kill_now runs strictly before infekt_patch_load", kill_at > 0 && load_at > kill_at);
     {
         int same = 1;
         for (i = 0; i < 256; i++)

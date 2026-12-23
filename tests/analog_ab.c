@@ -40,6 +40,7 @@ static void preset_at(track_t *t, uint32_t pi)
     t->eng_req = 0;
     t->preset = (int16_t) pi;
     for (i = 0; i < 8u; i++) t->p[P_E0 + i] = p->e[i];
+    for (i = 8u; i < 12u; i++) t->p[P_E0 + i] = ENGINES[0]->edit[i].def;
     t->p[P_ATK] = p->env[0]; t->p[P_DEC] = p->env[1]; t->p[P_SUS] = p->env[2]; t->p[P_REL] = p->env[3];
     t->p[P_ED_FLT] = p->fenv;
     t->p[P_VOICE] = p->mono ? V_LEGATO : V_POLY;
