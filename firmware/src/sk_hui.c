@@ -34,7 +34,8 @@ typedef struct {
     uint8_t bank;                /* DAW window offset display (steps of 8 via bank L/R) */
     uint8_t mute[8], solo[8], rec[8], sel[8];
     uint8_t fader[8];
-    uint8_t meter[8];           /* the host's meter levels (channel pressure per strip), 0..127 */
+    uint8_t meter[8];           /* the host's meter levels (channel pressure ch 0, 0..0xC -> 0..127) */
+    uint8_t clip[8];            /* meter overload/clip flags (0xE on, 0xF off) */
     char name[8][5];
     char tc[12];
     uint8_t playing, recording;
@@ -226,6 +227,7 @@ static void sk_hui_sysex(const uint8_t *d, uint32_t n)
         memset(sk_hui.solo, 0, sizeof sk_hui.solo);
         memset(sk_hui.rec, 0, sizeof sk_hui.rec);
         memset(sk_hui.sel, 0, sizeof sk_hui.sel);
+        memset(sk_hui.clip, 0, sizeof sk_hui.clip);
         sk_hui.playing = sk_hui.recording = 0;
         sk_hui.dirty = 1;
         return;
@@ -285,10 +287,22 @@ static void sk_hui_usb_msg(uint32_t pkt)
         sk_hui.dirty = 1;
         return;
     }
-    if ((st & 0xF0u) == 0xD0u) {                      /* channel pressure: strip ch's meter level */
-        if ((st & 0x0Fu) < 8u) {
-            sk_hui.meter[st & 0x0Fu] = (uint8_t)d1;
-            sk_hui.dirty = 1;
+    if ((st & 0xF0u) == 0xD0u) {                      /* channel pressure ch 0: (strip << 4) | level */
+        if ((st & 0x0Fu) == 0u) {
+            uint32_t strip = (d1 >> 4) & 0x0Fu;
+            uint32_t lv = d1 & 0x0Fu;
+            if (strip < 8u) {
+                if (lv <= 0x0Cu) {
+                    sk_hui.meter[strip] = (uint8_t)((lv * 127u + 6u) / 12u);
+                    sk_hui.dirty = 1;
+                } else if (lv == 0x0Eu) {
+                    sk_hui.clip[strip] = 1u;
+                    sk_hui.dirty = 1;
+                } else if (lv == 0x0Fu) {
+                    sk_hui.clip[strip] = 0u;
+                    sk_hui.dirty = 1;
+                }
+            }
         }
         return;
     }

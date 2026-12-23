@@ -138,10 +138,19 @@ int main(void)
     bad += (uint32_t)check("DAW in: rec / solo / mute / sel 0, play and record armed",
         h->rec[0] && h->solo[0] && h->mute[0] && h->sel[0] && h->playing && h->recording);
     put(pkt2(8u, 0x80u, 0x5Eu, 0u));          /* play released */
-    put(pkt2(3u, 0xD3u, 90u, 0u));            /* strip 3's meter (channel pressure) */
+    put(pkt2(13u, 0xD0u, (3u << 4) | 0x09u, 0u));  /* strip 3 meter level 9/12 -> 95 */
+    put(pkt2(13u, 0xD0u, (7u << 4) | 0x0Cu, 0u));  /* strip 7 meter level 12/12 -> 127 */
+    put(pkt2(13u, 0xD0u, (2u << 4) | 0x0Eu, 0u));  /* strip 2 clip on */
+    put(pkt2(13u, 0xD0u, (3u << 4) | 0x0Du, 0u));  /* reserved 0xD: ignored */
+    put(pkt2(13u, 0xD3u, (1u << 4) | 0x0Cu, 0u));  /* non-zero channel: ignored */
     frame(0);
-    bad += (uint32_t)check("DAW in: a note-off releases play, channel pressure sets strip 3's meter",
-        !h->playing && h->meter[3] == 90u);
+    bad += (uint32_t)check("DAW in: note-off releases play, ch-0 meter decodes (strip<<4)|level",
+        !h->playing && h->meter[3] == 95u && h->meter[7] == 127u && h->clip[2] == 1u && h->meter[1] == 0u);
+    put(pkt2(13u, 0xD0u, (2u << 4) | 0x0Fu, 0u));  /* strip 2 clip off */
+    put(pkt2(13u, 0xD0u, (3u << 4) | 0x00u, 0u));  /* strip 3 meter level 0 -> 0 */
+    frame(0);
+    bad += (uint32_t)check("DAW in: meter 0xF clears clip and level 0 clears strip 3",
+        h->clip[2] == 0u && h->meter[3] == 0u);
 
     /* the 7-segment timecode: CC 0x40 is the rightmost digit, CC 0x47 the leftmost of HH:MM:SS:FF */
     clear();
@@ -300,10 +309,13 @@ int main(void)
     }
     {
         static const uint8_t leds_off[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x62, 0xF7};
+        put(pkt2(13u, 0xD0u, (4u << 4) | 0x0Eu, 0u));  /* strip 4 clip on */
+        frame(0);
         sysex2(leds_off, sizeof leds_off);
         frame(0);
-        bad += (uint32_t)check("all LEDs off: the mute / solo / rec / sel lamps clear",
-            !h->mute[0] && !h->solo[0] && !h->rec[0] && !h->sel[0] && !h->playing && !h->recording);
+        bad += (uint32_t)check("all LEDs off: mute / solo / rec / sel / clip lamps clear",
+            !h->mute[0] && !h->solo[0] && !h->rec[0] && !h->sel[0] && !h->clip[4] &&
+            !h->playing && !h->recording);
     }
     {
         static const uint8_t other[] = {0xF0, 0x00, 0x00, 0x67, 0x14, 0x12, 4, 'X', 'X', 'X', 'X', 0xF7};
