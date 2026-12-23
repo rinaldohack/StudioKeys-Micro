@@ -612,8 +612,6 @@ int StudioKEYS::CurrentDeskBuildKey() const
   const int desk = GetParam(kParamDesk)->Int();
   if (desk >= skdesk::kNumEngines)
     return 1000; /* SETTINGS */
-  if (std::strcmp(u.page_title, "MIXER") == 0)
-    return 2000;
   if (std::strcmp(u.page_title, "GLOBAL") == 0)
     return 2001;
   if (std::strcmp(u.page_title, "SYSTEM") == 0)
@@ -630,13 +628,13 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
   const int desk = GetParam(kParamDesk)->Int();
   sk_host_ui_t ui {};
   sk_host_ui_get(&ui);
-  const bool mixerPage = (std::strcmp(ui.page_title, "MIXER") == 0 || std::strcmp(ui.page_title, "GLOBAL") == 0 || std::strcmp(ui.page_title, "SYSTEM") == 0);
+  const bool globalPage = (std::strcmp(ui.page_title, "GLOBAL") == 0 || std::strcmp(ui.page_title, "SYSTEM") == 0);
   const int buildKey = CurrentDeskBuildKey();
 
   if (auto* t = g->GetControlWithTag(kCtrlTagDeskTitle))
   {
-    if (mixerPage)
-      t->As<ITextControl>()->SetStr(ui.page_title[0] ? ui.page_title : "MIXER");
+    if (globalPage)
+      t->As<ITextControl>()->SetStr(ui.page_title[0] ? ui.page_title : "GLOBAL");
     else
       t->As<ITextControl>()->SetStr(desk >= skdesk::kNumEngines ? "SETTINGS" : skdesk::kEngines[desk].name);
   }
@@ -745,17 +743,13 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     const IRECT heroBody = heroBox.GetReducedFromBottom(kVoiceStripH + 8.f);
     const IRECT mixerBody = body.GetFromRight(body.W() * 0.24f).GetPadded(-4.f);
 
-    // Always attach compact 4-track mixer on the right (24% width)
-    attach(new skengui::ModulePanel(mixerBody, "4-TRACK MIXER"));
-    /* P8: reserve a strip at the bottom of the mixer column for the live 8-up
-     * PAGE inspector — the same PAGES[] the OLED is on, so `<`/`>`/GLO tracking
-     * here always matches the hardware surface (P8b lock). */
-    /* 8 cells in a 4 x 2 grid: 11 px label + 14 px value + 2 px level bar, no overlap. A third
-     * of the column at the 1280 x 880 editor is ~122 px, which leaves the faders ~58 px; the
-     * clamp keeps a small window from spending its whole mixer column on the inspector. */
+    // Single-patch output & FX sends column on the right (24% width)
+    attach(new skengui::ModulePanel(mixerBody, "PATCH OUTPUT"));
+    /* P8: reserve a strip at the bottom of the column for the live 8-up
+     * PAGE inspector — the same PAGES[] the OLED is on (P8b lock). */
     const float kPageInspH = std::clamp(mixerBody.H() * 0.36f, 96.f, 124.f);
     const IRECT pageBox = mixerBody.GetFromBottom(kPageInspH).GetPadded(-2.f);
-    const IRECT strips = mixerBody.GetReducedFromBottom(kPageInspH + 4.f).GetReducedFromTop(24.f).GetPadded(-2.f);
+    const IRECT outArea = mixerBody.GetReducedFromBottom(kPageInspH + 4.f).GetReducedFromTop(24.f).GetPadded(-4.f);
     attach(new skengui::ModulePanel(pageBox, "PAGE"));
     {
       const IRECT pg = pageBox.GetReducedFromTop(22.f).GetPadded(-4.f);
@@ -766,19 +760,22 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         mDeskCtrlTags.push_back(kCtrlTagPageKnob0 + i);
       }
     }
-    auto onSelectTrack = [this](uint32_t tr) {
-      if (!GetUI()) return;
-      sk_host_select_track(tr);
-      uint32_t rank = sk_host_trk_engine_rank(tr); /* desk rank, not engine index */
-      GetParam(kParamDesk)->Set((int)rank);
-      sk_host_set_desk(rank);
-      sk_host_ui_pump();
-      mRebuildPending.store(true);
-      GetUI()->SetAllControlsDirty();
-    };
-    for (uint32_t tr = 0; tr < 4; ++tr)
     {
-      attach(new skfm6::MixStrip(strips.GetGridCell((int)tr, 1, 4).GetPadded(-2.f), tr, onSelectTrack));
+      struct OutKnob { uint32_t fwId; const char* label; };
+      static constexpr OutKnob kOut[6] = {
+        { 0u,  "LVL"  },  /* P_LEVEL */
+        { 39u, "PAN"  },  /* P_PAN */
+        { 33u, "DIST" },  /* P_DIST */
+        { 34u, "CHOR" },  /* P_CHOR */
+        { 35u, "DLY"  },  /* P_DLY */
+        { 36u, "REV"  },  /* P_REV */
+      };
+      for (int i = 0; i < 6; ++i)
+      {
+        const IRECT cell = outArea.GetGridCell(i, 3, 2).GetPadded(-2.f);
+        const float sz = std::clamp(std::min(cell.W(), cell.H()) - 2.f, 36.f, 58.f);
+        attach(new SkParamKnob(cell.GetCentredInside(sz), kOut[i].fwId, kOut[i].label, mintStyle));
+      }
     }
 
     // Hero Engine Editor on the left (76% width)
