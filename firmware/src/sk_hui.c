@@ -37,7 +37,11 @@ typedef struct {
     uint8_t meter[8];           /* the host's meter levels (channel pressure ch 0, 0..0xC -> 0..127) */
     uint8_t clip[8];            /* meter overload/clip flags (0xE on, 0xF off) */
     char name[8][5];
-    char tc[12];
+    char tc[12];                /* lower LCD or CC 0x40..0x47 timecode "HH:MM:SS:FF" */
+    char tc_ext[3];             /* CC 0x49 (left), 0x48 (right) extended timecode digits */
+    char assign[3];             /* CC 0x4B (left), 0x4A (right) assignment display */
+    uint16_t tc_dot;            /* bit (cc - 0x40) for CC 0x40..0x49 dot flag (bit 6) */
+    uint8_t assign_dot;         /* bit 0 = right (0x4A), bit 1 = left (0x4B) dot flag */
     uint8_t playing, recording;
     uint8_t lcd_off;             /* the host's backlight-saver command (0x0B) asked for dark */
     uint8_t dirty;
@@ -143,6 +147,8 @@ static void sk_hui_reset(void)
         str_cpy(sk_hui.name[i], "----", sizeof sk_hui.name[i]);
     }
     str_cpy(sk_hui.tc, "--:--:--:--", sizeof sk_hui.tc);
+    str_cpy(sk_hui.tc_ext, "  ", sizeof sk_hui.tc_ext);
+    str_cpy(sk_hui.assign, "--", sizeof sk_hui.assign);
     sk_hui.dirty = 1;
 }
 
@@ -259,6 +265,20 @@ static void sk_hui_sysex(const uint8_t *d, uint32_t n)
     sk_hui.dirty = 1;
 }
 
+/* MCU 6-bit 7-segment character set: 0x30..0x39 = '0'..'9', 0x01..0x1A = 'A'..'Z',
+ * 0x20 = space, 0x2D = '-' (bit 6 is the dot flag, handled by the caller). */
+static char skh_7seg_char(uint32_t v)
+{
+    uint32_t c = v & 0x3Fu;
+    if (c >= 0x30u && c <= 0x39u)
+        return (char)c;
+    if (c >= 0x01u && c <= 0x1Au)
+        return (char)('A' + (c - 0x01u));
+    if (c == 0x2Du)
+        return '-';
+    return ' ';
+}
+
 static void sk_hui_usb_msg(uint32_t pkt)
 {
     uint32_t cin = pkt & 15u, st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
@@ -309,25 +329,40 @@ static void sk_hui_usb_msg(uint32_t pkt)
         return;
     }
     if ((st & 0xF0u) == 0xB0u) {
-        /* the 7-segment assignment/timecode display: CC 0x40-0x47 are the HH:MM:SS:FF digits
-         * (0x40 the rightmost), bit 6 of the value the dot; 0x48-0x4B carry the rest of the
-         * 12-digit assignment area, which this surface does not show */
-        if (d1 >= 0x40u && d1 <= 0x47u) {
-            static const char seg[16] = {'0', '1', '2', '3', '4', '5', '6', '7',
-                                        '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
-            uint32_t dig = 7u - (d1 - 0x40u);            /* CC 0x40 is the rightmost FF digit */
-            uint32_t ch = d2 & 0x0Fu;
-            if (ch < 16u)
-                skh_tc_digit[dig] = (uint8_t)seg[ch];
-            {
+        if ((st & 0x0Fu) != 0u)
+            return;
+        /* 7-segment display (MCU 6-bit charset + bit 6 dot):
+         * CC 0x40..0x47 -> HH:MM:SS:FF (0x40 rightmost), 0x48..0x49 -> tc_ext,
+         * 0x4A..0x4B -> 2-digit assignment (0x4B left, 0x4A right). */
+        if (d1 >= 0x40u && d1 <= 0x49u) {
+            uint32_t idx = d1 - 0x40u;
+            char ch = skh_7seg_char(d2);
+            if (d2 & 0x40u)
+                sk_hui.tc_dot |= (uint16_t)(1u << idx);
+            else
+                sk_hui.tc_dot &= (uint16_t)~(1u << idx);
+            if (idx < 8u) {
                 uint32_t k, o = 0;                       /* HH:MM:SS:FF */
+                skh_tc_digit[7u - idx] = (uint8_t)ch;
                 for (k = 0; k < 8u; k++) {
                     sk_hui.tc[o++] = skh_tc_digit[k] ? (char)skh_tc_digit[k] : '0';  /* never written: 0 */
                     if (k == 1u || k == 3u || k == 5u)
                         sk_hui.tc[o++] = ':';
                 }
                 sk_hui.tc[o] = 0;
+            } else {
+                sk_hui.tc_ext[idx == 9u ? 0u : 1u] = ch;
+                sk_hui.tc_ext[2] = 0;
             }
+            sk_hui.dirty = 1;
+        } else if (d1 == 0x4Au || d1 == 0x4Bu) {
+            uint32_t bit = d1 - 0x4Au;                   /* 0: right (0x4A), 1: left (0x4B) */
+            sk_hui.assign[1u - bit] = skh_7seg_char(d2);
+            sk_hui.assign[2] = 0;
+            if (d2 & 0x40u)
+                sk_hui.assign_dot |= (uint8_t)(1u << bit);
+            else
+                sk_hui.assign_dot &= (uint8_t)~(1u << bit);
             sk_hui.dirty = 1;
         }
         return;

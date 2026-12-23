@@ -158,15 +158,29 @@ int main(void)
     bad += (uint32_t)check("DAW in: meter 0xF clears clip and level 0 clears strip 3",
         h->clip[2] == 0u && h->meter[3] == 0u);
 
-    /* the 7-segment timecode: CC 0x40 is the rightmost digit, CC 0x47 the leftmost of HH:MM:SS:FF */
+    /* the 7-segment timecode & assignment: MCU 6-bit charset (0x30..0x39 '0'..'9',
+     * 0x01..0x1A 'A'..'Z', 0x20 space, 0x2D '-'), bit 6 = dot */
     clear();
-    put(pkt2(11u, 0xB0u, 0x40u, '1' & 0x0F));  /* FF ones */
-    put(pkt2(11u, 0xB0u, 0x41u, '2'));         /* FF tens */
-    put(pkt2(11u, 0xB0u, 0x42u, '3'));         /* SS ones */
-    put(pkt2(11u, 0xB0u, 0x47u, '9'));         /* HH tens */
+    put(pkt2(11u, 0xB0u, 0x40u, 0x31u));         /* FF ones: '1' */
+    put(pkt2(11u, 0xB0u, 0x41u, 0x32u | 0x40u)); /* FF tens: '2' + dot */
+    put(pkt2(11u, 0xB0u, 0x42u, 0x33u));         /* SS ones: '3' */
+    put(pkt2(11u, 0xB0u, 0x47u, 0x39u));         /* HH tens: '9' */
+    put(pkt2(11u, 0xB0u, 0x48u, 0x01u));         /* ext right: 'A' */
+    put(pkt2(11u, 0xB0u, 0x49u, 0x1Au | 0x40u)); /* ext left: 'Z' + dot */
+    put(pkt2(11u, 0xB0u, 0x4Au, 0x0Eu));         /* assign right: 'N' */
+    put(pkt2(11u, 0xB0u, 0x4Bu, 0x10u | 0x40u)); /* assign left: 'P' + dot */
+    put(pkt2(11u, 0xB1u, 0x40u, 0x38u));         /* non-zero ch: ignored */
     frame(0);
-    bad += (uint32_t)check("DAW in: the timecode digits assemble as HH:MM:SS:FF",
-        !strcmp(h->tc, "90:00:03:21"));   /* 9 0 : 0 0 : 0 3 : 2 1 */
+    bad += (uint32_t)check("DAW in: 7-seg timecode decodes MCU 6-bit charset as HH:MM:SS:FF",
+        !strcmp(h->tc, "90:00:03:21") && (h->tc_dot & (1u << 1)) && !(h->tc_dot & 1u));
+    bad += (uint32_t)check("DAW in: 7-seg ext (0x48..0x49) and assign (0x4A..0x4B) + dots",
+        !strcmp(h->tc_ext, "ZA") && (h->tc_dot & (1u << 9)) &&
+        !strcmp(h->assign, "PN") && h->assign_dot == 0x02u);
+    put(pkt2(11u, 0xB0u, 0x4Au, 0x20u));         /* assign right: space, dot off */
+    put(pkt2(11u, 0xB0u, 0x4Bu, 0x2Du));         /* assign left: '-', dot off */
+    frame(0);
+    bad += (uint32_t)check("DAW in: 7-seg space, dash, and dot clearing",
+        !strcmp(h->assign, "- ") && h->assign_dot == 0u);
 
     /* the bank window: steps of 8, clamped at both ends */
     put(pkt2(9u, 0x90u, 0x2Eu, 1u));          /* bank L at 0: stays */
@@ -334,14 +348,17 @@ int main(void)
     }
     {
         /* Reset clears skh_tc_digit so a partial update after re-entering does not resurrect old digits. */
-        put(pkt2(0x0B, 0xB0, 0x40, 0x09));
-        put(pkt2(0x0B, 0xB0, 0x47, 0x05));
+        put(pkt2(0x0B, 0xB0, 0x40, 0x39));
+        put(pkt2(0x0B, 0xB0, 0x47, 0x35));
+        put(pkt2(0x0B, 0xB0, 0x48, 0x01 | 0x40));
+        put(pkt2(0x0B, 0xB0, 0x4A, 0x02 | 0x40));
         frame(0);
         sk_hui_reset();
-        put(pkt2(0x0B, 0xB0, 0x40, 0x02));
+        put(pkt2(0x0B, 0xB0, 0x40, 0x32));
         frame(0);
-        bad += (uint32_t)check("reset clears stale 7-seg timecode digits",
-            !strcmp(h->tc, "00:00:00:02"));
+        bad += (uint32_t)check("reset clears stale 7-seg timecode, ext, assign and dots",
+            !strcmp(h->tc, "00:00:00:02") && !strcmp(h->tc_ext, "  ") &&
+            !strcmp(h->assign, "--") && h->tc_dot == 0u && h->assign_dot == 0u);
     }
 
     /* ---- entering while the hold key is still down: the strip window stays ---- */
