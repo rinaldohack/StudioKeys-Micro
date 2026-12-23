@@ -116,6 +116,10 @@ static void sk_live_leave(void)
                          &skl_was_face, &skl_was_padf, &skl_was_keys, &skl_was_stopall,
                          &skl_was_sc_m, &skl_was_sc_p, &skl_was_cap, &skl_was_bank_m,
                          &skl_was_bank_p};
+    /* keys were routed to the DAW on cable 0: leaving the surface sends their note-offs to
+     * the synth instead, so the DAW would hold every note it received */
+    if (sk_live.keys_to_daw)
+        midi_out_event((0u << 4) | 0xBu | (0xB0u << 8) | (123u << 16));
     for (i = 0; i < 13u; i++) {
         if (*trackers[i]) {
             skl_note(notes[i], 0);

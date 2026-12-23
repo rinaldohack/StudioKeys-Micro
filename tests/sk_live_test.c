@@ -304,6 +304,8 @@ int main(void)
 
     /* ---- leaving the surface releases held notes --------------------------- */
     {
+        sk_live.keys_to_daw = 0;                 /* the SysEx 01 above left key routing on */
+        sk_live_keys_daw = 0;
         frame(1u << panel.btn[B_EDIT]);         /* back to Session face: clips */
         frame(0);
         clear();
@@ -329,6 +331,15 @@ int main(void)
         bad += (uint32_t)check("leave: a held PLAY sends its note-off",
             host_out_n == 1u && host_out[0] == skl_pkt(0x80u, SKL_N_PLAY, 0u));
         frame(0);                               /* release the button */
+        /* keys routed to the DAW: leaving sends All Notes Off on cable 0 */
+        sk_live.keys_to_daw = 1;
+        sk_live_keys_daw = 1;
+        clear();
+        sk_live_leave();
+        bad += (uint32_t)check("leave with keys->Live: All Notes Off (CC 123) on cable 0",
+            host_out_n == 1u && host_out[0] == ((0u << 4) | 0xBu | (0xB0u << 8) | (123u << 16)));
+        sk_live.keys_to_daw = 0;
+        sk_live_keys_daw = 0;
     }
 
     printf("%s\n", bad ? "LIVE SURFACE TEST FAILED" : "live surface test passed");
