@@ -397,9 +397,46 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   `VA_SLOTS` 16 of the 90 user slots (16 x 228 + 12 = 3,660 B under one payload). Saving an ANALOG
   preset beyond slot 15 has nowhere to put its 256-byte patch, so `up_store` refuses it ("NO ROOM")
   rather than storing a record without one.
-- **The A/B gap explained (2026-12-23)**: the old engine's WAVE enum (SAW..HYPE, 0..8) is written into
-  the InfeKt patch's `O1_SHAPE` (A17), which there is the sine -> saw -> pulse morph (0 sine, 64 saw,
-  127 square); the engine's wave selector `O1_WAVE` (A19: 0 sine, 1 triangle, 2..63 wavetable, 64 narrow
-  pulse) is never written, so every old wave plays a saw-like shape (a probe: WAVE 0..8 rms 1011..1627)
-  and SAW is a sine. Stage 4c's `tools/gen_va_presets.py` is the fix: map WAVE to O1_SHAPE / O1_WAVE /
-  O2_SYNC / RING_VOL / UNISON+UNI_DET, DTN to the spread, and DTN cents to O2_DET.
+- **The A/B gap fixed (2026-12-23)**: `eng_infekt.c` now maps `WAVE 0..8` (`SAW..HYPE`) onto
+  `O1/O2_SHAPE`, `O1/O2_WAVE`, `O1/O2_PW`, `O2_SYNC`, `RING_VOL` (A38), `SUB_VOL` (A34),
+  `UNISON`+`UNI_DET`, `DRV` onto `SAT_TYPE=1`+`OSC_VOL 65..127` (or `F1_MODE` for waves 5..8), plus
+  `FENV1`, `KEY_MODE`, `PORTA`, and amp/filter ADSR. `infekt_patch_load` now syncs `va_seen`/`va_seen_x`
+  to `t->p[]` instead of `-1`, so freshly loaded 256-byte patches survive subsequent audio blocks.
+  `tools/gen_va_presets.py` emits/validates all 23 `ANALOG_PRESETS` using the same byte map.
+  `tests/analog_ab.c` also initializes `ENGINES[0]->edit[8..11].def` (`FDEC=46, FREL=127`) so filter
+  envelopes do not collapse to 8 ms (`PLUCK` RMS `49.1 -> 196.8`, `SUPER` `1357.5 -> 2880.2`,
+  `R&B BASS` `787.5 -> 2085.5`, `HYPE` `1062.9 -> 1461.8`). Honest `docs/ANALOG_AB_REPORT.md`
+  regenerated (InfeKt keeps Virus-calibrated headroom: `PATCH_VOL=100`, saw `SHAPE_RMS=-25.7 dB`;
+  RMS ratio InfeKt/old: median `0.10`, min `0.01`, max `0.37`).
+- **Gate D re-measured for `NPART=1` (2026-12-23, `#17` & `#18`)**:
+  - `.pool` reclaimed since `NPART=4` Nov 17 `build/studiokeys.elf` (`335,223 / 344,064 B`,
+    `8,841 B` free): `phys_slot` `51,552 -> 12,888` (`-38,664`), `gr_p` `28,080 -> 7,020` (`-21,060`),
+    `drum_kit` `7,296 -> 0` (`-7,296`) => **`~268,208 / 344,064 B` used (`~75,856 B` free)**;
+    `RAM` `.bss`/`.data` freed `~23,112 B`.
+  - `sy_synth` host `sizeof` (`tests/va_size_probe.c`, `SY_CORES=1`): `232,648 B` (`40v, dl65536, rv32, wl7`),
+    `213,064 B` (`6v, dl65536, rv32, wl7`), `196,680 B` (`6v, dl8192, rv32, wl7`), `131,120 B`
+    (`6v, dl8192, rv16, wl7`), `98,352 B` (`6v, dl8192, rv8, wl7`), `39,960 B` (`6v, dl1, rv0, wl4`,
+    FX external in `fx.c`). **`.pool` fits** either without overlay (`39,960 B` vs `~75.8 KB` free) or
+    via single-patch `.pool` overlay (`dly_buf` `131,072` + `phys_slot` `12,888` + `gr_p` `7,020` +
+    `~75.8 KB` free = `~226.8 KB`, leaving `~13.8 KB` headroom even for `6v, dl65536, rv32, wl7`).
+  - **XIP flash slot is the blocker**: Nov 17 `build/studiokeys.bin` is `586,600 / 621,320 B`
+    (`0x97B08`), leaving only **`34,720 B` free**. Compiling the 9 InfeKt engine TUs at `-Os`
+    (host arm64, **NOT** a `pi32v2` cross-compile; `pi32v2-clang` is not installed on host PATH)
+    yields **`237,588 B` `__TEXT` + `20,368 B` `__DATA`** (`synth.o` `76,205`, `sy_voice.o` `68,104`,
+    `sy_cln_rv.o` `30,400`, `sy_fx.o` `24,452`, `sy_hyb_lfow.o` `15,872`, `sy_tables.o` `8,144`,
+    `sy_dist_tab.o` `5,216`, `sy_arp_tab.o` `5,185`, `sy_waves.o` `4,010`).
+  - **Decision locked (`#18`)**: keep `SKM_INFECT=0` as the default for device builds until a real
+    `pi32v2` cross-compile confirms XIP fits inside `0x97B08`. `eng_infekt.c` places `va_s[NPART]`
+    in `.pool` when `SKM_ON_DEVICE` is defined, and `SKM_INFECT=1` remains the host/VST/`va_fw_test`
+    engine. Safety verified: `tools/check_pin_rules.sh` PASS; `OBJ_UPVA` (`FL_VA_BASE=0xDE000..0xDFFFF`)
+    stays clear of all protected flash ranges (`0x00000-0x03FFF`, `0xC0000-0xC1FFF`, `0xF4000-0xFDFFF`,
+    `0xFF000-0xFFFFF`).
+- **`up_va.c` / `upreset.c` error-handling fixes (2026-12-23)**:
+  - `UP_ERR_NOROOM` (`4` in `core.h`) replaces `2` for slots `>= VA_SLOTS`, and `up_ui_named()` /
+    `ui_pads.c` preserve `"NO ROOM"` instead of overwriting it with `"SAVE ERROR"` / `"SAVE FAILED"`;
+    `ui_pads.c` also handles `rc == 3` (RAM-only) as success and preserves `"STOP TO SAVE"`.
+  - `up_store()` now validates `k < VA_SLOTS` and calls `infekt_patch_get()` **before** `up_put(k, &r)`
+    so a failing read never leaves a dangling patch-less record behind.
+  - `va_save()` now returns `int` (`0` ok, `2` flash error with `va_dirty` kept, `3` no flash / RAM-only),
+    and `va_store_patch()` / `va_store()` propagate it to `up_store()`.
+  - `host/sk_host.c` `sk_host_user_save()` now checks `rc == 0 || rc == 3` (matching `sk_host_user_save_sound()`).
