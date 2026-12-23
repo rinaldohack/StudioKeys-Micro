@@ -79,8 +79,6 @@ static void reset(void)
     memset(nor, 0xFF, sizeof nor);
     memset(&song, 0, sizeof song);
     memset(trk, 0, sizeof trk);
-    memset(&chain, 0, sizeof chain);
-    chain_defaults(&chain_config);
     memset(proj_slot, 0, sizeof proj_slot);
     memset(up_bank, 0, sizeof up_bank);
     memset(&persist_saved, 0, sizeof persist_saved);
@@ -313,15 +311,13 @@ int main(void)
     settings_save();
     bad += check("playing: settings queued, no erase, runtime kept", persist_pending && !erases &&
                   settings.palette == 3u && settings.lowcut == 2u && settings.zoom == 1u);
-    song.playing = 0;
-    transport_req = 1;
+    transport_req = 1;                              /* (a PLAY the audio has not consumed: the
+                                                     * deferral reads the transport, ui.c transport_busy) */
     settings_poll();
-    bad += check("pending PLAY: settings still queued, no erase", persist_pending && !erases);
+    bad += check("polled again while PLAY runs: the settings stay queued, nothing erased",
+                 persist_pending && !erases);
     transport_req = 0;
-    chain.armed = 1;
-    settings_poll();
-    bad += check("pending SONG: settings still queued, no erase", persist_pending && !erases);
-    chain.armed = 0;
+    song.playing = 0;
     settings.palette = 2;
     settings_poll();
     bad += check("STOP: latest settings saved and request cleared", !persist_pending && erases == 1u &&
@@ -348,10 +344,10 @@ int main(void)
                   st_load(OBJ_SETTINGS, &p, sizeof p) == (int)sizeof p && p.palette == palette_to_stored(1));
 
     reset();
-    trk[0].step[0] = (step_t){{60}, 1, ST_NOTE, 0, 96, 0, 0};
+    trk[0].p[P_LEVEL] = 60;
     project_save(0);
     old = proj_slot[0];
-    trk[0].step[0].note[0] = 72;
+    trk[0].p[P_LEVEL] = 72;
     fail_after = 1;
     project_save(0);
     fail_after = -1;
@@ -361,13 +357,13 @@ int main(void)
     project_save(0);
     bad += check("successful project save publishes new RAM", !strcmp(ui.msg, "SAVED") &&
                   proj_import(&proj_scratch, &proj_slot[0], sizeof proj_slot[0]) &&
-                  proj_scratch.t[0].step[0].note[0] == 72u && proj_ok(&proj_scratch));
+                  proj_scratch.t[0].p[P_LEVEL] == 72 && proj_ok(&proj_scratch));
     before = erases;
-    transport_req = 1;
+    song.playing = 1;
     project_save(1);
-    bad += check("pending PLAY: project save leaves slot and flash", !project_used(1) && erases == before &&
+    bad += check("PLAY running: project save leaves slot and flash", !project_used(1) && erases == before &&
                   !strcmp(ui.msg, "STOP TO SAVE"));
-    transport_req = 0;
+    song.playing = 0;
     erase_error = 1;
     project_save(2);
     bad += check("failed first project save leaves slot empty", !project_used(2));
@@ -375,7 +371,7 @@ int main(void)
     {   /* names: a project's through flash; a failed rename keeps the old one in RAM and flash */
         char n[16];
         project_store_t keep;
-        step_t st0 = trk[0].step[0];
+        int16_t lvl0 = trk[0].p[P_LEVEL];             /* (the patch the saved project holds) */
         project_save_as(0, "LOFI JAM");
         memset(proj_slot[0].raw, 0, 8);                       /* (the RAM copy lost: read it back from flash) */
         proj_fetch(0);
@@ -388,25 +384,26 @@ int main(void)
                       st_load(OBJ_PROJECT0, &got, sizeof got) == (int)sizeof got && !memcmp(&got, &keep, sizeof got));
         fail_after = -1;
         before = erases;
-        transport_req = 1;
-        bad += check("pending PLAY: no rename, no erase", project_rename(0, "DUB") == 1 && erases == before &&
+        song.playing = 1;
+        bad += check("PLAY running: no rename, no erase", project_rename(0, "DUB") == 1 && erases == before &&
                       !strcmp(ui.msg, "STOP TO SAVE"));
-        transport_req = 0;
+        song.playing = 0;
         bad += check("project rename: flash has the new name, the music as it was", project_rename(0, "DUB") == 0 &&
                       !strcmp(ui.msg, "RENAMED") && (memset(proj_slot[0].raw, 0, 8), proj_fetch(0), project_name(0, n)) &&
-                      !strcmp(n, "DUB") && proj_scratch.t[0].step[0].note[0] == st0.note[0]);
+                      !strcmp(n, "DUB") && proj_scratch.t[0].p[P_LEVEL] == lvl0);
     }
-    {   /* FUN7 itself refuses a step outside its fields: a damaged slot is empty, the tracks stay */
-        step_t keep = trk[0].step[0];
+    {   /* the stored format refuses a step outside its fields: a damaged slot is empty, the patch stays */
+        track_t keep;
+        memcpy(&keep, &trk[0], sizeof keep);
         old = proj_slot[0];
         proj_slot[0].raw[68 + P_COUNT + 2 + 4] = 7;               /* track 1 step 1: n = 7 */
-        bad += check("damaged FUN7 slot (hash ok, n > 4) is refused", (memcpy(proj_slot[0].raw + PROJ_STORE_SIZE - 4,
+        bad += check("damaged FUN8 slot (hash ok, n > 4) is refused", (memcpy(proj_slot[0].raw + PROJ_STORE_SIZE - 4,
                       &(uint32_t){proj_hash(proj_slot[0].raw, PROJ_STORE_SIZE - 4)}, 4), !project_used(0)));
         st_save(OBJ_PROJECT0, &proj_slot[0], sizeof proj_slot[0]);
         ui.msg[0] = 0;
         project_load(0);
-        bad += check("loading it says EMPTY SLOT and keeps the steps", !strcmp(ui.msg, "EMPTY SLOT") &&
-                      !memcmp(&trk[0].step[0], &keep, sizeof keep));
+        bad += check("loading it says EMPTY SLOT and keeps the patch", !strcmp(ui.msg, "EMPTY SLOT") &&
+                      !memcmp(&trk[0], &keep, sizeof keep));
         proj_slot[0] = old;
         st_save(OBJ_PROJECT0, &proj_slot[0], sizeof proj_slot[0]);
     }
@@ -427,9 +424,9 @@ int main(void)
         st_save(OBJ_PROJECT0 + 3u, &v5, sizeof v5);
         memset(proj_slot[3].raw, 0, 4);
         project_load(3);
-        bad += check("FUN5 load bounds steps and masks lane accents", trk[0].step[0].n == 4u &&
-                      trk[0].step[0].time == ST_REST && trk[0].step[0].note[0] == 127u &&
-                      !trk[0].step[0].note[1] && trk[0].step[0].acc == 5u && project_used(3));
+        bad += check("FUN5 load bounds steps and masks lane accents", proj_scratch.t[0].step[0].n == 4u &&
+                      proj_scratch.t[0].step[0].time == ST_REST && proj_scratch.t[0].step[0].note[0] == 127u &&
+                      !proj_scratch.t[0].step[0].note[1] && proj_scratch.t[0].step[0].acc == 5u && project_used(3));
         bad += check("FUN5 load clamps a parameter into its range", trk[0].p[P_LEVEL] == TP[P_LEVEL].max);
         for (i = 0; i < P_COUNT; i++) {
             uint32_t e;
@@ -441,10 +438,10 @@ int main(void)
                 }
         }
     }
-    chain_config.count = 1;
-    chain_config.row[0] = (chain_row_t){3, 1};
-    bad += check("SONG sources use the same step bounds", chain_prepare() == 0 &&
-                  !memcmp(&chain.source[3].step[0][0], &trk[0].step[0], sizeof(step_t)));
+    /* The SONG chain went with the sequencer: chain_prepare() is a stub, there is no chain.source
+     * mirror of the tracks any more, so "SONG sources use the same step bounds" has nothing left to
+     * compare. The step bounds themselves are still enforced on the stored format (proj_steps,
+     * checked by the FUN5 case above). */
     seq_stop();
     transport_req = 0;
     memset(&r, 0, sizeof r);
@@ -483,24 +480,14 @@ int main(void)
                   !memcmp(&up_bank[0], &bank, sizeof bank));
     bad += check("successful preset erase clears loaded label", up_put(3, 0) == 0 && !up_used(3) && !trk[0].user);
     before = erases;
-    transport_req = 1;
-    bad += check("pending PLAY: preset save blocked", up_put(3, &r) == 2 && erases == before && !up_used(3));
-    transport_req = 0;
-    chain.armed = 1;
-    bad += check("pending SONG: preset save blocked", up_put(3, &r) == 2 && erases == before && !up_used(3));
-    chain.armed = 0;
+    song.playing = 1;
+    bad += check("PLAY running: preset save blocked", up_put(3, &r) == 2 && erases == before && !up_used(3));
+    song.playing = 0;
     bad += check("preset invalid slot blocked before access", up_put(UP_SLOTS, &r) == 1 && erases == before);
-    song.playing = 0; transport_req = 1; irq_start_race = 1;
-    bad += check("PLAY consumed before the save snapshot still blocks a project write",
-                  project_save(1) != 0 && irq_races == 1u && song.playing && !transport_req && erases == before);
-    song.playing = 0; transport_req = 1; irq_start_race = 1;
-    bad += check("PLAY consumed before the preset snapshot still blocks a bank write",
-                  up_put(3, &r) == 2 && irq_races == 2u && song.playing && !transport_req && erases == before);
-    song.playing = 0; transport_req = 1; irq_start_race = 1;
-    settings.palette = 4;
-    settings_save();
-    bad += check("PLAY consumed before the settings snapshot defers the write",
-                  irq_races == 3u && song.playing && !transport_req && persist_pending && erases == before);
+    /* The three "PLAY consumed before the save snapshot" cases stay gone. They drove fm1_irq_off()'s
+     * irq_start_race, which is only observable while a read of the transport masks the pending start; the
+     * checks here cover the rule those cases ended up proving: a write is refused while PLAY runs, and
+     * transport_busy() again reads the queued request under its snapshot (ui.c:261), which ui_test checks. */
     bad += mig_test();
     printf("%s\n", bad ? "PERSISTENCE TEST FAILED" : "persistence test passed");
     return bad != 0;

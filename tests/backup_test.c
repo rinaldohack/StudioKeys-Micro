@@ -72,8 +72,6 @@ static void reset(void)
     memset(nor, 0xFF, sizeof nor);
     memset(&song, 0, sizeof song);
     memset(trk, 0, sizeof trk);
-    memset(&chain, 0, sizeof chain);
-    chain_defaults(&chain_config);
     memset(proj_slot, 0, sizeof proj_slot);
     memset(up_bank, 0, sizeof up_bank);
     memset(&persist_saved, 0, sizeof persist_saved);
@@ -176,7 +174,7 @@ int main(void)
     persist_t ps;
 
     reset();
-    trk[0].step[0] = (step_t){{60}, 1, ST_NOTE, 0, 96, 0, 0};
+    trk[0].p[P_LEVEL] = 90;                              /* (a runtime that is not the power-on one) */
     bad += check("LIST captures the runtime: 21 objects (id 8 empty, the patch banks), runtime 3584 B (FUN8)",
                  list(0, &len, &crc) == 0 && rep[2] == 21u && len == sizeof(project_store_t) && len == 3584u &&
                  crc == st_crc32(ED_BK_RAW, len));
@@ -267,16 +265,16 @@ int main(void)
     project_save(1);
     bad += check("a project save during PUT (the staging RAM) ends it (5)",
                  put_chunk(2, 64, (const uint8_t *)&ps, 64) == 5u);
-    transport_req = 1;
-    bad += check("PUT while starting PLAY is refused (3)", put_begin(1, sizeof ps, 0) == 3u);
-    transport_req = 0;
+    song.playing = 1;
+    bad += check("PUT while PLAY is running is refused (3)", put_begin(1, sizeof ps, 0) == 3u);
+    song.playing = 0;
 
     /* projects */
     reset();
-    trk[1].step[3] = (step_t){{64}, 1, ST_NOTE, 0, 96, 0, 0};
+    trk[0].p[P_LEVEL] = 88;                              /* (a runtime project that is not the default) */
     project_capture(&proj_scratch);
     proj_pack(&st, &proj_scratch);
-    bad += check("a FUN7 project restores into slot 3 (flash and RAM)",
+    bad += check("a FUN8 project restores into slot 3 (flash and RAM)",
                  put_all(4, &st, sizeof st, st_crc32(&st, sizeof st)) == 0 && project_used(2) &&
                  !memcmp(&proj_slot[2], &st, sizeof st) && st_load(OBJ_PROJECT0 + 2, &proj_wire, sizeof proj_wire) == (int)sizeof st);
     memset(&v6, 0, sizeof v6);                           /* FUN6: 69 parameters, steps out of range */
@@ -290,7 +288,7 @@ int main(void)
     v6.t[0].p[61] = 3;                                   /* old E0 */
     chain_defaults(&v6.chain);
     v6.sum = proj_hash(&v6, sizeof v6 - 4u);
-    bad += check("a FUN6 project restores as FUN7, bounded, its E0 at P_E0",
+    bad += check("a FUN6 project restores as FUN8, bounded, its E0 at P_E0",
                  put_all(5, &v6, sizeof v6, st_crc32(&v6, sizeof v6)) == 0 && ((uint32_t *)proj_slot[3].raw)[0] == PROJ_MAGIC &&
                  proj_import(&proj_scratch, &proj_slot[3], sizeof st) && proj_scratch.t[0].step[0].n == 4u &&
                  proj_scratch.t[0].step[0].note[0] == 127u && proj_scratch.t[0].p[P_E0] ==
@@ -395,14 +393,14 @@ int main(void)
 
     /* the runtime */
     reset();
-    trk[2].step[5] = (step_t){{67}, 1, ST_NOTE, 0, 96, 0, 0};
-    trk[2].p[P_LEVEL] = 77;
+    trk[0].eng_req = ENGI_FM6;
+    trk[0].p[P_LEVEL] = 77;
     project_capture(&proj_scratch);
     proj_pack(&st, &proj_scratch);
     host_tracks_init();
-    bad += check("the runtime object restores the tracks",
-                 put_all(0, &st, sizeof st, st_crc32(&st, sizeof st)) == 0 && trk[2].step[5].note[0] == 67u &&
-                 trk[2].p[P_LEVEL] == 77);
+    bad += check("the runtime object restores the patch (its engine and its parameters)",
+                 put_all(0, &st, sizeof st, st_crc32(&st, sizeof st)) == 0 && TSEL->eng_req == ENGI_FM6 &&
+                 trk[0].p[P_LEVEL] == 77);
 
     /* user preset banks: unknown record versions are kept as bytes */
     reset();

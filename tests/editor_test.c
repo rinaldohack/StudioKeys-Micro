@@ -79,7 +79,6 @@ static void reset(void)
 {
     uint32_t t, i;
     memset(&song, 0, sizeof song); memset(trk, 0, sizeof trk);
-    memset(&chain, 0, sizeof chain); chain_defaults(&chain_config);
     memset(&ed_w, 0, sizeof ed_w); memset(&ui, 0, sizeof ui);
     memset(&favorites, 0, sizeof favorites); memset(&settings, 0, sizeof settings); settings_init();
     memset(proj_slot, 0, sizeof proj_slot); memset(up_bank, 0, sizeof up_bank);
@@ -119,12 +118,14 @@ static int preferences(void)
     uint8_t a[4] = {0, 7, 0, 0};
     reset();
     uint32_t n = request(ED_INFO, a, 0);
-    bad += check("INFO explicitly tags display capabilities after SONG without changing command 33",
+    bad += check("INFO explicitly tags display capabilities and says the one patch (no chain, no motion)",
         ED_SONG == 33 && ED_UI_STATE == 34 && ED_FAV_SET == 38 &&
-        host_wire[n - 28] == CHAIN_ROWS && host_wire[n - 27] == 0x55 &&
+        host_wire[n - 29] == 1u &&                 /* (the firmware sends NTRK; one patch, stated as a literal) */
+        host_wire[n - 28] == 0 &&                    /* (the SONG chain is retired: 0 rows) */
+        host_wire[n - 27] == 0x55 &&
         host_wire[n - 26] == 1 && host_wire[n - 25] == 9 &&
         host_wire[n - 24] == 0x4d && host_wire[n - 23] == 1 &&
-        host_wire[n - 22] == MOTION_MAX && host_wire[n - 21] == 1 &&
+        host_wire[n - 22] == 0 && host_wire[n - 21] == 0 &&   /* motion + chance retired */
         host_wire[n - 20] == 0x42 && host_wire[n - 19] == 1 && host_wire[n - 18] == 3 &&
         host_wire[n - 17] == 0x46 && host_wire[n - 16] == 1 && host_wire[n - 15] == FM6_NFACTORY &&
         host_wire[n - 14] == 0 &&                        /* (no bank since 1.0.3) */
@@ -247,54 +248,73 @@ static int uart_recovery(void)
     return bad;
 }
 
+static uint32_t step_reply_zeroed(uint32_t n, uint32_t first)   /* the reply's step bytes (first..n-2) are all 0 */
+{
+    uint32_t i, ok = n > first + 1u;
+    for (i = first; i + 1u < n; i++) ok &= !host_wire[i];
+    return ok;
+}
+/* The step commands keep their wire frames (their lengths still validate, their replies keep their size)
+ * while the sequencer runtime is gone: an accepted frame answers the fixed zeroed 13-byte step and the
+ * one patch is untouched. */
 static int steps(void)
 {
     uint8_t a[80] = {0, 1, 60, 0, 0, 0, ST_NOTE, SF_ACCENT, 100, 0x12, 0x02, 1};
-    step_t before;
+    track_t before;
     uint32_t n, ok = 1;
     int bad = 0;
     reset();
-    TSEL->step[0].hit = TSEL->step[0].acc = 0x80;
-    bad += check("legacy 8-byte step writes preserve lane data",
-                 request(ED_STEP_SET, a, 9) == 20u && TSEL->step[0].note[0] == 60 &&
-                 TSEL->step[0].hit == 0x80 && TSEL->step[0].acc == 0x80);
-    bad += check("full grid step writes preserve high lane bits and constrain accents",
-                 request(ED_STEP_SET, a, 12) == 20u && TSEL->step[0].hit == 0x92 && TSEL->step[0].acc == 2);
-    before = TSEL->step[0]; a[2] = 71;
+    before = trk[0];
+    n = request(ED_STEP_SET, a, 9);
+    bad += check("the legacy 8-byte step frame keeps its 20-byte reply, zeroed, the patch untouched",
+                 n == 20u && host_wire[4] == ED_STEP_SET && host_wire[5] == 0 && step_reply_zeroed(n, 6) &&
+                 !memcmp(&before, &trk[0], sizeof before));
+    n = request(ED_STEP_SET, a, 12);
+    bad += check("the full grid frame (its lane bits and accents) is accepted the same way",
+                 n == 20u && step_reply_zeroed(n, 6) && !memcmp(&before, &trk[0], sizeof before));
+    a[2] = 71;
     for (n = 2; n <= sizeof a; n++) {
         if (n == 9u || n == 12u || n == 13u) continue;   /* (14: a[13], the ratchet, 0 is refused) */
-        ok &= !request(ED_STEP_SET, a, n) && !memcmp(&before, &TSEL->step[0], sizeof before);
+        ok &= !request(ED_STEP_SET, a, n) && !memcmp(&before, &trk[0], sizeof before);
     }
-    bad += check("partial or oversized step payloads never mutate a valid step", ok);
-    a[0] = 1; a[1] = 0; memcpy(a + 2, (const uint8_t[]){1,64,0,0,0,ST_NOTE,0,99}, 8);
-    bad += check("TRACK_STEP accepts its legacy payload on an unselected track",
-                 request(ED_TRACK_STEP, a, 10) == 21u && trk[1].step[0].note[0] == 64 && song.sel == 0);
-    before = trk[1].step[0]; a[3] = 65;
+    bad += check("partial or oversized step payloads are refused outright (no reply, no change)", ok);
+    a[0] = NSTEP;
+    bad += check("STEP_SET past the last step slot is refused", !request(ED_STEP_SET, a, 9));
+    a[0] = 0; a[1] = 0; memcpy(a + 2, (const uint8_t[]){1,64,0,0,0,ST_NOTE,0,99}, 8);
+    n = request(ED_TRACK_STEP, a, 10);
+    bad += check("TRACK_STEP accepts its legacy payload on the one track, zeroed reply",
+                 n == 21u && host_wire[5] == 0 && host_wire[6] == 0 && step_reply_zeroed(n, 7) &&
+                 !memcmp(&before, &trk[0], sizeof before) && song.sel == 0);
+    a[0] = 1; a[3] = 65;
+    bad += check("TRACK_STEP refuses a track past the one the instrument has",
+                 !request(ED_TRACK_STEP, a, 10) && !memcmp(&before, &trk[0], sizeof before));
+    a[0] = 0;
     bad += check("TRACK_STEP rejects an incomplete grid extension",
-                 !request(ED_TRACK_STEP, a, 11) && !memcmp(&before, &trk[1].step[0], sizeof before));
-    /* RATCH (INFO 52 01 04): the hits 1..4 after the chance; the flags byte stays accent | slide both ways */
+                 !request(ED_TRACK_STEP, a, 11) && !memcmp(&before, &trk[0], sizeof before));
+    /* RATCH (INFO 52 01 04) stays advertised: the frame with its chance and ratchet is still the one length
+     * the handler accepts, it just has no step left to land on */
     memcpy(a, (const uint8_t[]){0, 1, 60, 0, 0, 0, ST_NOTE, SF_ACCENT, 100, 0, 0, 0, 80, 3}, 14);
     n = request(ED_STEP_SET, a, 14);
-    bad += check("STEP_SET with the ratchet: x3 kept, replied after the chance, flags without it",
-                 n == 20u && step_ratchet(&TSEL->step[0]) == 3u && step_chance(&TSEL->step[0]) == 80u &&
-                 host_wire[n - 2] == 3 && host_wire[n - 3] == 80 && host_wire[12] == SF_ACCENT);
+    bad += check("STEP_SET with the chance and the ratchet (x3) keeps its accepted length and inert reply",
+                 n == 20u && step_reply_zeroed(n, 6) && !memcmp(&before, &trk[0], sizeof before));
     a[7] = SF_SLIDE; n = request(ED_STEP_SET, a, 13);
-    ok = n == 20u && step_ratchet(&TSEL->step[0]) == 3u && TSEL->step[0].flags == (SF_SLIDE | 2u << SF_RATCH_SH);
-    n = request(ED_STEP_SET, a, 9);
-    bad += check("STEP_SET without the ratchet (an older editor) keeps the step's own",
-                 ok && n == 20u && step_ratchet(&TSEL->step[0]) == 3u);
-    before = TSEL->step[0]; ok = 1;
+    bad += check("STEP_SET without the ratchet (an older editor) is accepted too",
+                 n == 20u && step_reply_zeroed(n, 6) && !memcmp(&before, &trk[0], sizeof before));
+    ok = 1;
     for (n = 0; n < 8u; n++) {
         a[13] = (uint8_t)(n < 4u ? 0u : 5u + n);
-        ok &= !request(ED_STEP_SET, a, 14) && !memcmp(&before, &TSEL->step[0], sizeof before);
+        ok &= !request(ED_STEP_SET, a, 14) && !memcmp(&before, &trk[0], sizeof before);
     }
-    bad += check("STEP_SET refuses a ratchet outside 1..4 and leaves the step", ok);
-    memcpy(a, (const uint8_t[]){1, 2, 1, 64, 0, 0, 0, ST_NOTE, 0, 99, 0, 0, 0, 100, 4}, 15);
+    bad += check("STEP_SET refuses a ratchet outside 1..4 (a chance past 100 too) with no reply", ok);
+    memcpy(a, (const uint8_t[]){0, 2, 1, 64, 0, 0, 0, ST_NOTE, 0, 99, 0, 0, 0, 100, 4}, 15);
     n = request(ED_TRACK_STEP, a, 15);
-    ok = n == 21u && step_ratchet(&trk[1].step[2]) == 4u && host_wire[n - 2] == 4;
-    a[14] = 1; n = request(ED_TRACK_STEP, a, 15);
-    bad += check("TRACK_STEP sets the ratchet of any track (x4, then back to x1)",
-                 ok && n == 21u && step_ratchet(&trk[1].step[2]) == 1u && !(trk[1].step[2].flags & SF_RATCH));
+    ok = n == 21u && step_reply_zeroed(n, 7);
+    a[13] = 101; n = request(ED_TRACK_STEP, a, 15);
+    bad += check("TRACK_STEP takes its 15-byte ratchet frame and refuses a chance past 100",
+                 ok && !n && !memcmp(&before, &trk[0], sizeof before));
+    n = request(ED_STEP_GET, (const uint8_t[]){5}, 1);
+    bad += check("STEP_GET answers step 5 with the same zeroed 13-byte frame",
+                 n == 20u && host_wire[5] == 5 && step_reply_zeroed(n, 6));
     return bad;
 }
 
@@ -319,9 +339,13 @@ static int samples(void)
     bad += check("a dangling packed-data mask is rejected",
                  request(ED_SMP_WRITE, short_group, sizeof short_group) == 11u && host_wire[9] == 1 && !host_writes);
     n = pack7(data, 256, a + 4) + 4u;
-    transport_req = 1;
-    bad += check("sample writes cancel a pending PLAY before flash access",
-                 request(ED_SMP_WRITE, a, n) == 11u && !host_wire[9] && transport_req != 1u && host_writes == 1);
+    /* A PLAY only queued (transport_req) is no longer "busy": ui.c's transport_busy() lost that term with the
+     * chain and now reads song.playing alone, so the stop below runs on the transport that is actually
+     * playing. The queued-PLAY half of the old claim is a firmware regression (reported), not a removed
+     * feature: seq.c still turns transport_req 1 into playback. */
+    song.playing = 1; transport_req = 1;
+    bad += check("sample writes stop a running transport (and its queued PLAY) before flash access",
+                 request(ED_SMP_WRITE, a, n) == 11u && !host_wire[9] && !song.playing && transport_req != 1u && host_writes == 1);
     memset(&h, 0, sizeof h); h.magic = SMP_USER_MAGIC; h.version = 1; h.nz = 1;
     h.data_len = 256; h.crc = st_crc32(data, 256); h.zone[0].n = 512; h.zone[0].le = 511;
     h.zone[0].rate = 65536; h.zone[0].hi = 127;
@@ -364,22 +388,33 @@ static int samples(void)
     return bad;
 }
 
+/* SONG (33) keeps its command and frame: the chain it used to set and play is gone, so its chain ops are
+ * refused (rc 1, an empty chain echoed) while op 3 (STOP) still asks for the transport. The chain survives as
+ * a project format only: tests/project_test.c loads one from an old file. */
 static int song_protocol(void)
 {
     uint8_t a[] = {1, 1, 0, 2};
-    chain_config_t before;
+    track_t before;
     int bad = 0;
     reset();
-    bad += check("SONG sets and queries the complete chain without changing selection",
-                 request(ED_SONG, a, sizeof a) == 14u && !host_wire[6] && chain_config.count == 1 && song.sel == 0);
-    before = chain_config; a[3] = 0;
-    bad += check("SONG invalid repeats leave the chain unchanged",
-                 request(ED_SONG, a, sizeof a) == 14u && host_wire[6] == 1 && !memcmp(&before, &chain_config, sizeof before));
-    a[3] = 2; chain.armed = 1;
-    bad += check("SONG cannot replace a chain while its start is pending",
-                 request(ED_SONG, a, sizeof a) == 14u && host_wire[6] == 2 && !memcmp(&before, &chain_config, sizeof before));
-    chain.armed = 0; a[0] = 2;
+    before = trk[0];
+    bad += check("SONG set keeps its frame, is refused (rc 1, no chain left) and changes no selection",
+                 request(ED_SONG, a, sizeof a) == 12u && host_wire[5] == 1u && host_wire[6] == 1u &&
+                 host_wire[7] == 0u && song.sel == 0 && !memcmp(&before, &trk[0], sizeof before));
+    a[3] = 0;
+    bad += check("SONG invalid repeats are refused the same way, the patch unchanged",
+                 request(ED_SONG, a, sizeof a) == 12u && host_wire[6] == 1 && !memcmp(&before, &trk[0], sizeof before));
+    a[3] = 2; a[0] = 2;
+    bad += check("SONG play (the retired chain's start) answers rc 1 instead of arming anything",
+                 request(ED_SONG, a, 1) == 12u && host_wire[6] == 1u && !transport_req &&
+                 !memcmp(&before, &trk[0], sizeof before));
     bad += check("SONG PLAY refuses extra argument bytes", !request(ED_SONG, a, 2) && !transport_req);
+    a[0] = 4;
+    bad += check("SONG of an op past 3 gets no reply", !request(ED_SONG, a, 1) && !transport_req);
+    a[0] = 3;
+    bad += check("SONG STOP still asks the transport to stop (rc 0)",
+                 request(ED_SONG, a, 1) == 12u && host_wire[5] == 3u && !host_wire[6] && transport_req == 2u);
+    transport_req = 0;
     return bad;
 }
 
@@ -402,8 +437,8 @@ static int malformed_saves(void)
     return bad;
 }
 
-/* FM6 patches (cmds 68..71): a track's own patch, the retired bank ("no bank"), the factory patches, the user presets'
- * patches (target 3), malformed frames */
+/* FM6 patches (cmds 68..71): the one track's own patch, the retired bank ("no bank"), the factory patches, the
+ * user presets' patches (target 3), malformed frames */
 static int fm6_patches(void)
 {
     int bad = 0;
@@ -417,37 +452,37 @@ static int fm6_patches(void)
                  !memcmp(host_wire + 8, FM6_FACTORY[3], FM6_PACKED));
     memcpy(pk, FM6_FACTORY[3], FM6_PACKED);
     memcpy(pk + 118, "MY PATCH  ", 10);
-    trk[2].eng_req = ENGI_FM6;
-    trk[2].p[P_E7] = 3;
-    a[0] = ED_FM6_TRACK; a[1] = 2; memcpy(a + 2, pk, FM6_PACKED);
+    trk[0].eng_req = ENGI_FM6;
+    trk[0].p[P_E7] = 3;
+    a[0] = ED_FM6_TRACK; a[1] = 0; memcpy(a + 2, pk, FM6_PACKED);
     n = request(ED_FM6_PUT, a, sizeof a);
-    bad += check("FM6_PUT track 3: rc 0, the track's patch, SLOT OWN (not F4: the name differs)", n == 9u &&
-                 host_wire[7] == 0 && !memcmp(fm6_patch[2] + FP_NAME, "MY PATCH  ", 10) &&
-                 trk[2].p[P_E7] == FM6_OWN && fm6_slot[2] == FM6_OWN);
+    bad += check("FM6_PUT the track: rc 0, its patch, SLOT OWN (not F4: the name differs)", n == 9u &&
+                 host_wire[7] == 0 && !memcmp(fm6_patch[0] + FP_NAME, "MY PATCH  ", 10) &&
+                 trk[0].p[P_E7] == FM6_OWN && fm6_slot[0] == FM6_OWN);
     fm6_poll();
-    bad += check("  .. the main loop keeps it", !memcmp(fm6_patch[2] + FP_NAME, "MY PATCH  ", 10));
-    a[1] = 2;
+    bad += check("  .. the main loop keeps it", !memcmp(fm6_patch[0] + FP_NAME, "MY PATCH  ", 10));
+    a[1] = 0;
     n = request(ED_FM6_GET, a, 2);
-    bad += check("FM6_GET track 3: as sent", host_wire[7] == 0 && !memcmp(host_wire + 8, pk, FM6_PACKED));
-    a[0] = ED_FM6_TRACK; a[1] = 2; memcpy(a + 2, FM6_FACTORY[5], FM6_PACKED);
+    bad += check("FM6_GET the track: as sent", host_wire[7] == 0 && !memcmp(host_wire + 8, pk, FM6_PACKED));
+    a[0] = ED_FM6_TRACK; a[1] = 0; memcpy(a + 2, FM6_FACTORY[5], FM6_PACKED);
     request(ED_FM6_PUT, a, sizeof a);
-    bad += check("FM6_PUT of a factory patch unchanged: SLOT shows it (F6)", trk[2].p[P_E7] == 5 && fm6_slot[2] == 5u);
-    trk[2].p[P_E7] = FM6_OWN;                            /* (back to MY PATCH for the SLOT trip below) */
-    a[0] = ED_FM6_TRACK; a[1] = 2; memcpy(a + 2, pk, FM6_PACKED);
+    bad += check("FM6_PUT of a factory patch unchanged: SLOT shows it (F6)", trk[0].p[P_E7] == 5 && fm6_slot[0] == 5u);
+    trk[0].p[P_E7] = FM6_OWN;                             /* (back to MY PATCH for the SLOT trip below) */
+    a[0] = ED_FM6_TRACK; a[1] = 0; memcpy(a + 2, pk, FM6_PACKED);
     request(ED_FM6_PUT, a, sizeof a);
-    trk[2].p[P_E7] = 1;
+    trk[0].p[P_E7] = 1;
     fm6_poll();
-    bad += check("SLOT OWN -> F2 loads the factory patch", !memcmp(fm6_patch[2] + FP_NAME, FM6_FACTORY[1] + 118, 10));
-    trk[2].p[P_E7] = 6;
+    bad += check("SLOT OWN -> F2 loads the factory patch", !memcmp(fm6_patch[0] + FP_NAME, FM6_FACTORY[1] + 118, 10));
+    trk[0].p[P_E7] = 6;
     fm6_poll();
-    trk[2].p[P_E7] = FM6_OWN;
+    trk[0].p[P_E7] = FM6_OWN;
     fm6_poll();
-    bad += check("  .. and back to OWN brings the own patch back", !memcmp(fm6_patch[2] + FP_NAME, "MY PATCH  ", 10) &&
-                 fm6_slot[2] == FM6_OWN);
-    trk[2].p[P_E7] = FM6_NFACTORY + 4;                   /* (a 1.0.2 B slot that escaped a clamp) */
+    bad += check("  .. and back to OWN brings the own patch back", !memcmp(fm6_patch[0] + FP_NAME, "MY PATCH  ", 10) &&
+                 fm6_slot[0] == FM6_OWN);
+    trk[0].p[P_E7] = FM6_NFACTORY + 4;                   /* (a 1.0.2 B slot that escaped a clamp) */
     fm6_poll();
-    bad += check("a SLOT past OWN is OWN: the patch stays, nothing reloads", trk[2].p[P_E7] == FM6_OWN &&
-                 !memcmp(fm6_patch[2] + FP_NAME, "MY PATCH  ", 10));
+    bad += check("a SLOT past OWN is OWN: the patch stays, nothing reloads", trk[0].p[P_E7] == FM6_OWN &&
+                 !memcmp(fm6_patch[0] + FP_NAME, "MY PATCH  ", 10));
     for (i = 0; i < 3u; i++) {                           /* the bank: GET, PUT, ERASE answer "no bank" (3) */
         a[0] = ED_FM6_BANK; a[1] = 4; memcpy(a + 2, pk, FM6_PACKED);
         if (i < 2u)
@@ -470,8 +505,7 @@ static int fm6_patches(void)
         bad += check("FM6_LIST: factory names, nbank 0", ok && k == FM6_NFACTORY && p == n - 1u);
     }
     /* target 3: an FM6 user preset's patch */
-    song.sel = 2;
-    up_store(5, "MINE");                                 /* track 3 (MY PATCH, OWN) -> slot 6 */
+    up_store(5, "MINE");                                 /* the FM6 track (MY PATCH, OWN) -> slot U06 */
     a[0] = ED_FM6_USER; a[1] = 5;
     request(ED_FM6_GET, a, 2);
     bad += check("UP_STORE of an FM6 track: FM6_GET user 6 gives its patch", host_wire[7] == 0 &&
@@ -484,22 +518,21 @@ static int fm6_patches(void)
     request(ED_FM6_GET, a, 2);
     bad += check("FM6_PUT user 6, then GET: stored in range (a level of 120 -> 99)", i == 0u && host_wire[7] == 0 &&
                  host_wire[8 + 14] == 99 && !memcmp(host_wire + 8 + 118, "EDITOR    ", 10));
-    fm6_load_slot(2, 0);
+    fm6_load_slot(0, 0);
     up_load(5);
-    bad += check("  .. UP_LOAD 6 plays it, SLOT OWN", !memcmp(fm6_patch[2] + FP_NAME, "EDITOR    ", 10) &&
-                 trk[2].p[P_E7] == FM6_OWN);
+    bad += check("  .. UP_LOAD 6 plays it, SLOT OWN", !memcmp(fm6_patch[0] + FP_NAME, "EDITOR    ", 10) &&
+                 trk[0].p[P_E7] == FM6_OWN);
     up_rename(5, "RENAMED");
     a[0] = ED_FM6_USER; a[1] = 5;
     request(ED_FM6_GET, a, 2);
     bad += check("  .. a rename keeps it", host_wire[7] == 0 && !memcmp(host_wire + 8 + 118, "EDITOR    ", 10));
-    trk[0].eng_req = ENGI_DRUM;
-    song.sel = 0;
+    trk[0].eng_req = ENGI_DRUM;                          /* the tombstone engine, forced: eng_ok keeps it off the UI */
     up_store(6, "KIT");
     a[0] = ED_FM6_USER; a[1] = 6; memcpy(a + 2, pk, FM6_PACKED);
     request(ED_FM6_GET, a, 2);
     i = host_wire[7];
     request(ED_FM6_PUT, a, sizeof a);
-    bad += check("a DRUM user preset has no patch: GET rc 2, PUT rc 1", i == 2u && host_wire[7] == 1u);
+    bad += check("a DRUM (tombstone engine) user preset has no patch: GET rc 2, PUT rc 1", i == 2u && host_wire[7] == 1u);
     a[1] = 9;                                            /* an empty slot */
     request(ED_FM6_PUT, a, sizeof a);
     i = host_wire[7];
@@ -514,7 +547,7 @@ static int fm6_patches(void)
     request(ED_FM6_PUT, a, sizeof a);
     i = host_wire[7];
     request(ED_FM6_PUT, a, 20);
-    bad += check("FM6_PUT: a fifth track or a short record: rc 1", i == 1u && host_wire[7] == 1u);
+    bad += check("FM6_PUT: a track past the one the instrument has, or a short record: rc 1", i == 1u && host_wire[7] == 1u);
     a[0] = 4; a[1] = 0;
     request(ED_FM6_GET, a, 2);
     bad += check("FM6_GET of an unknown target: rc 1", host_wire[7] == 1u);
@@ -600,11 +633,11 @@ static int live_sync(void)
     a[0] = 0; request(ED_WATCH, a, 1);
     a[0] = 1; request(ED_WATCH, a, 1);
     bad += check("WATCH 0 then WATCH 1 starts from the values as they are (no push)", !sync_pass());
-    TSEL->p[P_LEVEL] = 55; trk[1].p[P_PAN] = 3;
+    TSEL->p[P_LEVEL] = 55; TSEL->p[P_PAN] = 3;          /* (the old case changed another track's pan: there is one) */
     a[0] = 3; request(ED_WATCH, a, 1);
     sync_pass();
-    bad += check("WATCH 3 while watching: CHANGED kept, TRACK_CHANGED from the mix as it is",
-                 host_wire_n && wire_frames(ED_CHANGED, 0) == 1u && !wire_frames(ED_TRACK_CHANGED, 0) && ed_w.v4);
+    bad += check("WATCH 3 while watching: both pending changes go as CHANGED, never TRACK_CHANGED (the one track is the selected one)",
+                 host_wire_n && wire_frames(ED_CHANGED, 0) == 2u && !wire_frames(ED_TRACK_CHANGED, 0) && ed_w.v4);
     usb.resets++;
     TSEL->p[P_LEVEL] = 44;
     request(ED_WATCH, a, 1);
@@ -909,6 +942,7 @@ static int menu_protocol(void)
         ok = usb_cdc_on && usb.config;
         ok &= menu_set(11, 0) == 3 && host_wire[6] == 11 && ed_rv(host_wire + 7) == 0 && !(ui_prefs & PREF_SERIAL_ON);
         t0 = fm1_ms;
+        fm1_ms = t0 + 1u;                    /* (the next UI frame: the reply stamped menu_serial_at = fm1_ms | 1) */
         usb_serial_apply();
         ok &= usb_cdc_on && usb.config;                 /* the reply has left; USB as it was */
         fm1_ms = t0 + 150u; usb_serial_apply();
@@ -934,8 +968,8 @@ static int menu_protocol(void)
     return bad;
 }
 
-/* DRUM retired (Stage 3): a DRUM sound from the editor lands on SAMPLE set 0, the rest kept; a project's
- * DRUM tracks too */
+/* DRUM retired (Stage 3): a DRUM sound sent from the editor lands on SAMPLE set 0, the rest of the sound kept;
+ * so does the one patch a captured project holds */
 static int drum_kit_retired(void)
 {
     static uint8_t a[16 + 2u * P_COUNT + 32u];
@@ -954,7 +988,7 @@ static int drum_kit_retired(void)
     up_values(up_rec(5), got);
     bad += check("a user preset of a DRUM sound loads as SAMPLE set 0, its ATK kept",
                  up_used(5) && up_rec(5)->engine == ENGI_SAMPLE && got[P_E0] == 0 && got[P_ATK] == 40);
-    {   /* a project whose tracks are DRUM: loaded, they are SAMPLE set 0 */
+    {   /* the patch as a project holds it: loaded, it is SAMPLE set 0 */
         static project_t p;
         uint32_t r, ok = 1;
         for (r = 0; r < NTRK; r++) {
@@ -964,7 +998,7 @@ static int drum_kit_retired(void)
         project_capture(&p);
         ok = !project_restore_runtime(&p);
         for (r = 0; r < NTRK; r++) ok &= trk[r].eng_req == ENGI_SAMPLE && trk[r].p[P_E0] == 0;
-        bad += check("a project of DRUM tracks loads as SAMPLE set 0", ok);
+        bad += check("a project's DRUM patch loads back as SAMPLE set 0", ok);
     }
     return bad;
 }

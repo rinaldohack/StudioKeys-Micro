@@ -9,16 +9,18 @@
  * every matrix slot OFF), steps, globals, selection, the engine bytes (0..7 kept: the engines added since
  * were appended); damaged ones are refused. Track 4 of a project written before 1.0 (formats 2 and 3,
  * `parts` 0) was the GM drum part: it becomes a DRUM part 4 (PROJ_DEF_KEEP: project_load gives it DRUM's kit;
- * SAMPLE PERC until 1.0.2), its steps (its lanes' notes as hits) and parameters kept, the drum level / reverb send (G_DRLVL /
+ * SAMPLE PERC until 1.0.2), its steps and parameters kept, the drum level / reverb send (G_DRLVL /
  * G_DRREV) as its LEVEL / REV; global id 24 (the drum part's MIDI channel then, REVERB TYPE now) loads as ROOM
  * from every format before FUN7. A FUN4 written while the drums were PHYS's MODEL DRUM (`phys` 1) loads such
  * a track as the DRUM engine with the same sound (its E values moved), other PHYS tracks as they were; one
- * of before 1.0 (`phys` 0) its DUST as MODAL bowed. The steps of a DRUM track of before FUN5 (DRUM, or
- * PHYS DRUM become DRUM) get their lanes' notes as hits, the other notes (a low tom, a crash) kept, the
- * step accent as the hits' accents; other tracks' steps stay as they were (no hits). A SAMPLE track of the retired
+ * of before 1.0 (`phys` 0) its DUST as MODAL bowed. DRUM is retired (Stage 3), so its tracks — and PHYS's
+ * MODEL DRUM ones — load as SAMPLE set 0 with their steps untouched: the old lane -> hit conversion
+ * (proj_grid, step_to_grid) is gone, and proj_trk_from leaves an older format's steps with no hits at all. A SAMPLE track of the retired
  * PERC set (SET 4) loads as SAMPLE set 0, in any format (proj_perc). DRUM and SLICE tracks load as SAMPLE
  * (Stage 3: SLICE keeps its E0, its sample source).
- * Run by tests/run_tests.sh (needs build/gen from one firmware build). */
+ * Run by tests/run_tests.sh (needs build/gen from one firmware build). The record still holds PROJ_DISK_TRKS
+ * tracks (4) while the firmware plays one patch (NPART 1): every case here is about the file, so it counts
+ * disk slots, not live tracks. */
 #define main hostsim_main
 #include "hostsim.c"
 #undef main
@@ -34,7 +36,13 @@ static int check(const char *what, int ok)
 /* the value parameter k (old id) of track t had in the old project */
 static int16_t oldv(uint32_t t, uint32_t k) { return (int16_t)(t * 100u + k * 3u + 1u); }
 
-static const uint8_t OLD_ENG[NTRK] = {7, 0, 6, 0};   /* WHEEL, ANALOG, TRIO; the drum track: 0 (no engine) */
+/* DRUM's lane bits as a stored step's hit / acc named them (firmware/src/drum_voice.c before the engine was
+ * retired). The firmware has no lane table any more; these numbers are part of the on-disk record's history,
+ * so the tests that write or read an old drum step name them here rather than as bare shifts. Nothing in
+ * firmware/src refers to them. */
+enum { DV_KICK, DV_SNARE, DV_CLAP, DV_HATC, DV_HATO, DV_TOM, DV_RIM, DV_BELL };
+
+static const uint8_t OLD_ENG[PROJ_DISK_TRKS] = {7, 0, 6, 0};   /* WHEEL, ANALOG, TRIO; the drum track: 0 (no engine) */
 static void fill_v2_track(proj_trk_v2_t *d, uint32_t t)
 {
     uint32_t k;
@@ -52,7 +60,9 @@ static void fill_v2_track(proj_trk_v2_t *d, uint32_t t)
     }
 }
 
-/* today's steps n are the old steps o (8 bytes each), with no hits */
+/* Today's steps n are the old steps o (8 bytes each), with no hits. The one compare for every track, drum
+ * ones included: DRUM's lanes became hits here while the engine existed, and proj_grid is a no-op now that
+ * DRUM is retired, so an old drum track's notes simply stay notes (proj_trk_from zeroes hit / acc). */
 static int steps_same(const step_t *n, const step8_t *o)
 {
     uint32_t k;
@@ -60,23 +70,6 @@ static int steps_same(const step_t *n, const step8_t *o)
         if (memcmp(n[k].note, o[k].note, 4) || n[k].n != o[k].n || n[k].time != o[k].time ||
             n[k].flags != o[k].flags || n[k].vel != o[k].vel || n[k].hit || n[k].acc)
             return 0;
-    return 1;
-}
-
-/* .. as a DRUM track of before the grid gets them (proj_grid: its lanes' notes as hits) */
-static int steps_grid_same(const step_t *n, const step8_t *o)
-{
-    uint32_t k;
-    for (k = 0; k < NSTEP; k++) {
-        step_t s;
-        memset(&s, 0, sizeof s);
-        memcpy(s.note, o[k].note, 4);
-        s.n = o[k].n; s.time = o[k].time; s.flags = o[k].flags; s.vel = o[k].vel;
-        step_to_grid(&s);
-        if (memcmp(n[k].note, s.note, 4) || n[k].n != s.n || n[k].time != s.time || n[k].flags != s.flags ||
-            n[k].vel != s.vel || n[k].hit != s.hit || n[k].acc != s.acc)
-            return 0;
-    }
     return 1;
 }
 
@@ -91,7 +84,7 @@ static void to_v4(project_v4_t *v, const project_t *q)
     v->sel = q->sel;
     v->parts = q->parts;
     v->phys = q->phys;
-    for (t = 0; t < NTRK; t++) {
+    for (t = 0; t < PROJ_DISK_TRKS; t++) {
         for (k = 0; k < 61u; k++) v->t[t].p[k] = q->t[t].p[k];
         for (k = 0; k < 8u; k++) v->t[t].p[61u + k] = q->t[t].p[P_E0 + k];
         v->t[t].engine = q->t[t].engine;
@@ -112,7 +105,7 @@ static void to_v4(project_v4_t *v, const project_t *q)
 static int track_ok(const proj_trk_t *n, const proj_trk_v2_t *o, uint32_t t, int drum, int16_t lvl, int16_t rev)
 {
     uint32_t k;
-    int ok = (drum ? n->engine == ENGI_SAMPLE && n->p[P_E0] == 0 && n->preset == PROJ_DEF_KEEP && steps_grid_same(n->step, o->step)
+    int ok = (drum ? n->engine == ENGI_SAMPLE && n->p[P_E0] == 0 && n->preset == PROJ_DEF_KEEP && steps_same(n->step, o->step)
                    : n->engine == o->engine && n->preset == o->preset && steps_same(n->step, o->step));
     for (k = 0; k <= P_DETUNE; k++)
         if (!drum || (k != P_LEVEL && k != P_REV && !(k >= P_E0 && k <= P_E0 + 11u)))
@@ -205,7 +198,7 @@ int main(void)
     for (i = 0; i < PROJ_NG_V2; i++)
         v2.g[i] = (int16_t)(500 + i);
     v2.sel = 2;
-    for (t = 0; t < NTRK; t++)
+    for (t = 0; t < PROJ_DISK_TRKS; t++)
         fill_v2_track(&v2.t[t], t);
     v2.sum = proj_hash(&v2, sizeof v2 - 4u);
     bad += check("FUN2 image is 2552 bytes (as stored)", sizeof v2 == 2552u);
@@ -217,17 +210,17 @@ int main(void)
         ok &= q.g[i] == (i == G_RTYPE ? 0 : (int16_t)(500 + i));
     bad += check("FUN2 -> FUN6: globals (id 24, the old drum channel: ROOM) and selected track", ok);
     ok = 1;
-    for (t = 0; t < NTRK; t++)
+    for (t = 0; t < PROJ_DISK_TRKS; t++)
         ok &= track_ok(&q.t[t], &v2.t[t], t, t == 3u, 127, 127);   /* (G_DRLVL / G_DRREV 525 / 526: 127) */
     bad += check("FUN2 -> FUN6: every parameter mapped, SLICER and matrix OFF (4 tracks)", ok);
 
     bad += check("FUN2 -> FUN6: engine bytes kept (WHEEL 7, ANALOG 0, TRIO 6)",
                  q.t[0].engine == 7 && q.t[1].engine == 0 && q.t[2].engine == 6 &&
                  str_eq(ENGINES[7]->name, "WHEEL") && str_eq(ENGINES[6]->name, "TRIO") && NENGINES > 8);
-    bad += check("FUN2 -> FUN6: the drum track -> part 4, SAMPLE set 0 (Stage 3), steps kept (lanes as hits)",
-                 q.parts == NPART && q.t[3].engine == ENGI_SAMPLE && q.t[3].p[P_E0] == 0 &&
+    bad += check("FUN2 -> FUN6: the drum track -> part 4, SAMPLE set 0 (Stage 3), its steps kept as notes",
+                 q.parts == PROJ_DISK_TRKS && q.t[3].engine == ENGI_SAMPLE && q.t[3].p[P_E0] == 0 &&
                  q.t[3].preset == PROJ_DEF_KEEP &&
-                 steps_grid_same(q.t[3].step, v2.t[3].step));
+                 steps_same(q.t[3].step, v2.t[3].step));
 
     /* format 3 (1.0, four parts), as written before the modulation matrix */
     memset(&v3, 0, sizeof v3);
@@ -236,17 +229,17 @@ int main(void)
     for (i = 0; i < G_COUNT; i++)
         v3.g[i] = (int16_t)(600 + i);
     v3.sel = 3;
-    v3.parts = NPART;
-    for (t = 0; t < NTRK; t++)
+    v3.parts = PROJ_DISK_TRKS;
+    for (t = 0; t < PROJ_DISK_TRKS; t++)
         fill_v3_track(&v3.t[t], t);
     v3.sum = proj_hash(&v3, sizeof v3 - 4u);
     bad += check("FUN3 image is 2584 bytes (as stored)", sizeof v3 == 2584u);
     memcpy(&buf, &v3, sizeof v3);
     ok = proj_import(&q, &buf, (int)sizeof v3) && proj_ok(&q) && q.magic == PROJ_MAGIC && q.sel == 3 &&
-         q.parts == NPART;
+         q.parts == PROJ_DISK_TRKS;
     for (i = 0; i < G_COUNT; i++)
         ok &= q.g[i] == (i == G_RTYPE ? 0 : (int16_t)(600 + i));
-    for (t = 0; t < NTRK; t++)
+    for (t = 0; t < PROJ_DISK_TRKS; t++)
         ok &= track_v3_ok(&q.t[t], &v3.t[t], t);
     bad += check("FUN3 -> FUN6: every parameter kept, the matrix OFF, steps, globals (24: ROOM)", ok);
 
@@ -259,15 +252,15 @@ int main(void)
     v3.g[G_DRREV] = 20;
     v3.sum = proj_hash(&v3, sizeof v3 - 4u);
     memcpy(&buf, &v3, sizeof v3);
-    ok = proj_import(&q2, &buf, (int)sizeof v3) && proj_ok(&q2) && q2.parts == NPART && q2.t[3].engine == ENGI_SAMPLE &&
+    ok = proj_import(&q2, &buf, (int)sizeof v3) && proj_ok(&q2) && q2.parts == PROJ_DISK_TRKS && q2.t[3].engine == ENGI_SAMPLE &&
          q2.t[3].preset == PROJ_DEF_KEEP && q2.t[3].p[P_LEVEL] == 90 && q2.t[3].p[P_REV] == 20 &&
          q2.t[3].p[P_PAN] == oldv3(0, P_PAN) && q2.t[3].p[P_SLEN] == oldv3(0, P_SLEN) &&
          q2.t[3].p[P_SLCR] == oldv3(0, P_SLCR) && q2.t[3].p[P_M1SRC] == 0 &&
-         steps_grid_same(q2.t[3].step, v3.t[0].step) && !memcmp(&q2.t[0], &q.t[0], sizeof q.t[0]);
+         steps_same(q2.t[3].step, v3.t[0].step) && !memcmp(&q2.t[0], &q.t[0], sizeof q.t[0]);
     bad += check("FUN3 before 1.0: the drum track -> part 4 (LEVEL / REV from G_DRLVL / G_DRREV)", ok);
 
-    /* a FUN6 round trip: stored as is (a matrix slot set; an engine added since: SLICE, 8; a DRUM track with
-     * notes on its lanes stays so: only an older format is converted) */
+    /* a FUN6 round trip: stored as is (a matrix slot set; an engine added since: SLICE, 8; a step's hit /
+     * accent bytes survive verbatim — a format before FUN5 loses them, proj_trk_from has no lanes to read) */
     q.t[1].engine = 8;
     q.t[2].p[P_M2SRC] = 6;
     q.t[2].p[P_M2DST] = 11;
@@ -305,7 +298,7 @@ int main(void)
         project_v5_t old;
         memset(&old, 0, sizeof old);
         memcpy(old.g, q.g, sizeof old.g); old.sel = q.sel; old.parts = q.parts; old.phys = q.phys;
-        for (uint32_t k = 0; k < NTRK; k++) {
+        for (uint32_t k = 0; k < PROJ_DISK_TRKS; k++) {
             for (uint32_t j = 0; j < 61u; j++) old.t[k].p[j] = q.t[k].p[j];
             for (uint32_t j = 0; j < 8u; j++) old.t[k].p[61u + j] = q.t[k].p[P_E0 + j];
             old.t[k].engine = q.t[k].engine; old.t[k].preset = q.t[k].preset;
@@ -314,7 +307,7 @@ int main(void)
         old.magic = PROJ_MAGIC_V5;
         old.size = sizeof old;
         old.sum = proj_hash(&old, sizeof old - 4u);
-        bad += check("FUN5 -> FUN6: sounds, grid and reserved lane bytes kept, no chain",
+        bad += check("FUN5 -> FUN6: sounds, step hit bits and reserved bytes kept, no chain",
             proj_import(&q2, &old, sizeof old) && !memcmp(q2.t, q.t, sizeof q.t) &&
             !q2.chain.count && chain_valid(&q2.chain));
         old.sum ^= 1u;
@@ -332,13 +325,13 @@ int main(void)
         q.sum = proj_sum(&q);
     }
 
-    /* format 4 (1.0 development builds): 8-byte steps; a DRUM track's lane notes become its grid */
+    /* format 4 (1.0 development builds): 8-byte steps, no hit / accent bytes at all */
     to_v4(&v4, &q);
     bad += check("FUN4 image is 2680 bytes (as stored)", sizeof v4 == 2680u);
     memcpy(&buf, &v4, sizeof v4);
     ok = proj_import(&q2, &buf, (int)sizeof v4) && proj_ok(&q2) && q2.magic == PROJ_MAGIC && q2.sel == q.sel &&
          !memcmp(q2.g, q.g, sizeof q.g);
-    for (t = 0; t < NTRK; t++)
+    for (t = 0; t < PROJ_DISK_TRKS; t++)
         ok &= !memcmp(q2.t[t].p, q.t[t].p, sizeof q.t[t].p) && q2.t[t].engine == q.t[t].engine &&
               steps_same(q2.t[t].step, v4.t[t].step);
     bad += check("FUN4 -> FUN6: parameters, engines, globals; steps as they were, no hits", ok);
@@ -355,15 +348,15 @@ int main(void)
         v4.sum = proj_hash(&v4, sizeof v4 - 4u);
         memcpy(&buf, &v4, sizeof v4);
         ok = proj_import(&q2, &buf, (int)sizeof v4) && q2.t[1].engine == ENGI_SAMPLE && q2.t[1].p[P_E0] == 0;
-        ok &= s[0].n == 0 && s[0].hit == 1u << DV_KICK && s[0].acc == 1u << DV_KICK && !(s[0].flags & SF_ACCENT) &&
+        ok &= s[0].n == 1 && s[0].note[0] == 36 && !s[0].hit && !s[0].acc && (s[0].flags & SF_ACCENT) &&
               s[0].vel == 96 && s[0].time == ST_NOTE;
-        ok &= s[1].n == 0 && s[1].hit == ((1u << DV_HATC) | (1u << DV_SNARE)) && !s[1].acc && s[1].vel == 100;
-        ok &= s[2].n == 1 && s[2].note[0] == 41 && s[2].hit == 1u << DV_KICK && (s[2].flags & SF_ACCENT) &&
-              step_lanes(&s[2]) == ((1u << DV_KICK) | (1u << DV_TOM)) && step_accents(&s[2]) == step_lanes(&s[2]);
-        ok &= s[3].n == 1 && s[3].note[0] == 49 && !s[3].hit && step_lanes(&s[3]) == 1u << DV_BELL;
+        ok &= s[1].n == 2 && s[1].note[0] == 42 && s[1].note[1] == 38 && !s[1].hit && s[1].vel == 100;
+        ok &= s[2].n == 2 && s[2].note[0] == 41 && s[2].note[1] == 36 && !s[2].hit && !s[2].acc &&
+              (s[2].flags & SF_ACCENT);
+        ok &= s[3].n == 1 && s[3].note[0] == 49 && !s[3].hit;
         ok &= s[4].time == ST_TIE && !s[4].hit && s[5].time == ST_REST && s[5].n == 2 && !s[5].hit;
         ok &= steps_same(q2.t[0].step, v4.t[0].step);   /* (not DRUM: as it was) */
-        bad += check("FUN4 -> FUN6: a DRUM track's lane notes -> hits (accents too), a low tom / crash kept", ok);
+        bad += check("FUN4 -> FUN6: a DRUM track -> SAMPLE set 0, its lane notes kept as notes, no hits made", ok);
     }
     v3.t[0].p[7]++;
     memcpy(&buf, &v3, sizeof v3);
@@ -393,8 +386,8 @@ int main(void)
     v1.sum = proj_hash(&v1, sizeof v1 - 4u);
     memcpy(&buf, &v1, sizeof v1);
     ok = proj_import(&q, &buf, (int)sizeof v1) && proj_ok(&q) && track_ok(&q.t[0], &v1.t, 0, 0, 0, 0) && q.g[5] == 705 &&
-         q.parts == NPART;
-    for (t = 1; t < NTRK; t++)
+         q.parts == PROJ_DISK_TRKS;
+    for (t = 1; t < PROJ_DISK_TRKS; t++)
         ok &= q.t[t].preset == PROJ_DEF_SOUND && q.t[t].engine == trk_def_engine(t) && q.t[t].p[P_SLCR] == 0 && q.t[t].p[P_LEVEL] == TP[P_LEVEL].def &&
               q.t[t].p[P_E0] == ENGINES[trk_def_engine(t)]->edit[0].def && q.t[t].step[0].time == ST_REST;
     bad += check("FUN1 -> FUN6: track 1 mapped, tracks 2..4 defaults", ok);
@@ -428,9 +421,10 @@ int main(void)
         ok &= q2.t[2].engine == ENGI_SAMPLE && q2.t[2].p[P_E0] == 0;   /* the old DRUM KIT: SAMPLE set 0 */
         ok &= !memcmp(&q2.t[0].step[1], &q.t[0].step[1], sizeof q.t[0].step - sizeof(step_t)) &&
               q2.t[0].p[P_LEVEL] == q.t[0].p[P_LEVEL];
-        ok &= q2.t[0].step[0].n == 0 && q2.t[0].step[0].hit == ((1u << DV_KICK) | (1u << DV_HATC));   /* the grid */
+        ok &= q2.t[0].step[0].n == 2 && q2.t[0].step[0].note[0] == 36 && q2.t[0].step[0].note[1] == 42 &&
+              !q2.t[0].step[0].hit;                              /* (no lane grid: the notes stay notes) */
         ok &= !memcmp(q2.t[1].step, q.t[1].step, sizeof q.t[1].step);   /* (PHYS: as they were) */
-        bad += check("FUN4 phys 1: PHYS MODEL DRUM -> SAMPLE set 0 (Stage 3; its lane notes as hits), MEMB kept", ok);
+        bad += check("FUN4 phys 1: PHYS MODEL DRUM -> SAMPLE set 0 (Stage 3; its notes kept), MEMB kept", ok);
         memcpy(&buf, &q2, sizeof q2);
         bad += check("FUN6 after it: imported again, as it is", proj_import(&q, &buf, (int)sizeof q2) &&
                                                                 !memcmp(&q, &q2, sizeof q));
@@ -449,10 +443,10 @@ int main(void)
         project_store_t st, st2;
         uint32_t i, zero = 1;
         bad += check("FUN8 name at the end of the reserved tail, the FM6 patches before it, after the data",
-                     PROJ_NAME_OFF == 3568u && PROJ_FM6_OFF == 3056u && 68u + NTRK * (P_COUNT + 2u + NSTEP * 9u) +
+                     PROJ_NAME_OFF == 3568u && PROJ_FM6_OFF == 3056u && 68u + PROJ_DISK_TRKS * (P_COUNT + 2u + NSTEP * 9u) +
                      sizeof(chain_config_t) + sizeof(motion_store_t) <= PROJ_FM6_OFF);
         memset(&a, 0, sizeof a);
-        a.magic = PROJ_MAGIC; a.size = sizeof a; a.parts = NPART; a.phys = PROJ_PHYS;
+        a.magic = PROJ_MAGIC; a.size = sizeof a; a.parts = PROJ_DISK_TRKS; a.phys = PROJ_PHYS;
         chain_defaults(&a.chain);
         a.t[1].p[P_LEVEL] = 99;
         a.sum = proj_sum(&a);
@@ -490,9 +484,9 @@ int main(void)
         static uint8_t v7[PROJ_STORE_V7];
         uint32_t i, k, init = 1, sum;
         memset(&a, 0, sizeof a);
-        a.magic = PROJ_MAGIC; a.size = sizeof a; a.parts = NPART; a.phys = PROJ_PHYS;
+        a.magic = PROJ_MAGIC; a.size = sizeof a; a.parts = PROJ_DISK_TRKS; a.phys = PROJ_PHYS;
         chain_defaults(&a.chain);
-        for (k = 0; k < NTRK; k++) {
+        for (k = 0; k < PROJ_DISK_TRKS; k++) {
             memcpy(a.fm6[k], FM6_FACTORY[k * 2u], FM6_PACKED);
             a.t[k].engine = ENGI_FM6;
             a.t[k].p[P_E7] = (int16_t)(k * 2u);
@@ -500,7 +494,7 @@ int main(void)
         memcpy(a.name, "FM SONG", 7);
         a.sum = proj_sum(&a);
         ok = proj_pack(&st, &a) && ((uint32_t *)st.raw)[0] == 0x46554E38u && proj_import(&c, &st, sizeof st);
-        for (k = 0; k < NTRK; k++)
+        for (k = 0; k < PROJ_DISK_TRKS; k++)
             ok &= !memcmp(c.fm6[k], FM6_FACTORY[k * 2u], FM6_PACKED) && c.t[k].engine == ENGI_FM6 &&
                   !memcmp(st.raw + PROJ_FM6_OFF + k * FM6_PACKED, FM6_FACTORY[k * 2u], FM6_PACKED);
         bad += check("FUN8: the four FM6 patches round trip (bytes at PROJ_FM6_OFF)", ok && !memcmp(c.name, "FM SONG", 7));
@@ -516,7 +510,7 @@ int main(void)
         sum = proj_hash(v7, PROJ_STORE_V7 - 4u);
         memcpy(v7 + PROJ_STORE_V7 - 4u, &sum, 4);
         ok = proj_import(&c, v7, sizeof v7);
-        for (k = 0; k < NTRK; k++)
+        for (k = 0; k < PROJ_DISK_TRKS; k++)
             init &= !memcmp(c.fm6[k], FM6_INIT, FM6_PACKED);
         bad += check("FUN7 -> FUN8: the music and name kept, every track the init patch",
                      ok && init && c.t[2].engine == ENGI_FM6 && c.t[2].p[P_E7] == 4 && !memcmp(c.name, "FM SONG", 7));
@@ -567,9 +561,9 @@ int main(void)
         int16_t p[P_COUNT];
         uint32_t i, sum;
         memset(&a, 0, sizeof a);
-        a.magic = PROJ_MAGIC; a.size = sizeof a; a.parts = NPART; a.phys = PROJ_PHYS;
+        a.magic = PROJ_MAGIC; a.size = sizeof a; a.parts = PROJ_DISK_TRKS; a.phys = PROJ_PHYS;
         chain_defaults(&a.chain);
-        for (t = 0; t < NTRK; t++) {
+        for (t = 0; t < PROJ_DISK_TRKS; t++) {
             for (i = 0; i < P_COUNT; i++)
                 a.t[t].p[i] = param_desc_of(t == 1u ? ENGI_DIGITAL : 0u, i)->def;
             a.t[t].engine = t == 1u ? ENGI_DIGITAL : 0u;
@@ -632,8 +626,9 @@ int main(void)
         w1.sum = proj_hash(&w1, sizeof w1 - 4u);
         memcpy(&buf, &w1, sizeof w1);
         ok = proj_import(&c, &buf, (int)sizeof w1) && c.t[0].engine == ENGI_FM6 && c.t[0].preset == 1u &&
-             c.t[1].engine == ENGI_FM6 && c.t[1].preset == PROJ_DEF_SOUND;   /* (track 2: the power-on FM6 PAD) */
-        bad += check("FUN1 with DIGITAL: track 1 FM6 (BELL), track 2 the power-on sound (FM6 now)", ok);
+             c.t[1].engine == (uint8_t)trk_def_engine(1) && c.t[1].preset == PROJ_DEF_SOUND &&
+             c.t[1].p[P_LEVEL] == TP[P_LEVEL].def;   /* (the slots format 1 had: the power-on sound, not DIGITAL) */
+        bad += check("FUN1 with DIGITAL: track 1 FM6 (BELL), track 2 the power-on sound", ok);
 #undef FM4_OK
     }
 #endif
@@ -646,9 +641,9 @@ int main(void)
         static const int16_t KIT[8] = DRUM_KIT_E;
         uint32_t i;
         memset(&a, 0, sizeof a);
-        a.magic = PROJ_MAGIC; a.size = sizeof a; a.parts = NPART; a.phys = PROJ_PHYS;
+        a.magic = PROJ_MAGIC; a.size = sizeof a; a.parts = PROJ_DISK_TRKS; a.phys = PROJ_PHYS;
         chain_defaults(&a.chain);
-        for (t = 0; t < NTRK; t++) {
+        for (t = 0; t < PROJ_DISK_TRKS; t++) {
             for (i = 0; i < P_COUNT; i++)
                 a.t[t].p[i] = param_desc_of(ENGI_SAMPLE, i)->def;
             a.t[t].engine = ENGI_SAMPLE;
