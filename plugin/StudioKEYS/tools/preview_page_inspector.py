@@ -15,7 +15,7 @@ import os
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FONT = os.path.join(HERE, "..", "resources", "fonts", "Roboto-Regular.ttf")
+FONT = os.path.join(HERE, "..", "resources", "fonts", "PlusJakartaSans-Regular.ttf")
 
 # the mint palette (SkMint.h)
 BG = (18, 21, 24)

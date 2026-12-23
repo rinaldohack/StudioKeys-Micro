@@ -57,7 +57,7 @@ static void Check(bool ok, const char* what, const char* detail = "", float a = 
   ++gFail;
 }
 
-/* enough for a 14 px sans string in a 48 px box (Roboto-ish: 0.58 em per glyph) */
+/* enough for a 14 px sans string in a 48 px box (Plus Jakarta Sans: ~0.58 em per glyph) */
 static float TextW(const char* s, float size)
 {
   float n = 0.f;
