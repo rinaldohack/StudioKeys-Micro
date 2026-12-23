@@ -218,10 +218,10 @@ static void fm6_init(void)
 }
 
 /* main loop: SLOT turned (a knob, the editor, MIDI, motion) -> that factory patch; from OWN the own patch is kept
- * aside (fm6_own), and turning back to OWN brings it back */
-static void fm6_poll(void)
+ * aside (fm6_own), and turning back to OWN brings it back. Returns bitmask of tracks whose patch changed. */
+static uint32_t fm6_poll(void)
 {
-    uint32_t tr, bit;
+    uint32_t tr, bit, changed = 0u;
     for (tr = 0; tr < NTRK; tr++) {
         int32_t s = trk[tr].p[P_E7];
         if (trk[tr].eng_req != ENGI_FM6 || s == fm6_slot[tr])
@@ -232,6 +232,7 @@ static void fm6_poll(void)
                 uint8_t v[FP_SIZE + 1u];
                 fm6_unpack(fm6_own[tr], v);
                 fm6_set_patch(tr, v);
+                changed |= bit;
             }
             fm6_own_ok &= (uint8_t)~bit;
             fm6_slot[tr] = FM6_OWN;
@@ -244,7 +245,9 @@ static void fm6_poll(void)
             fm6_own_ok |= (uint8_t)bit;
         }
         fm6_load_slot(tr, (uint32_t)s);
+        changed |= bit;
     }
+    return changed;
 }
 
 /* -------------------------------------------------------------- macros --- */

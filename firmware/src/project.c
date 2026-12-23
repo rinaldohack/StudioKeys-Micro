@@ -913,6 +913,7 @@ static int project_restore_runtime(const project_t *input)
         const proj_trk_t *s = &p->t[0];
         uint32_t e = s->engine % NENGINES;
         t->eng_req = (uint8_t)e;
+        patch_kill_now(t);
         t->user = 0;
         for (i = 0; i < P_COUNT; i++) {
             const param_desc_t *d = param_desc_of(e, i);
@@ -939,7 +940,6 @@ static int project_restore_runtime(const project_t *input)
         }
     }
     song.sel = 0;
-    patch_kill_now(&trk[0]);
     fm1_irq_on();
     proj_name_get(proj_name, (const uint8_t *)p->name);
     proj_cur = PROJ_NO_SLOT;

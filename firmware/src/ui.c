@@ -522,12 +522,12 @@ static void fm4_apply(track_t *t, int16_t *p)
 {
     uint8_t v[FP_SIZE + 1u];
     uint32_t pr = fm4_convert(p, v), tr = trk_index(t);
-    fm6_set_patch(tr, v);
     fm1_irq_off();
-    memcpy(t->p, p, sizeof t->p);
     t->eng_req = ENGI_FM6;
+    patch_kill_now(t);                                /* kill sounding voices & FX tails before loading */
+    fm6_set_patch(tr, v);
+    memcpy(t->p, p, sizeof t->p);
     t->preset = (uint8_t)pr;
-    patch_kill_now(t);
     fm1_irq_on();
     fm6_adopt(tr);                                    /* SLOT OWN: the converted patch is the track's own */
 }
@@ -584,6 +584,7 @@ static void apply_preset_to(track_t *t, uint32_t pi)
         load_end(t);
         return;
     }
+    patch_kill_now(t);                                /* kill sounding voices & FX tails before loading */
     pi = preset_orig(e, pi % e->npresets);
     t->preset = (uint8_t)pi;
     for (i = 0; i < P_E0; i++)                        /* the rest of the sound to its defaults: a preset */
@@ -613,7 +614,6 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     if (t->eng_req == ENGI_FM6 && pi >= FM6_DIGI0 && pi < FM6_DIGI0 + FM6_NDIGI)
         fm4_fm6_sound(t, pi - FM6_DIGI0, pi);        /* (a retired DIGITAL sound, played by FM6) */
 #endif
-    patch_kill_now(t);                                /* kill sounding voices & FX tails immediately */
     load_end(t);
 }
 
@@ -639,7 +639,12 @@ static void set_engine_of(track_t *t, uint32_t ei)
     load_end(t);
 }
 
-static void apply_preset(uint32_t pi) { apply_preset_to(TSEL, pi); }
+static void apply_preset(uint32_t pi)
+{
+    fm1_irq_off();
+    apply_preset_to(TSEL, pi);
+    fm1_irq_on();
+}
 static void set_engine(uint32_t ei) { set_engine_of(TSEL, ei); }
 
 static void track_defaults(track_t *t)

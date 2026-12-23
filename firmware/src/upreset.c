@@ -448,11 +448,11 @@ static int up_load(uint32_t k)
     {
         fm1_irq_off();                                  /* the audio ISR must not see half a sound */
         t->eng_req = r->engine;
+        patch_kill_now(t);
         for (i = 0; i < P_COUNT; i++)
             if (!param_kept(i))
                 t->p[i] = v[i];
         t->preset = 0;
-        patch_kill_now(t);
         fm1_irq_on();
         upf_track_load(t, k);                           /* FM6: the preset's own patch (up_fm6.c) */
         upw_track_load(t, k);                           /* WTABLE: the preset's own 64-byte patch (up_fm6.c) */

@@ -30,7 +30,12 @@ static void ed_wt_handle(uint32_t cmd, const uint8_t *a)
     }
     for (i = 0; i < WT_PATCH_SIZE; i++)
         p[i] = (uint8_t)((a[2u * i] & 0x7Fu) | ((uint32_t)(a[2u * i + 1u] & 0x7Fu) << 7));
-    if (p[0] != 1u || wt_patch_load(TSEL, p, WT_PATCH_SIZE) != 0) {
+    if (p[0] != 1u) {
+        ed_b(2u);
+        return;
+    }
+    patch_kill_now(TSEL);                            /* kill sounding voices & FX before loading */
+    if (wt_patch_load(TSEL, p, WT_PATCH_SIZE) != 0) {
         ed_b(2u);
         return;
     }

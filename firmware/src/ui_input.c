@@ -964,7 +964,15 @@ static void ui_input(void)
     uint32_t oct;
     uint32_t lay, combo = 0, lytap, lkeys, kq = 0;
     int32_t s, ks[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    fm6_poll();                                         /* FM6: PTCH turned -> its patch */
+    {
+        uint32_t fm6_chg;
+        fm1_irq_off();
+        fm6_chg = fm6_poll();                           /* FM6: SLOT turned -> its patch */
+        for (k = 0; k < NTRK; k++)
+            if (fm6_chg & (1u << k))
+                patch_kill_now(&trk[k]);                /* kill sounding voices & FX tails immediately */
+        fm1_irq_on();
+    }
 #if !SKM_FM4
     for (k = 0; k < NTRK; k++)                          /* a DIGITAL sound any other way (the paths convert it */
         if (trk[k].eng_req == ENGI_DIGITAL)             /* already): FM6 (fm4_convert.c) */

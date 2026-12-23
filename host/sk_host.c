@@ -691,6 +691,7 @@ static int sk_undo_apply(const sk_undo_step_t *to, const sk_undo_step_t *from)
     t = &trk[tr];
     sk_undo_busy = 1;
     t->eng_req = to->eng;
+    patch_kill_now(t);
     t->preset = to->preset;
     t->user = to->user;
     for (i = 0; i < P_COUNT; i++)
@@ -1289,6 +1290,7 @@ int sk_host_wt_patch_set(const uint8_t *in, uint32_t len)
     if (!in || len < SK_WT_PATCH_BYTES)
         return -1;
     pthread_mutex_lock(&sk_audio_mtx);
+    patch_kill_now(TSEL);
     rc = wt_patch_load(TSEL, in, len);
     if (rc == 0)
         ui.force = 1;
@@ -2280,6 +2282,7 @@ void sk_host_fm6_init_voice(void)
     uint8_t v[FP_SIZE + 1u];
     uint32_t tr = sk_fm6_sel_tr();
     fm6_unpack(FM6_INIT, v);
+    patch_kill_now(&trk[tr]);
     fm6_set_patch(tr, v);
     fm6_adopt(tr);
     ui.force = 1;
@@ -2749,10 +2752,10 @@ int sk_host_load_fm6_packed(const uint8_t *packed, uint32_t n)
         set_engine_of(TSEL, ENGI_FM6);
     tr = (uint32_t)(TSEL - trk);
     fm6_unpack(packed, voice);
+    patch_kill_now(TSEL);
     fm6_set_patch(tr, voice);
     fm6_adopt(tr);            /* the imported voice is the track's own (SLOT OWN) */
     TSEL->user = 0;
-    patch_kill_now(TSEL);
     preset_hinted();
     patch_keep_save();
     ui.force = 1;
@@ -2767,6 +2770,7 @@ int sk_host_load_analog_values(const int16_t *values, uint32_t n)
     sk_host_undo_mark();                            /* P18: the sound before the import */
     if (TSEL->eng_req % NENGINES != 0u /* ENGI_ANALOG */)
         set_engine_of(TSEL, 0u);
+    patch_kill_now(TSEL);
     for (i = 0; i < 8u; i++)
         sk_host_set_param((uint32_t)(P_E0 + i), values[i]);
     sk_host_set_param(P_ATK, values[8]);
@@ -2774,7 +2778,6 @@ int sk_host_load_analog_values(const int16_t *values, uint32_t n)
     sk_host_set_param(P_SUS, values[10]);
     sk_host_set_param(P_REL, values[11]);
     TSEL->user = 0;
-    patch_kill_now(TSEL);
     preset_hinted();
     patch_keep_save();
     ui.force = 1;
@@ -2791,9 +2794,9 @@ int sk_host_infekt_load_patch(const uint8_t *patch, uint32_t n)
     sk_host_undo_mark();
     if (TSEL->eng_req % NENGINES != 0u /* ENGI_ANALOG */)
         set_engine_of(TSEL, 0u);
+    patch_kill_now(TSEL);
     infekt_patch_load(TSEL, patch);
     TSEL->user = 0;
-    patch_kill_now(TSEL);
     preset_hinted();
     patch_keep_save();
     ui.force = 1;

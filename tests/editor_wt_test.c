@@ -28,6 +28,14 @@ static uint32_t nout;
 static void ed_b(uint32_t v) { if (nout < sizeof outb) outb[nout++] = (uint8_t)(v & 0x7Fu); }
 
 static uint8_t stored[WT_PATCH_SIZE];
+static int kill_calls, load_calls, kill_before_load;
+static void patch_kill_now(track_t *t)
+{
+    (void)t;
+    kill_calls++;
+    if (load_calls == 0)
+        kill_before_load = 1;
+}
 static int wt_patch_get(const track_t *t, uint8_t *out, uint32_t cap)
 {
     (void)t;
@@ -38,6 +46,7 @@ static int wt_patch_get(const track_t *t, uint8_t *out, uint32_t cap)
 static int wt_patch_load(track_t *t, const uint8_t *buf, uint32_t len)
 {
     (void)t;
+    load_calls++;
     if (!buf || len < WT_PATCH_SIZE) return -1;
     memcpy(stored, buf, WT_PATCH_SIZE);
     return 0;
@@ -78,9 +87,12 @@ int main(void)
     memset(stored, 0, sizeof stored);
     ui.force = 0;
     nout = 0;
+    kill_calls = load_calls = kill_before_load = 0;
     ed_wt_handle(ED_WT_PUT, wire);
     check("PUT: valid 128-byte payload returns rc 0 and sets ui.force",
           nout == 1 && outb[0] == 0 && ui.force == 1);
+    check("PUT: calls patch_kill_now strictly before wt_patch_load",
+          kill_calls == 1 && load_calls == 1 && kill_before_load == 1);
     {
         int same = 1;
         for (i = 0; i < WT_PATCH_SIZE; i++) same &= (stored[i] == expect[i]);
@@ -92,9 +104,12 @@ int main(void)
     wire[1] = 0u;
     ui.force = 0;
     nout = 0;
+    kill_calls = load_calls = kill_before_load = 0;
     ed_wt_handle(ED_WT_PUT, wire);
     check("PUT: bad version answers rc 2 and leaves ui.force clear",
           nout == 1 && outb[0] == 2 && ui.force == 0 && stored[0] == 1u);
+    check("PUT: bad version skips patch_kill_now and wt_patch_load",
+          kill_calls == 0 && load_calls == 0);
 
     printf(fails ? "EDITOR WT TEST FAILED\n" : "editor wt test passed\n");
     return fails;
