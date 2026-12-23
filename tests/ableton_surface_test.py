@@ -37,9 +37,20 @@ class Element:
     def __init__(self, *a):
         self.args = a
         self.listeners = []
+        self.sent_values = []
 
     def add_value_listener(self, fn):
-        self.listeners.append(fn)
+        if fn not in self.listeners:
+            self.listeners.append(fn)
+
+    def remove_value_listener(self, fn):
+        self.listeners.remove(fn)
+
+    def value_has_listener(self, fn):
+        return fn in self.listeners
+
+    def send_value(self, value, force=False):
+        self.sent_values.append((value, force))
 
 
 class ButtonElement(Element):
@@ -173,8 +184,9 @@ class Song:
         self.tracks = tracks
         self.is_playing = False
         self.record_mode = False
+        self.session_record = False
         self.metronome = False
-        self.listeners = {"play": [], "rec": [], "metro": []}
+        self.listeners = {"play": [], "rec": [], "session_rec": [], "metro": []}
         self.appointed_device = None
         self.appointed_device_listeners = []
         self.track_listeners = []
@@ -190,6 +202,7 @@ class Song:
 
     def add_is_playing_listener(self, fn): self.listeners["play"].append(fn)
     def add_record_mode_listener(self, fn): self.listeners["rec"].append(fn)
+    def add_session_record_listener(self, fn): self.listeners["session_rec"].append(fn)
     def add_metronome_listener(self, fn): self.listeners["metro"].append(fn)
     def add_visible_tracks_listener(self, fn): self.visible_tracks_listeners.append(fn)
     def add_appointed_device_listener(self, fn): self.appointed_device_listeners.append(fn)
@@ -269,11 +282,12 @@ def main():
     check("clip matrix = 2 scenes x 4 tracks of pads 36..43",
           [e.args[3] for row in cs._clip_matrix.rows for e in row] == list(range(36, 44)))
     check("drum matrix = 8 pads 36..43", [e.args[3] for e in cs._drum_matrix.rows[0]] == list(range(36, 44)))
-    check("transport buttons: play 80, stop 81, rec 82, metro 83",
+    check("transport buttons: play 80, stop 81, session rec 82, metro 83",
           (cs._transport.calls["set_play_button"][0].args[3],
            cs._transport.calls["set_stop_button"][0].args[3],
-           cs._transport.calls["set_record_button"][0].args[3],
-           cs._transport.calls["set_metronome_button"][0].args[3]) == (80, 81, 82, 83))
+           cs._rec_btn.args[3],
+           cs._transport.calls["set_metronome_button"][0].args[3]) == (80, 81, 82, 83) and
+          "set_record_button" not in cs._transport.calls)
     check("volume controls = faders CC 41..44 (absolute)",
           [s.calls["set_volume_control"][0].args[2] for s in cs._mixer.strips] == [41, 42, 43, 44])
     check("mute/solo/arm/sel buttons = notes 48/52/56/60..",
@@ -392,10 +406,20 @@ def main():
     for fn in inst.song.listeners["play"]:
         fn()
     check("is_playing listener pushes playing=1", last_sysex(inst.sent, 0x01)[10] == 1)
-    inst.song.record_mode = True
-    for fn in inst.song.listeners["rec"]:
+    inst.song.session_record = True
+    for fn in inst.song.listeners["session_rec"]:
         fn()
-    check("record_mode listener pushes recording=1", last_sysex(inst.sent, 0x01)[11] == 1)
+    check("session_record listener pushes recording=1 and lights REC LED",
+          last_sysex(inst.sent, 0x01)[11] == 1 and cs._rec_btn.sent_values[-1] == (127, True))
+    cs._rec_btn.listeners[0](1)
+    cs._rec_btn.listeners[0](0)   # release: must not toggle back
+    check("REC button (note 82) toggles session_record off and clears LED/state",
+          inst.song.session_record is False and inst.song.record_mode is False and
+          last_sysex(inst.sent, 0x01)[11] == 0 and cs._rec_btn.sent_values[-1] == (0, True))
+    cs._rec_btn.listeners[0](1)
+    check("REC button (note 82) toggles session_record on",
+          inst.song.session_record is True and inst.song.record_mode is False and
+          last_sysex(inst.sent, 0x01)[11] == 1 and cs._rec_btn.sent_values[-1] == (127, True))
     inst.song.metronome = True
     for fn in inst.song.listeners["metro"]:
         fn()

@@ -68,7 +68,13 @@ class StudioKEYS(ControlSurface):
             self._apply_pads()
             self.show_message("StudioKEYS Micro")
             self.song().add_is_playing_listener(self._push_state)
-            self.song().add_record_mode_listener(self._push_state)
+            self._rec_prop = None
+            if hasattr(self.song(), "add_session_record_listener"):
+                self.song().add_session_record_listener(self._push_state)
+                self._rec_prop = "session_record"
+            elif hasattr(self.song(), "add_record_mode_listener"):
+                self.song().add_record_mode_listener(self._push_state)
+                self._rec_prop = "record_mode"
             if hasattr(self.song(), "add_metronome_listener"):   # only newer Live versions
                 self.song().add_metronome_listener(self._push_state)
             self._push_state()
@@ -118,8 +124,9 @@ class StudioKEYS(ControlSurface):
 
         self._transport.set_play_button(self._btn(M.PLAY))
         self._transport.set_stop_button(self._btn(M.STOP))
-        self._transport.set_record_button(self._btn(M.REC))
         self._transport.set_metronome_button(self._btn(M.METRO))
+        self._rec_btn = self._btn(M.REC)
+        self._rec_btn.add_value_listener(self._on_session_record)
 
         self._face_btn = self._btn(M.FACE)
         self._face_btn.add_value_listener(self._on_face)
@@ -268,6 +275,27 @@ class StudioKEYS(ControlSurface):
             self.show_message("KEYS -> LIVE" if self._keys_to_daw else "KEYS -> SYNTH")
             self._push_state()
 
+    def _is_recording(self):
+        song = self.song()
+        if hasattr(song, "session_record"):
+            return bool(song.session_record)
+        return bool(song.record_mode)
+
+    def _on_session_record(self, value):
+        if value:
+            song = self.song()
+            if hasattr(song, "session_record"):
+                try:
+                    song.session_record = not song.session_record
+                except Exception:
+                    pass
+            else:
+                try:
+                    song.record_mode = not song.record_mode
+                except Exception:
+                    pass
+            self._push_state()
+
     def _on_capture(self, value):
         if value and hasattr(self.song(), "capture_midi"):
             try:
@@ -277,6 +305,7 @@ class StudioKEYS(ControlSurface):
 
     def _push_state(self, *_a):
         song = self.song()
+        rec = self._is_recording()
         bank = 0
         try:
             bank = int(self._session.track_offset())
@@ -289,10 +318,15 @@ class StudioKEYS(ControlSurface):
             bank & 0x7F,
             1 if self._keys_to_daw else 0,
             1 if song.is_playing else 0,
-            1 if song.record_mode else 0,
+            1 if rec else 0,
             1 if song.metronome else 0,
         )
         self._send_midi(SYSEX_HDR + payload + (0xF7,))
+        if hasattr(self, "_rec_btn") and hasattr(self._rec_btn, "send_value"):
+            try:
+                self._rec_btn.send_value(127 if rec else 0, True)
+            except Exception:
+                pass
 
     def _push_names(self, *_a):
         tracks = self.song().visible_tracks
