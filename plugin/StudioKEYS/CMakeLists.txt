@@ -13,7 +13,8 @@ find_package(iPlug2 REQUIRED)
 set(SK_HOST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../host")
 set(SK_FW_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../firmware/src")
 set(SK_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../build/gen")
-set(SK_VA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../vendor/infekt/engine")
+set(SK_INFEKT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../vendor/infekt")
+set(SK_VA_DIR "${SK_INFEKT_DIR}/engine")
 
 option(STUDIOKEYS_BUILD_APP "Build standalone APP (needs full Xcode.app ibtool on macOS)" OFF)
 if(APPLE AND NOT STUDIOKEYS_BUILD_APP)
@@ -73,6 +74,9 @@ endif()
 
 set(STUDIOKEYS_LINK iPlug2::Extras::Synth)
 set(STUDIOKEYS_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
+if(EXISTS "${SK_INFEKT_DIR}/init_patch.h")
+  list(APPEND STUDIOKEYS_INCLUDES "${SK_INFEKT_DIR}")
+endif()
 
 # The InfeKt VA engine (vendor/infekt/engine, GPL-3.0) behind host/sk_va.c: the desk's engine.
 # Its own TUs, pinned float evaluation like tests/run_tests.sh; the firmware still builds ANALOG
