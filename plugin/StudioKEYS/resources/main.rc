@@ -151,7 +151,9 @@ END
 3 TEXTINCLUDE
 BEGIN
     "#include ""..\\config.h""\r\n"
-    "ROBOTO_FN TTF ROBOTO_FN\0"
+    "PJS_FN TTF PJS_FN\r\n"
+    "PJS_MEDIUM_FN TTF PJS_MEDIUM_FN\r\n"
+    "PJS_SEMIBOLD_FN TTF PJS_SEMIBOLD_FN\0"
 END
 
 #endif    // APSTUDIO_INVOKED
@@ -232,7 +234,9 @@ END
 // Generated from the TEXTINCLUDE 3 resource.
 //
 #include "..\config.h"
-ROBOTO_FN TTF ROBOTO_FN
+PJS_FN TTF PJS_FN
+PJS_MEDIUM_FN TTF PJS_MEDIUM_FN
+PJS_SEMIBOLD_FN TTF PJS_SEMIBOLD_FN
 /////////////////////////////////////////////////////////////////////////////
 #endif    // not APSTUDIO_INVOKED
 

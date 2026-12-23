@@ -56,4 +56,5 @@
 #define APP_SIGNAL_VECTOR_SIZE 64
 
 #define PJS_FN "PlusJakartaSans-Regular.ttf"
-#define ROBOTO_FN PJS_FN
+#define PJS_MEDIUM_FN "PlusJakartaSans-Medium.ttf"
+#define PJS_SEMIBOLD_FN "PlusJakartaSans-SemiBold.ttf"

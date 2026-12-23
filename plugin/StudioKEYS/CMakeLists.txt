@@ -58,9 +58,17 @@ set(STUDIOKEYS_SOURCES
   PhysDesk.h
   NoiseDesk.h
   PatchOverlays.h
+  FmxToDx7ConvertWindow.h
+  FmxToDx7Converter.h
+  MontageFmxImportWindow.h
+  MontageFmxReader.h
   resources/resource.h
   resources/fonts/PlusJakartaSansRegular.c
   resources/fonts/PlusJakartaSansRegular.h
+  resources/fonts/PlusJakartaSansMedium.c
+  resources/fonts/PlusJakartaSansMedium.h
+  resources/fonts/PlusJakartaSansSemiBold.c
+  resources/fonts/PlusJakartaSansSemiBold.h
 )
 
 set(STUDIOKEYS_FORMATS VST3)
@@ -138,6 +146,8 @@ iplug_add_plugin(${PROJECT_NAME}
     ${STUDIOKEYS_SOURCES}
   RESOURCES
     resources/fonts/PlusJakartaSans-Regular.ttf
+    resources/fonts/PlusJakartaSans-Medium.ttf
+    resources/fonts/PlusJakartaSans-SemiBold.ttf
   FORMATS
     ${STUDIOKEYS_FORMATS}
   LINK
