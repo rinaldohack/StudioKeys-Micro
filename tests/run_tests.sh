@@ -344,6 +344,7 @@ run "companion page inspector matches params.c (P8b)" python3 tools/gen_page_ins
 # dead buttons (no crash, so nothing else noticed).
 run "companion SETTINGS rows match the firmware MENU (P14/P19)" python3 tests/menu_sync_test.py
 run "Ableton Live script: MIDI constants vs the firmware map, mapping table vs its elements" python3 tests/ableton_script_test.py
+run "Ableton Live script headless: surfaces built, toggles, state/name SysEx" python3 tests/ableton_surface_test.py
 if c++ --version >/dev/null 2>&1; then
     c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -o "$OUT/wavetable_reader_test" tests/wavetable_reader_test.cpp
     run "WAVETABLE reader: Serum-style WAV frames, the 64 cap, clm size" "$OUT/wavetable_reader_test"

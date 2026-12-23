@@ -44,6 +44,8 @@ enum {
   kRec = 82,
   kMetro = 83,
   kCapture = 84,
+  kSceneM = 85,
+  kSceneP = 86,
   kCcKnob0 = 21,
   kCcFader0 = 41
 };

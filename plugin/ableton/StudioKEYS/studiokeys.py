@@ -76,8 +76,9 @@ class StudioKEYS(ControlSurface):
         )
         self._drum_matrix = ButtonMatrixElement(rows=[pad_buttons])
 
-        self._session.set_scene_bank_buttons(self._btn(M.SCENE_M), self._btn(M.SCENE_P))
-        self._session.set_track_bank_buttons(self._btn(M.BANK_M), self._btn(M.BANK_P))
+        # _Framework takes (down, up) for scenes and (right, left) for tracks.
+        self._session.set_scene_bank_buttons(self._btn(M.SCENE_P), self._btn(M.SCENE_M))
+        self._session.set_track_bank_buttons(self._btn(M.BANK_P), self._btn(M.BANK_M))
         self._session.set_stop_all_clips_button(self._btn(M.STOP_ALL))
 
         self._mute_btns = [self._btn(M.MUTE0 + i) for i in range(4)]
