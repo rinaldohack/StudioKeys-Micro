@@ -78,6 +78,14 @@ int main(void)
     }
   }
 
+  /* past the 16-entry VA patch bank the save is refused, not stored patch-less */
+  {
+    const uint32_t past = 20u;
+    if (sk_host_user_used(past)) { printf("FAIL: slot 20 is used before the save\n"); fail = 1; }
+    if (sk_host_user_save(past)) { printf("FAIL: a save past the VA bank reported success\n"); fail = 1; }
+    if (sk_host_user_used(past)) { printf("FAIL: a refused save left a record behind\n"); fail = 1; }
+  }
+
   /* the engine switch: loading a patch onto a track that is on another engine puts it on ANALOG */
   {
     uint32_t r, moved = 0;

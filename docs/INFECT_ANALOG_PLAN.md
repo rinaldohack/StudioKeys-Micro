@@ -393,3 +393,7 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   CMake pass `-DSY_UNI_CAP` so the engine TUs and the caller agree on `sy_synth`'s layout. The
   device build still compiles no engine TUs (that is the Gate D overlay work): defining it there
   would need the engine TUs built with the same flag.
+- **VA patch bank limit (2026-12-23)**: the InfeKt patch bank (`OBJ_UPVA`, up_va.c) is one sector,
+  `VA_SLOTS` 16 of the 90 user slots (16 x 228 + 12 = 3,660 B under one payload). Saving an ANALOG
+  preset beyond slot 15 has nowhere to put its 256-byte patch, so `up_store` refuses it ("NO ROOM")
+  rather than storing a record without one.

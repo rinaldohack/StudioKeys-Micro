@@ -380,6 +380,14 @@ static int up_store(uint32_t k, const char *name)
 {
     up_rec_t r;
     uint32_t i;
+#if SKM_INFECT
+    if (TSEL->eng_req % NENGINES == 0u && k >= VA_SLOTS) {
+        /* the InfeKt patch bank holds 16 slots (VA_SLOTS, one flash sector); past it the record's
+         * 256-byte patch has nowhere to go, so the save is refused rather than stored patch-less */
+        ui_message("NO ROOM");
+        return 2;
+    }
+#endif
     memset(&r, 0, sizeof r);
     r.used = UP_USED;
     r.ver = UP_VER;
@@ -412,7 +420,12 @@ static int up_store(uint32_t k, const char *name)
             if (u == 2)
                 rc = 2;
         } else if ((rc == 0 || rc == 3) && r.engine % NENGINES == 0u) {
-            va_store(k, (uint32_t)(TSEL - trk));        /* (up_va.c: ANALOG's 256-byte patch) */
+#if SKM_INFECT
+            if (!va_store(k, (uint32_t)(TSEL - trk)))   /* (up_va.c: ANALOG's 256-byte patch) */
+                rc = 2;                                 /* not stored: never claim success */
+#else
+            (void)k;                                    /* eng_analog.c has no 256-byte patch */
+#endif
         }
         return rc;
     }

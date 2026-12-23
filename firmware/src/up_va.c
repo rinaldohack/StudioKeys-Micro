@@ -119,7 +119,7 @@ static int va_store(uint32_t k, uint32_t tr)
 {
 #if SKM_INFECT
     uint8_t p[256];
-    if (!infekt_patch_get(&trk[tr % NTRK], p))
+    if (k >= VA_SLOTS || !infekt_patch_get(&trk[tr % NTRK], p))
         return 0;
     va_set(k, p);
     va_save();
