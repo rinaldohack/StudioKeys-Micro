@@ -172,7 +172,7 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
   pGraphics->AttachCornerResizer(EUIResizerMode::Scale, false);
   pGraphics->AttachPanelBackground(skmint::kBg);
   pGraphics->EnableMouseOver(true);
-  pGraphics->LoadFont(skmint::kFont, PJS_FN);
+  skmint::EnsureFont(pGraphics);
 
   const IVStyle mintStyle = MintStyle();
   const IRECT b = pGraphics->GetBounds().GetPadded(-10.f);
@@ -288,7 +288,7 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
     }, "Store", mintStyle));
 
   /* Invisible tags for backwards compatibility */
-  pGraphics->AttachControl(new ITextControl(IRECT(), "", IText()), kCtrlTagSurfaceStatus)->Hide(true);
+  pGraphics->AttachControl(new ITextControl(IRECT(), "", IText(12.f, skmint::kText, skmint::kFont)), kCtrlTagSurfaceStatus)->Hide(true);
 
   /* The single combined patch window (browser + user + imports). Created once;
    * the strip's PATCH button opens it. RaisePatchWindows re-attaches it on top

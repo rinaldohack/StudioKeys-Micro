@@ -5,6 +5,8 @@
 #include "IControl.h"
 #include "sk_host.h"
 #include "resources/fonts/PlusJakartaSansRegular.h"
+#include "resources/fonts/PlusJakartaSansMedium.h"
+#include "resources/fonts/PlusJakartaSansSemiBold.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -13,6 +15,8 @@
 namespace skmint {
 
 inline constexpr const char* kFont = "PlusJakartaSans-Regular";
+inline constexpr const char* kFontMedium = "PlusJakartaSans-Medium";
+inline constexpr const char* kFontSemiBold = "PlusJakartaSans-SemiBold";
 
 inline iplug::igraphics::IColor From565(uint16_t c)
 {
@@ -90,15 +94,17 @@ inline bool EnsureFont(iplug::igraphics::IGraphics* g)
   if (!g)
     return false;
   /* void* overload — not const; cast away const on static blob. */
-  if (g->LoadFont(kFont, const_cast<uint8_t*>(PLUS_JAKARTA_SANS_REGULAR), PLUS_JAKARTA_SANS_REGULAR_length))
-    return true;
-  if (g->LoadFont(kFont, "PlusJakartaSans-Regular.ttf"))
-    return true;
-  if (g->LoadFont(kFont, "Helvetica Neue", iplug::igraphics::ETextStyle::Normal))
-    return true;
-  if (g->LoadFont(kFont, "Arial", iplug::igraphics::ETextStyle::Normal))
-    return true;
-  return g->LoadFont(kFont, "Helvetica", iplug::igraphics::ETextStyle::Normal);
+  bool ok = g->LoadFont(kFont, const_cast<uint8_t*>(PLUS_JAKARTA_SANS_REGULAR), PLUS_JAKARTA_SANS_REGULAR_length);
+  if (!ok)
+    ok = g->LoadFont(kFont, "PlusJakartaSans-Regular.ttf");
+
+  if (!g->LoadFont(kFontMedium, const_cast<uint8_t*>(PLUS_JAKARTA_SANS_MEDIUM), PLUS_JAKARTA_SANS_MEDIUM_length))
+    g->LoadFont(kFontMedium, "PlusJakartaSans-Medium.ttf");
+
+  if (!g->LoadFont(kFontSemiBold, const_cast<uint8_t*>(PLUS_JAKARTA_SANS_SEMIBOLD), PLUS_JAKARTA_SANS_SEMIBOLD_length))
+    g->LoadFont(kFontSemiBold, "PlusJakartaSans-SemiBold.ttf");
+
+  return ok;
 }
 
 inline iplug::igraphics::IVStyle KnobStyle()
