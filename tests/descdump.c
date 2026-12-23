@@ -131,10 +131,7 @@ int main(void)
         for (i = 0; i < FM6_PACKED; i++)
             printf("%s%d%s", i ? "," : k ? ",[" : "[", FM6_FACTORY[k][i], i == FM6_PACKED - 1u ? "]" : "");
     printf("]}");
-    printf(",\n\"LANE_NOTE\":[");                    /* the DRUM grid: each lane's GM note, the lane of GM 35..81 */
-    for (k = 0; k < NLANE; k++)
-        printf("%s%d", k ? "," : "", DRUM_LANE_NOTE[k]);
-    printf("],\n\"FM4\":{\"presets\":[");             /* DIGITAL (retired): its presets and conversions (fm4_convert.c) */
+    printf(",\n\"FM4\":{\"presets\":[");             /* DIGITAL (retired): its presets and conversions (fm4_convert.c) */
     for (k = 0; k < FM4_NPRESETS; k++) {
         const preset_t *p = &DIGITAL_PRESETS[k];
         printf("%s\n {\"name\":", k ? "," : "");
@@ -200,10 +197,7 @@ int main(void)
         }
     }
     printf("]}");
-    printf(",\n\"LANE_OF\":\"");
-    for (k = 35; k <= 81; k++)
-        printf("%u", (unsigned)drum_lane(k));
-    printf("\",\n\"PCT\":[");                          /* F_PCT as the firmware shows it (#31: SWG 0..100) */
+    printf(",\n\"PCT\":[");                           /* F_PCT as the firmware shows it (#31: SWG 0..100) */
     for (k = 0, e = 0; k < (uint32_t)P_E0 + G_COUNT; k++) {
         const param_desc_t *d = k < (uint32_t)P_E0 ? &TP[k] : &GP[k - P_E0];
         int32_t x[3] = {d->min, (d->min + d->max) / 2, d->max};
