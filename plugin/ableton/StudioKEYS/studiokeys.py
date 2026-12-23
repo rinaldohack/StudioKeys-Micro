@@ -45,12 +45,18 @@ class StudioKEYS(ControlSurface):
             self._drums = DrumGroupComponent()
             self._drums.name = "Drums"
 
+            self._watched_tracks = []
             self._build_controls()
             self._session.set_mixer(self._mixer)   # bank buttons move the mixer strips too
             self.set_highlighting_session_component(self._session)
             self._bind_device()                    # Session-face 8 knobs need a device to drive
             try:
                 self.song().view.add_selected_track_listener(self._on_selected_track)
+            except Exception:
+                pass
+            try:
+                if hasattr(self.song(), "add_visible_tracks_listener"):
+                    self.song().add_visible_tracks_listener(self._on_visible_tracks)
             except Exception:
                 pass
             self._apply_face()
@@ -61,6 +67,7 @@ class StudioKEYS(ControlSurface):
             if hasattr(self.song(), "add_metronome_listener"):   # only newer Live versions
                 self.song().add_metronome_listener(self._push_state)
             self._push_state()
+            self._bind_track_name_listeners()
             self._push_names()
 
     def _btn(self, note):
@@ -124,8 +131,46 @@ class StudioKEYS(ControlSurface):
             pass
 
     def _on_offset(self, *_a):
+        self._bind_track_name_listeners()
         self._push_names()
         self._push_state()
+
+    def _on_visible_tracks(self, *_a):
+        self._bind_track_name_listeners()
+        self._push_names()
+
+    def _unbind_track_name_listeners(self):
+        for track in self._watched_tracks:
+            try:
+                if hasattr(track, "remove_name_listener"):
+                    if not hasattr(track, "name_has_listener") or track.name_has_listener(self._push_names):
+                        track.remove_name_listener(self._push_names)
+            except Exception:
+                pass
+        self._watched_tracks = []
+
+    def _bind_track_name_listeners(self):
+        self._unbind_track_name_listeners()
+        try:
+            tracks = self.song().visible_tracks
+        except Exception:
+            return
+        try:
+            offset = int(self._session.track_offset())
+        except Exception:
+            offset = 0
+        for i in range(M.NUM_TRACKS):
+            idx = offset + i
+            if idx >= len(tracks):
+                break
+            track = tracks[idx]
+            try:
+                if hasattr(track, "add_name_listener"):
+                    if not hasattr(track, "name_has_listener") or not track.name_has_listener(self._push_names):
+                        track.add_name_listener(self._push_names)
+                        self._watched_tracks.append(track)
+            except Exception:
+                pass
 
     def _apply_pads(self):
         if self._pad_face:

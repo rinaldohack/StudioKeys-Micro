@@ -151,6 +151,23 @@ class ControlSurface:
     def set_device_component(self, c): self.device_component = c
 
 
+class Track:
+    def __init__(self, name, devices=None):
+        self.name = name
+        self.devices = list(devices) if devices is not None else []
+        self.name_listeners = []
+
+    def add_name_listener(self, fn):
+        if fn not in self.name_listeners:
+            self.name_listeners.append(fn)
+
+    def remove_name_listener(self, fn):
+        self.name_listeners.remove(fn)
+
+    def name_has_listener(self, fn):
+        return fn in self.name_listeners
+
+
 class Song:
     def __init__(self, tracks):
         self.tracks = tracks
@@ -159,6 +176,7 @@ class Song:
         self.metronome = False
         self.listeners = {"play": [], "rec": [], "metro": []}
         self.track_listeners = []
+        self.visible_tracks_listeners = []
         self.view = types.SimpleNamespace(
             selected_track=tracks[0] if tracks else None,
             add_selected_track_listener=lambda fn: self.track_listeners.append(fn))
@@ -171,6 +189,7 @@ class Song:
     def add_is_playing_listener(self, fn): self.listeners["play"].append(fn)
     def add_record_mode_listener(self, fn): self.listeners["rec"].append(fn)
     def add_metronome_listener(self, fn): self.listeners["metro"].append(fn)
+    def add_visible_tracks_listener(self, fn): self.visible_tracks_listeners.append(fn)
     def capture_midi(self): self.captured += 1
 
 
@@ -213,7 +232,7 @@ def load_package():
 class Instance:
     def __init__(self):
         dev = types.SimpleNamespace(name="Operator", can_have_drum_pads=False, parameters=[])
-        tracks = [types.SimpleNamespace(name=f"Trk {i+1}", devices=[dev] if i == 0 else []) for i in range(6)]
+        tracks = [Track(f"Trk {i+1}", [dev] if i == 0 else []) for i in range(6)]
         self.song = Song(tracks)
         self.sent = []
         self.messages = []
@@ -337,6 +356,17 @@ def main():
     check("metronome listener pushes metro=1", last_sysex(inst.sent, 0x01)[12] == 1)
 
     # ---- bank offset: names follow the window and state carries the bank ----
+    check("initial bank 0 watches track name listeners 0..3 only",
+          all(len(t.name_listeners) == 1 for t in inst.song.tracks[:4]) and
+          all(len(t.name_listeners) == 0 for t in inst.song.tracks[4:]))
+    inst.sent.clear()
+    inst.song.tracks[1].name = "Bass"
+    for fn in list(inst.song.tracks[1].name_listeners):
+        fn()
+    names = [m for m in inst.sent if len(m) == 16 and m[5] == 0x02]
+    check("renaming watched track pushes updated SysEx 02 names",
+          [bytes(m[7:15]).decode() for m in names] == ["Trk 1   ", "Bass    ", "Trk 3   ", "Trk 4   "])
+
     inst.sent.clear()
     cs._session.offset = 4
     for fn in cs._session.offset_listeners:
@@ -345,6 +375,34 @@ def main():
     check("offset 4: names are tracks 5 and 6 then ---- ----",
           [bytes(m[7:15]).decode() for m in names] == ["Trk 5   ", "Trk 6   ", "----    ", "----    "])
     check("offset 4: state bank = 4", last_sysex(inst.sent, 0x01)[8] == 4)
+    check("offset 4: name listeners rebound to tracks 4..5 only",
+          all(len(t.name_listeners) == 0 for t in inst.song.tracks[:4]) and
+          all(len(t.name_listeners) == 1 for t in inst.song.tracks[4:]))
+
+    inst.sent.clear()
+    inst.song.tracks.append(Track("Lead"))
+    for fn in list(inst.song.visible_tracks_listeners):
+        fn()
+    names = [m for m in inst.sent if len(m) == 16 and m[5] == 0x02]
+    check("adding track + visible_tracks listener pushes updated names",
+          [bytes(m[7:15]).decode() for m in names] == ["Trk 5   ", "Trk 6   ", "Lead    ", "----    "])
+    check("adding track + visible_tracks listener watches new track",
+          len(inst.song.tracks[6].name_listeners) == 1)
+    inst.sent.clear()
+    inst.song.tracks[6].name = "Pad"
+    for fn in list(inst.song.tracks[6].name_listeners):
+        fn()
+    names = [m for m in inst.sent if len(m) == 16 and m[5] == 0x02]
+    check("renaming newly added track pushes updated SysEx 02",
+          [bytes(m[7:15]).decode() for m in names] == ["Trk 5   ", "Trk 6   ", "Pad     ", "----    "])
+    inst.sent.clear()
+    removed = inst.song.tracks.pop(5)
+    for fn in list(inst.song.visible_tracks_listeners):
+        fn()
+    names = [m for m in inst.sent if len(m) == 16 and m[5] == 0x02]
+    check("removing track + visible_tracks listener unbinds and pushes names",
+          len(removed.name_listeners) == 0 and
+          [bytes(m[7:15]).decode() for m in names] == ["Trk 5   ", "Pad     ", "----    ", "----    "])
 
     # ---- the firmware's view of every emitted frame (sk_live_sysex) ----
     ok = True
