@@ -9,6 +9,7 @@
 // stays inside the desk body, and the knobs/scope keep a usable size.
 //
 // Build/run: tools/check_desks_layout.sh
+#include "../VirusParams.gen.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -30,6 +31,7 @@ struct R
   R GetReducedFromBottom(float a) const { return {L, T, Rr, B - a}; }
   R GetReducedFromLeft(float a) const { return {L + a, T, Rr, B}; }
   R GetReducedFromRight(float a) const { return {L, T, Rr - a, B}; }
+  R GetHPadded(float p) const { return {L - p, T, Rr + p, B}; }
   R SubV(int n, int i) const
   {
     const float h = H() / (float) n;
@@ -210,6 +212,115 @@ static void DeskWithBay(const char* name, float scopeFrac, float midFrac, float 
   }
 }
 
+static const char* VirusShortPill(const char* title)
+{
+  if (!title) return "";
+  if (!std::strcmp(title, "Sub / Noise / Ring")) return "Sub/Noise";
+  if (!std::strcmp(title, "Filter Common")) return "Flt Common";
+  if (!std::strcmp(title, "Filter Env")) return "Flt Env";
+  if (!std::strcmp(title, "Amp Env")) return "Amp Env";
+  if (!std::strcmp(title, "Mod Matrix 1-3")) return "Matrix 1-3";
+  if (!std::strcmp(title, "Mod Matrix 4-6")) return "Matrix 4-6";
+  if (!std::strcmp(title, "Distortion / Sat")) return "Dist/Sat";
+  if (!std::strcmp(title, "EQ / Boost")) return "EQ/Boost";
+  if (!std::strcmp(title, "Delay / Reverb")) return "Dly/Rev";
+  if (!std::strcmp(title, "Arpeggiator")) return "Arp";
+  if (!std::strcmp(title, "Voice / Pitch")) return "Voice/Pitch";
+  if (!std::strcmp(title, "Amp / Output")) return "Output";
+  return title;
+}
+
+/** Osirus Virus B/C desk layout check (mirrors AttachVirusDesk in VirusDesk.h). */
+static void VirusOsirusDesk(float heroW, float heroH)
+{
+  const R body{0.f, 22.f, heroW - 4.f, heroH - 2.f};
+  constexpr float kPad = 4.f, kTabH = 24.f, kGap1 = 3.f, kPillH = 22.f, kGap2 = 4.f;
+  const R inner = body.GetPadded(-kPad);
+  const R tabBar = inner.GetFromTop(kTabH);
+  const R pillBar = inner.GetReducedFromTop(kTabH + kGap1).GetFromTop(kPillH);
+  const R gridWell = inner.GetReducedFromTop(kTabH + kGap1 + kPillH + kGap2);
+  const R gIn = gridWell.GetPadded(-3.f);
+
+  Check(!Overlaps(tabBar, pillBar), "VIRUS", "tab/pill overlap", heroW, heroH);
+  Check(!Overlaps(pillBar, gridWell), "VIRUS", "pill/grid overlap", heroW, heroH);
+  Check(gridWell.B <= body.B + 0.01f, "VIRUS", "grid spills body", heroW, heroH);
+
+  std::vector<R> tabs;
+  for (int t = 0; t < skvirus::kTITabCount; ++t)
+  {
+    const R tr = tabBar.GridCell(t, 1, skvirus::kTITabCount).GetHPadded(-2.f);
+    Check(tr.W() >= 90.f && tr.H() >= 20.f, "VIRUS", "tab too small", tr.W(), tr.H());
+    Check(tr.Rr <= tabBar.Rr + 0.01f, "VIRUS", "tab spills", heroW, heroH);
+    tabs.push_back(tr);
+  }
+  for (size_t i = 0; i < tabs.size(); ++i)
+    for (size_t j = i + 1; j < tabs.size(); ++j)
+      Check(!Overlaps(tabs[i], tabs[j]), "VIRUS", "tabs overlap", heroW, heroH);
+
+  for (int t = 1; t < skvirus::kTITabCount; ++t)
+  {
+    const skvirus::TITab& tb = skvirus::kTITabs[t];
+    float totalW = 0.f;
+    float weights[16] {};
+    for (int i = 0; i < tb.npages; ++i)
+    {
+      weights[i] = (float) std::strlen(VirusShortPill(skvirus::kTIPages[tb.pages0 + i].title)) + 4.5f;
+      totalW += weights[i];
+    }
+    float x = pillBar.L + 2.f;
+    const float avail = std::max(1.f, pillBar.W() - 4.f);
+    std::vector<R> pills;
+    for (int i = 0; i < tb.npages; ++i)
+    {
+      const float pw = avail * (weights[i] / totalW);
+      const R pr = R{x, pillBar.T, x + pw, pillBar.B}.GetHPadded(-1.5f);
+      x += pw;
+      Check(pr.W() >= 48.f && pr.H() >= 18.f, "VIRUS", "pill too small", pr.W(), pr.H());
+      Check(pr.Rr <= pillBar.Rr + 0.01f, "VIRUS", "pill spills", heroW, heroH);
+      pills.push_back(pr);
+    }
+    for (size_t i = 0; i < pills.size(); ++i)
+      for (size_t j = i + 1; j < pills.size(); ++j)
+        Check(!Overlaps(pills[i], pills[j]), "VIRUS", "pills overlap", heroW, heroH);
+  }
+
+  for (int pg = 0; pg <= skvirus::kTIPageCount; ++pg)
+  {
+    int nb = 16;
+    if (pg > 0)
+    {
+      nb = 0;
+      const skvirus::TIPage& p = skvirus::kTIPages[pg - 1];
+      for (int r = 0; r < p.nruns; ++r)
+        nb += skvirus::kTIPageRuns[p.runs0 + r][1] - skvirus::kTIPageRuns[p.runs0 + r][0] + 1;
+    }
+    std::vector<R> cells;
+    if (nb > 8)
+    {
+      for (int i = 0; i < nb; ++i)
+        cells.push_back(gIn.GridCell(i, 2, 8).GetPadded(-2.f));
+    }
+    else
+    {
+      const int cols = std::max(nb, 4);
+      const float cellW = std::min(gIn.W() / (float) cols, 164.f);
+      const float rowW = cellW * (float) nb;
+      const float x0 = 0.5f * (gIn.L + gIn.Rr) - rowW * 0.5f;
+      for (int i = 0; i < nb; ++i)
+        cells.push_back(R{x0 + cellW * (float) i, gIn.T, x0 + cellW * (float) (i + 1), gIn.B}.GetPadded(-3.f));
+    }
+    for (size_t i = 0; i < cells.size(); ++i)
+    {
+      Check(cells[i].W() >= 76.f && cells[i].H() >= 56.f, "VIRUS", "knob cell too small", cells[i].W(), cells[i].H());
+      Check(cells[i].L >= gIn.L - 0.01f && cells[i].Rr <= gIn.Rr + 0.01f &&
+            cells[i].T >= gIn.T - 0.01f && cells[i].B <= gIn.B + 0.01f,
+            "VIRUS", "knob cell spills", heroW, heroH);
+      for (size_t j = i + 1; j < cells.size(); ++j)
+        Check(!Overlaps(cells[i], cells[j]), "VIRUS", "knob cells overlap", heroW, heroH);
+    }
+  }
+}
+
 int main()
 {
   struct D
@@ -246,6 +357,12 @@ int main()
       else
         Desk(d.name, d.a, d.b, d.c, s.w, s.h);
     }
+
+  for (const Size& s : sizes)
+  {
+    std::printf("== VIRUS (Osirus 5-tab / 24-page) @ %s\n", s.label);
+    VirusOsirusDesk(s.w, s.h);
+  }
 
   if (gFail)
   {

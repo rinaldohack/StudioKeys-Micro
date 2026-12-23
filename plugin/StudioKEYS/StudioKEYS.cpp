@@ -733,16 +733,17 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     // Hero Engine Editor on the left (76% width)
     if (eng && std::strcmp(eng->name, "ANALOG") == 0)
     {
-      attach(new ITextControl(heroBody.GetFromTop(18.f), "ANALOG — InfeKt VA · 32-PAGE PATCH EDITOR",
+      attach(new ITextControl(heroBody.GetFromTop(18.f), "ANALOG — InfeKt VA · VIRUS B/C EDITOR (OSIRUS LAYOUT)",
         IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
-      /* The OsTIrus-style multi-page desk over the 256-byte patch (VirusParams.gen.h, filtered to
-       * the 186 active InfeKt parameters). Page 0 is the 16-slot Easy Edit (matching eng_infekt.c
-       * va_map); pages 1..31 expose every remaining InfeKt byte with no dead TI-BIOS no-ops.
+      /* Osirus-style 5-tab Virus B/C desk over the 256-byte patch (VirusParams.gen.h, filtered to
+       * the 186 active InfeKt parameters from parameterDescriptions_C.json). Tab 0 is the 16-slot
+       * Easy Edit (matching eng_infekt.c va_map); tabs 1..4 expose 24 sub-section pills covering
+       * every remaining InfeKt byte with no dead TI-BIOS no-ops.
        * Every page pushes the full 256-byte patch via sk_host_infekt_load_patch (debounced in
        * OnIdle and flushed before any rebuild) so no page clobbers another. */
       const IRECT vArea = heroBody.GetReducedFromTop(22.f).GetPadded(-2.f);
       mVirusDesk.onPage = [this](int pg) {
-        mVirusDesk.page = pg;
+        skvirus::SelectPage(mVirusDesk, pg);
         mRebuildPending.store(true);
       };
       mVirusDesk.onEdit = [this]() {
@@ -1745,7 +1746,7 @@ bool StudioKEYS::SerializeState(IByteChunk& chunk) const
     chunk.Put(&wtLen);
     chunk.PutBytes(wtBuf, 64);
   }
-  /* Tagged 256-byte InfeKt/Virus patch ("SKV1") so DAW projects restore all 32 pages. */
+  /* Tagged 256-byte InfeKt/Virus patch ("SKV1") so DAW projects restore all 5 tabs / 24 sections. */
   uint8_t vaBuf[256] = {};
   if (sk_host_infekt_read_patch(vaBuf, 256u))
   {
