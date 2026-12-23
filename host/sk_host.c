@@ -618,9 +618,10 @@ void sk_host_smk_fader(uint32_t idx0_7, int16_t adc0_1023)
 
 typedef struct {
     uint32_t tr;
-    uint8_t eng, preset, user, fm6_slot;
+    uint8_t eng, preset, user, fm6_slot, fmx_mode;
     int16_t p[P_COUNT];
     uint8_t fm6[FP_SIZE];
+    fmx_patch_t fmx;
 } sk_undo_step_t;
 
 static sk_undo_step_t sk_undo_stack[SK_UNDO_DEPTH];
@@ -652,6 +653,8 @@ static void sk_undo_capture(sk_undo_step_t *s, track_t *t)
     memcpy(s->p, t->p, sizeof s->p);
     memcpy(s->fm6, fm6_patch[k], FP_SIZE);
     s->fm6_slot = fm6_slot[k];
+    s->fmx_mode = fm_mode[k];
+    s->fmx = fmx_patch[k];
 }
 
 /* the same sound: only what an undo would touch decides (the mix may differ and stay) */
@@ -659,12 +662,14 @@ static int sk_undo_same(const sk_undo_step_t *a, const sk_undo_step_t *b)
 {
     uint32_t i;
     if (a->tr != b->tr || a->eng != b->eng || a->preset != b->preset || a->user != b->user ||
-        a->fm6_slot != b->fm6_slot)
+        a->fm6_slot != b->fm6_slot || a->fmx_mode != b->fmx_mode)
         return 0;
     for (i = 0; i < P_COUNT; i++)
         if (!param_kept(i) && a->p[i] != b->p[i])
             return 0;
     if (memcmp(a->fm6, b->fm6, FP_SIZE))
+        return 0;
+    if (memcmp(&a->fmx, &b->fmx, sizeof(fmx_patch_t)))
         return 0;
     return 1;
 }
@@ -699,6 +704,8 @@ static int sk_undo_apply(const sk_undo_step_t *to, const sk_undo_step_t *from)
             t->p[i] = to->p[i];
     fm6_set_patch(tr, to->fm6);
     fm6_slot[tr] = to->fm6_slot;                       /* fm6_poll: the restored patch stays */
+    fm_mode[tr] = to->fmx_mode;
+    fmx_set_patch(tr, &to->fmx);
     fm6_own_ok &= (uint8_t)~(1u << tr);
     sk_undo_busy = 0;
     /* Locked: mirror the sound to the keyboard, as the knob path does (EVENT per parameter). */
@@ -824,7 +831,7 @@ void sk_host_set_param(uint32_t id, int32_t v)
     TSEL->p[id] = (int16_t)v;
     if (id == P_E0 && ENGINES[TSEL->eng_req % NENGINES] == &ENG_FM6) {
         uint32_t tr = (uint32_t)(TSEL - trk) % NTRK;
-        if (v >= 1 && v <= 32) {
+        if (fm_mode[tr] == FM_MODE_DX7 && v >= 1 && v <= 32) {
             fm6_patch[tr][134] = (uint8_t)(v - 1);
             fm6_adopt(tr);
         }
@@ -1421,6 +1428,8 @@ uint32_t sk_host_state_sig(void)
         h = sk_sig_u32(h, (uint32_t)t->eng_req | ((uint32_t)t->engine << 8) |
                           ((uint32_t)t->preset << 16) | ((uint32_t)t->user << 24));
         h = sk_sig_bytes(h, fm6_patch[k], FP_SIZE);  /* the FM6 desk's operators / envelopes */
+        h = sk_sig_u32(h, (uint32_t)fm_mode[k]);
+        h = sk_sig_bytes(h, &fmx_patch[k], (uint32_t)sizeof(fmx_patch_t));
         h = sk_sig_bytes(h, sk_host_trk_name(k), 13u);   /* the mixer strip's sound name */
         if (t->user && t->user <= UP_SLOTS)
             h = sk_sig_bytes(h, sk_host_user_name((uint32_t)t->user - 1u), 12u);
@@ -1477,7 +1486,7 @@ void sk_host_ui_pump(void)
      * (fm6_adopt) is idempotent, so racing the audio thread on it is harmless. */
     uint32_t tr;
     for (tr = 0; tr < NTRK; tr++) {
-        if (ENGINES[trk[tr].eng_req % NENGINES] == &ENG_FM6) {
+        if (ENGINES[trk[tr].eng_req % NENGINES] == &ENG_FM6 && fm_mode[tr] == FM_MODE_DX7) {
             int16_t e0 = trk[tr].p[P_E0];
             if (e0 >= 1 && e0 <= 32) {
                 uint8_t a = (uint8_t)(e0 - 1);
@@ -2283,9 +2292,432 @@ void sk_host_fm6_init_voice(void)
     uint32_t tr = sk_fm6_sel_tr();
     fm6_unpack(FM6_INIT, v);
     patch_kill_now(&trk[tr]);
+    fm_mode[tr] = FM_MODE_DX7;
     fm6_set_patch(tr, v);
     fm6_adopt(tr);
     ui.force = 1;
+}
+
+/* ----------------------------------------------------- FM-X dual-mode bridge --- */
+int sk_host_fm_is_fmx(void)
+{
+    return fm_mode[sk_fm6_sel_tr()] == FM_MODE_FMX ? 1 : 0;
+}
+
+void sk_host_fm_set_mode(int fmx)
+{
+    uint32_t tr = sk_fm6_sel_tr();
+    uint8_t next = fmx ? FM_MODE_FMX : FM_MODE_DX7;
+    if (fm_mode[tr] == next)
+        return;
+    sk_host_undo_mark();
+    patch_kill_now(&trk[tr]);
+    fm_mode[tr] = next;
+    if (next == FM_MODE_FMX) {
+        if (fmx_patch[tr].magic != FMX_MAGIC)
+            fmx_patch_init(&fmx_patch[tr]);
+        fmx_pgen[tr]++;
+        fm6_slot[tr] = FM6_OWN;
+        trk[tr].p[P_E7] = FM6_OWN;
+    } else {
+        fm6_pgen[tr]++;
+    }
+    ui.force = 1;
+}
+
+void sk_host_fm_promote_dx7_to_fmx(void)
+{
+    uint32_t tr = sk_fm6_sel_tr();
+    fmx_patch_t tmp;
+    sk_host_undo_mark();
+    if (trk[tr].eng_req % NENGINES != ENGI_FM6)
+        set_engine_of(&trk[tr], ENGI_FM6);
+    fmx_promote_from_dx7(&tmp, fm6_patch[tr]);
+    patch_kill_now(&trk[tr]);
+    fm_mode[tr] = FM_MODE_FMX;
+    fmx_set_patch(tr, &tmp);
+    trk[tr].user = 0;
+    fm6_slot[tr] = FM6_OWN;
+    trk[tr].p[P_E7] = FM6_OWN;
+    ui.force = 1;
+}
+
+void sk_host_fmx_init_voice(void)
+{
+    uint32_t tr = sk_fm6_sel_tr();
+    fmx_patch_t tmp;
+    sk_host_undo_mark();
+    if (trk[tr].eng_req % NENGINES != ENGI_FM6)
+        set_engine_of(&trk[tr], ENGI_FM6);
+    fmx_patch_init(&tmp);
+    patch_kill_now(&trk[tr]);
+    fm_mode[tr] = FM_MODE_FMX;
+    fmx_set_patch(tr, &tmp);
+    trk[tr].user = 0;
+    fm6_slot[tr] = FM6_OWN;
+    trk[tr].p[P_E7] = FM6_OWN;
+    ui.force = 1;
+}
+
+int sk_host_fmx_get_patch(void *out, size_t max_bytes)
+{
+    uint32_t tr = sk_fm6_sel_tr();
+    if (!out || max_bytes < sizeof(fmx_patch_t))
+        return 0;
+    memcpy(out, &fmx_patch[tr], sizeof(fmx_patch_t));
+    return (int)sizeof(fmx_patch_t);
+}
+
+int sk_host_fmx_set_patch(const void *in, size_t len)
+{
+    fmx_patch_t tmp;
+    uint32_t tr;
+    if (!in || len < sizeof(fmx_patch_t))
+        return 0;
+    memcpy(&tmp, in, sizeof(fmx_patch_t));
+    if (tmp.magic != FMX_MAGIC)
+        return 0;
+    fmx_patch_sanitize(&tmp);
+    sk_host_undo_mark();
+    if (TSEL->eng_req % NENGINES != ENGI_FM6)
+        set_engine_of(TSEL, ENGI_FM6);
+    tr = sk_fm6_sel_tr();
+    patch_kill_now(&trk[tr]);
+    fm_mode[tr] = FM_MODE_FMX;
+    fmx_set_patch(tr, &tmp);
+    trk[tr].user = 0;
+    fm6_slot[tr] = FM6_OWN;
+    trk[tr].p[P_E7] = FM6_OWN;
+    preset_hinted();
+    patch_keep_save();
+    ui.force = 1;
+    return 1;
+}
+
+int sk_host_fmx_get_param(int op, int id)
+{
+    return fmx_patch_get_param(&fmx_patch[sk_fm6_sel_tr()], op, id);
+}
+
+void sk_host_fmx_set_param(int op, int id, int val)
+{
+    uint32_t tr = sk_fm6_sel_tr();
+    fmx_patch_t tmp = fmx_patch[tr];
+    fmx_patch_set_param(&tmp, op, id, val);
+    fmx_set_patch(tr, &tmp);
+    ui.force = 1;
+}
+
+void sk_host_fmx_get_name(char *out, size_t cap)
+{
+    uint32_t tr = sk_fm6_sel_tr();
+    size_t i;
+    if (!out || cap == 0u)
+        return;
+    for (i = 0u; i + 1u < cap && i < sizeof(fmx_patch[tr].name) && fmx_patch[tr].name[i]; i++)
+        out[i] = fmx_patch[tr].name[i];
+    out[i] = 0;
+}
+
+void sk_host_fmx_set_name(const char *name)
+{
+    uint32_t tr = sk_fm6_sel_tr();
+    fmx_patch_t tmp = fmx_patch[tr];
+    size_t i;
+    memset(tmp.name, 0, sizeof tmp.name);
+    if (name) {
+        for (i = 0u; i < FMX_NAME_LEN && name[i]; i++) {
+            unsigned char c = (unsigned char)name[i];
+            tmp.name[i] = (c >= 32u && c <= 126u) ? (char)c : ' ';
+        }
+    }
+    fmx_set_patch(tr, &tmp);
+    ui.force = 1;
+}
+
+int sk_host_fm_alg_info(int is_fmx, int alg, uint8_t *carriers_mask, int8_t *fb_op,
+                        int8_t edges_from[16], int8_t edges_to[16])
+{
+    if (is_fmx) {
+        uint32_t a = alg < 0 ? 0u : (uint32_t)alg % FMX_NUM_ALGS;
+        return fmx_alg_extract_edges(a, carriers_mask, fb_op, edges_from, edges_to);
+    }
+    {
+        uint32_t a = alg < 0 ? 0u : (uint32_t)alg & 31u;
+        uint8_t m[6];
+        uint32_t src, dst;
+        int n = 0;
+        fm6_routes(a, m);
+        if (carriers_mask) *carriers_mask = (uint8_t)fm6_car_ops(a);
+        if (fb_op) *fb_op = (int8_t)fm6_fb_op(a);
+        for (src = 0u; src < 6u; src++) {
+            for (dst = 0u; dst < 6u; dst++) {
+                if ((m[dst] >> src) & 1u) {
+                    if (n < 16) {
+                        if (edges_from) edges_from[n] = (int8_t)src;
+                        if (edges_to) edges_to[n] = (int8_t)dst;
+                    }
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+}
+
+static uint32_t sk_engine_preset_stored(int rank, int idx)
+{
+    const engine_t *e;
+    uint32_t k, i;
+    if (rank < 0 || rank >= (int)NENG_SHOWN || idx < 0)
+        return 0xFFFFFFFFu;
+    if ((uint32_t)idx >= preset_shown(eng_vis((uint32_t)rank)))
+        return 0xFFFFFFFFu;
+    e = ENGINES[eng_vis((uint32_t)rank)];
+    i = (uint32_t)idx;
+    for (k = 0u; preset_orig(e, k) != k || i--; k++)
+        ;
+    return k;
+}
+
+const char *sk_host_engine_preset_badge(int rank, int idx)
+{
+    uint32_t ei, k;
+    if (rank < 0 || rank >= (int)NENG_SHOWN)
+        return "";
+    ei = eng_vis((uint32_t)rank);
+    k = sk_engine_preset_stored(rank, idx);
+    if (k == 0xFFFFFFFFu)
+        return ENGINES[ei]->name ? ENGINES[ei]->name : "";
+    if (ei == ENGI_FM6)
+        return fm6_is_factory_fmx(k) ? "FM-X" : "FM";
+    return ENGINES[ei]->name ? ENGINES[ei]->name : "";
+}
+
+int sk_host_engine_preset_is_fmx(int rank, int idx)
+{
+    uint32_t ei, k;
+    if (rank < 0 || rank >= (int)NENG_SHOWN)
+        return 0;
+    ei = eng_vis((uint32_t)rank);
+    if (ei != ENGI_FM6)
+        return 0;
+    k = sk_engine_preset_stored(rank, idx);
+    return (k != 0xFFFFFFFFu && fm6_is_factory_fmx(k)) ? 1 : 0;
+}
+
+int sk_host_engine_preset_get_fm6_packed(int rank, int idx, uint8_t out[128])
+{
+    uint32_t ei, k;
+    if (!out || rank < 0 || rank >= (int)NENG_SHOWN)
+        return 0;
+    ei = eng_vis((uint32_t)rank);
+    if (ei != ENGI_FM6)
+        return 0;
+    k = sk_engine_preset_stored(rank, idx);
+    if (k == 0xFFFFFFFFu || fm6_is_factory_fmx(k))
+        return 0;
+    if (k < FM6_NFACTORY) {
+        memcpy(out, FM6_FACTORY[k], 128u);
+        return 1;
+    }
+#if !SKM_FM4
+    if (k >= FM6_DIGI0 && k < FM6_DIGI0 + FM6_NDIGI) {
+        int16_t p[P_COUNT];
+        uint8_t v[FP_SIZE + 1u];
+        uint32_t i;
+        for (i = 0u; i < P_COUNT; i++)
+            p[i] = param_desc_of(ENGI_FM6, i)->def;
+        fm4_preset_values(p, k - FM6_DIGI0);
+        fm4_convert(p, v);
+        fm6_pack(v, out);
+        return 1;
+    }
+#endif
+    return 0;
+}
+
+int sk_host_user_is_fmx(int slot)
+{
+    if (slot < 0 || slot >= (int)UP_SLOTS)
+        return 0;
+    return upx_is_fmx((uint32_t)slot) ? 1 : 0;
+}
+
+const char *sk_host_user_badge(int slot)
+{
+    uint32_t ei;
+    if (slot < 0 || slot >= (int)UP_SLOTS || !up_used((uint32_t)slot))
+        return "";
+    ei = up_engine((uint32_t)slot);
+    if (ei == ENGI_FM6)
+        return upx_is_fmx((uint32_t)slot) ? "FM-X" : "FM";
+    return ENGINES[eng_idx(ei)]->name ? ENGINES[eng_idx(ei)]->name : "";
+}
+
+int sk_host_user_get_fm6_packed(int slot, uint8_t out[128])
+{
+    uint32_t k;
+    if (!out || slot < 0 || slot >= (int)UP_SLOTS)
+        return 0;
+    k = (uint32_t)slot;
+    if (!up_used(k) || up_engine(k) != ENGI_FM6 || upx_is_fmx(k))
+        return 0;
+    if (upf_get(k, out) == 0)
+        return 1;
+    {
+        int16_t v[P_COUNT];
+        int32_t s;
+        up_values(up_rec(k), v);
+        s = v[P_E7];
+        memcpy(out, s >= 0 && s < (int32_t)FM6_NFACTORY ? FM6_FACTORY[s] : FM6_INIT, 128u);
+        return 1;
+    }
+}
+
+int sk_host_user_get_fmx(int slot, void *out, size_t max_bytes)
+{
+    fmx_patch_t fp;
+    if (!out || max_bytes < sizeof(fmx_patch_t) || slot < 0 || slot >= (int)UP_SLOTS)
+        return 0;
+    if (!upx_is_fmx((uint32_t)slot))
+        return 0;
+    if (upx_get((uint32_t)slot, &fp) != 0)
+        return 0;
+    memcpy(out, &fp, sizeof(fmx_patch_t));
+    return (int)sizeof(fmx_patch_t);
+}
+
+int sk_host_user_save_fmx(int slot, const char *name, const void *fmx_blob, size_t len)
+{
+    fmx_patch_t tmp;
+    up_rec_t r;
+    uint32_t i;
+    int rc;
+    const char *nm;
+    if (slot < 0 || slot >= (int)UP_SLOTS || !fmx_blob || len < sizeof(fmx_patch_t))
+        return 0;
+    if (song.playing || transport_req == 1u)
+        return 0;
+    memcpy(&tmp, fmx_blob, sizeof(fmx_patch_t));
+    if (tmp.magic != FMX_MAGIC)
+        return 0;
+    fmx_patch_sanitize(&tmp);
+    memset(&r, 0, sizeof r);
+    r.used = UP_USED;
+    r.ver = UP_VER;
+    r.engine = ENGI_FM6;
+    r.np = P_COUNT;
+    for (i = 0u; i < P_COUNT; i++)
+        up_set_value(&r, i, param_desc_of(ENGI_FM6, i)->def);
+    up_set_value(&r, P_E7, (int16_t)FM6_OWN);
+    nm = (name && name[0]) ? name : (tmp.name[0] ? tmp.name : 0);
+    up_set_name(&r, (uint32_t)slot, nm);
+    rc = up_put((uint32_t)slot, &r);
+    if (rc != 0 && rc != 3)
+        return 0;
+    upx_set((uint32_t)slot, &tmp);
+    rc = upf_save();
+    return rc != 2 ? 1 : 0;
+}
+
+#define SKX_STATE_MAGIC 0x31584B53u /* "SKX1" */
+typedef struct {
+    uint32_t magic;
+    uint16_t ver;
+    uint16_t n_user;
+    uint8_t mode[4];
+} skx_state_hdr_t;
+typedef struct {
+    uint16_t slot;
+    uint16_t pad;
+    uint32_t tag;
+    fmx_patch_t patch;
+} skx_user_rec_t;
+
+int sk_host_fmx_serialize_state(void *out, size_t max_bytes)
+{
+    uint32_t k, n_user = 0u;
+    size_t need;
+    uint8_t *dst = (uint8_t *)out;
+    skx_state_hdr_t hdr;
+    for (k = 0u; k < UP_SLOTS; k++) {
+        if (upx_slots[k].used && upx_slots[k].patch.magic == FMX_MAGIC)
+            n_user++;
+    }
+    need = sizeof(skx_state_hdr_t) + (size_t)NTRK * sizeof(fmx_patch_t) +
+           (size_t)n_user * sizeof(skx_user_rec_t);
+    if (!out)
+        return (int)need;
+    if (max_bytes < need)
+        return 0;
+    memset(&hdr, 0, sizeof hdr);
+    hdr.magic = SKX_STATE_MAGIC;
+    hdr.ver = 1u;
+    hdr.n_user = (uint16_t)n_user;
+    for (k = 0u; k < NTRK && k < 4u; k++)
+        hdr.mode[k] = fm_mode[k];
+    memcpy(dst, &hdr, sizeof hdr);
+    dst += sizeof hdr;
+    for (k = 0u; k < NTRK; k++) {
+        memcpy(dst, &fmx_patch[k], sizeof(fmx_patch_t));
+        dst += sizeof(fmx_patch_t);
+    }
+    for (k = 0u; k < UP_SLOTS; k++) {
+        if (upx_slots[k].used && upx_slots[k].patch.magic == FMX_MAGIC) {
+            skx_user_rec_t rec;
+            memset(&rec, 0, sizeof rec);
+            rec.slot = (uint16_t)k;
+            rec.tag = upx_slots[k].tag;
+            rec.patch = upx_slots[k].patch;
+            memcpy(dst, &rec, sizeof rec);
+            dst += sizeof rec;
+        }
+    }
+    return (int)need;
+}
+
+int sk_host_fmx_unserialize_state(const void *in, size_t len)
+{
+    const uint8_t *src = (const uint8_t *)in;
+    skx_state_hdr_t hdr;
+    size_t need;
+    uint32_t k;
+    if (!in || len < sizeof(skx_state_hdr_t) + (size_t)NTRK * sizeof(fmx_patch_t))
+        return 0;
+    memcpy(&hdr, src, sizeof hdr);
+    if (hdr.magic != SKX_STATE_MAGIC || hdr.ver != 1u || hdr.n_user > UP_SLOTS)
+        return 0;
+    need = sizeof(skx_state_hdr_t) + (size_t)NTRK * sizeof(fmx_patch_t) +
+           (size_t)hdr.n_user * sizeof(skx_user_rec_t);
+    if (len < need)
+        return 0;
+    src += sizeof hdr;
+    for (k = 0u; k < NTRK; k++) {
+        fmx_patch_t fp;
+        memcpy(&fp, src, sizeof fp);
+        src += sizeof fp;
+        if (fp.magic != FMX_MAGIC)
+            fmx_patch_init(&fp);
+        else
+            fmx_patch_sanitize(&fp);
+        fm_mode[k] = (k < 4u && hdr.mode[k] == FM_MODE_FMX) ? FM_MODE_FMX : FM_MODE_DX7;
+        fmx_set_patch(k, &fp);
+    }
+    memset(upx_slots, 0, sizeof upx_slots);
+    for (k = 0u; k < (uint32_t)hdr.n_user; k++) {
+        skx_user_rec_t rec;
+        memcpy(&rec, src, sizeof rec);
+        src += sizeof rec;
+        if (rec.slot < UP_SLOTS && rec.patch.magic == FMX_MAGIC) {
+            fmx_patch_sanitize(&rec.patch);
+            upx_slots[rec.slot].used = 1u;
+            upx_slots[rec.slot].tag = rec.tag;
+            upx_slots[rec.slot].patch = rec.patch;
+        }
+    }
+    ui.force = 1;
+    return 1;
 }
 
 void sk_host_select_track(uint32_t tr0_3)
@@ -2320,7 +2752,7 @@ void sk_host_set_trk_param(uint32_t tr0_3, uint32_t id, int32_t v)
         return;
     t->p[id] = (int16_t)v;
     if (id == P_E0 && ENGINES[t->eng_req % NENGINES] == &ENG_FM6) {
-        if (v >= 1 && v <= 32) {
+        if (fm_mode[tr0_3 % NTRK] == FM_MODE_DX7 && v >= 1 && v <= 32) {
             fm6_patch[tr0_3 % NTRK][134] = (uint8_t)(v - 1);
             fm6_adopt(tr0_3 % NTRK);
         }
@@ -2368,7 +2800,9 @@ const char *sk_host_trk_name(uint32_t tr0_3){
     track_t *t = &trk[tr];
     const engine_t *e = ENGINES[t->eng_req % NENGINES];
     char *b = buf[tr];
-    if (e && e->npresets)
+    if (t->eng_req % NENGINES == ENGI_FM6 && fm_mode[tr] == FM_MODE_FMX && fmx_patch[tr].name[0])
+        str_cpy(b, fmx_patch[tr].name, 13);
+    else if (e && e->npresets)
         str_cpy(b, e->presets[t->preset % e->npresets].name, 13);
     else if (e)
         str_cpy(b, e->name, 13);
@@ -2754,6 +3188,7 @@ int sk_host_load_fm6_packed(const uint8_t *packed, uint32_t n)
     tr = (uint32_t)(TSEL - trk);
     fm6_unpack(packed, voice);
     patch_kill_now(TSEL);
+    fm_mode[tr] = FM_MODE_DX7;
     fm6_set_patch(tr, voice);
     fm6_adopt(tr);            /* the imported voice is the track's own (SLOT OWN) */
     TSEL->user = 0;

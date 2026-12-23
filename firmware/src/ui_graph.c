@@ -10,6 +10,7 @@
  * bars rounded; a list's selected row is a THEME bar with INK text. */
 #define PANEL_X0 10                                  /* the graphs' inner area: x 10..230 */
 #define PANEL_W 220
+static int upx_is_fmx(uint32_t k);                   /* forward decl (up_fm6.c via upreset.c) */
 /* the FX sends keep the old 4-up geometry (P2 shrank CARD_W/CARD_X to the
  * 8-up knob band: 28 px at x 3 + 29 c). This is graph-local so the row still spans the whole panel. */
 #define TRK_X(c) (3 + 59 * (int32_t)(c))
@@ -527,12 +528,86 @@ static uint32_t fm6_alg_of(const track_t *t)
 {
     return t->p[P_E0] >= 1 && t->p[P_E0] <= 32 ? (uint32_t)t->p[P_E0] - 1u : fm6_patch[(t - trk) % NTRK][FP_ALG] & 31u;
 }
+/* FM-X 8-operator algorithm chart (FM_MODE_FMX): computes row/col layout from FMX_ALGS[alg]. */
+static void graph_fmx(const track_t *t, uint16_t c)
+{
+    uint32_t tr = (uint32_t)(t - trk) % NTRK;
+    const fmx_patch_t *fp = &fmx_patch[tr];
+    uint32_t alg = fp->alg % FMX_NUM_ALGS;
+    const fmx_alg_t *ar = &FMX_ALGS[alg];
+    uint8_t row[8], col[8], rcnt[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    int32_t x[8], y[8], cl = 240, cr = 0, bus, top = 0;
+    int32_t k, d;
+    char lbl[12];
+
+    /* Bottom-up depth from carriers (row 0 = carriers; modulator sits 1+ rows above its destinations) */
+    for (k = 7; k >= 0; k--) {
+        uint8_t dm = ar->dst_mask[k];
+        if ((ar->carriers >> k) & 1u) {
+            row[k] = 0u;
+        } else {
+            uint8_t r = 1u;
+            for (d = k + 1; d < 8; d++) {
+                if (((dm >> d) & 1u) && (uint8_t)(row[d] + 1u) > r)
+                    r = (uint8_t)(row[d] + 1u);
+            }
+            row[k] = r > 3u ? 3u : r;
+        }
+        if ((int32_t)row[k] > top) top = (int32_t)row[k];
+    }
+    for (k = 0; k < 8; k++)
+        col[k] = rcnt[row[k]]++;
+    bus = 52 + (24 + 21 * top) / 2;
+    if (bus > 96) bus = 96;
+    for (k = 0; k < 8; k++) {
+        int32_t n = (int32_t)rcnt[row[k]];
+        int32_t step = n > 6 ? 25 : 27;
+        x[k] = 120 + (int32_t)col[k] * step - (n - 1) * step / 2;
+        y[k] = bus - 5 - 15 - 21 * (int32_t)row[k];
+        if (y[k] < 6) y[k] = 6;
+        if ((ar->carriers >> k) & 1u) {
+            if (x[k] < cl) cl = x[k];
+            if (x[k] > cr) cr = x[k];
+        }
+    }
+    for (k = 0; k < 8; k++) {
+        uint8_t dm = ar->dst_mask[k];
+        for (d = k + 1; d < 8; d++) {
+            if ((dm >> d) & 1u)
+                fm_route(x[k], y[k] + 15, x[d], y[d] - 2, y[d], c);
+        }
+        if ((ar->carriers >> k) & 1u) {
+            cv_rect(x[k], y[k] + 15, 1, bus - y[k] - 15, T_MID);
+            if (x[k] != cl) fm_dot(x[k], bus, T_MID);
+        }
+    }
+    fm_bus(cl, cr, bus);
+    fm_loop(x[ar->fb_op], y[ar->fb_op], fp->feedback ? T_ACCENT : T_DIM);
+    for (k = 0; k < 8; k++) {
+        uint32_t on = fp->op[k].enabled && fp->op[k].level > 0u;
+        uint32_t fill_c = ((ar->carriers >> k) & 1u) && on;
+        uint16_t fill = fill_c ? c : T_RAISE;
+        char n[2] = {(char)('1' + k), 0};
+        cv_rrect(x[k] - 9, y[k], 19, 15, 3, fill, T_SURF);
+        cv_text_in(x[k] - 9, y[k] + CAP_IN(S, 15), 19, &AF_S, n, fill_c ? T_INK : on ? c : T_DIM, fill);
+    }
+    str_cpy(lbl, "FM-X A", sizeof lbl);
+    lbl[6] = (char)('0' + ((alg + 1u) / 10u) % 10u);
+    lbl[7] = (char)('0' + (alg + 1u) % 10u);
+    lbl[8] = 0;
+    cv_text(10, 4 - GOY, &AF_S, lbl, T_ACCENT);
+}
+
 /* FM6's EDIT pages: the algorithm, drawn as graph_fm draws DIGITAL's, "ALG 05" top left. Carriers THEME with INK
  * numerals, modulators RAISE with THEME ones; an operator at output level 0: a DIM numeral (a carrier on RAISE).
  * Routes THEME, the feedback loop MID (DIM at feedback 0), the output bus MID. The knob just turned in ACCENT:
  * ALG and PTCH the label, FB the loop, MLVL the routes, MRAT MEG VMOD the modulators, DTUN the carriers. */
 static void graph_fm6(const track_t *t, uint16_t c)
 {
+    if (fm_mode[(t - trk) % NTRK] == FM_MODE_FMX) {
+        graph_fmx(t, c);
+        return;
+    }
     uint32_t alg = fm6_alg_of(t), k, j, car = fm6_car_ops(alg), top = 0, hi = 0, fbop = fm6_fb_op(alg), hotset = 0;
     uint32_t hot = ui.hot_t ? (uint32_t)cur_page()->id[ui.hot_col & 7u] : 0u;
     const uint8_t *pt = fm6_patch[(t - trk) % NTRK];
@@ -751,7 +826,9 @@ static uint32_t graph_signature(void)
                                    (SKM_FM4 && t->eng_req % NENGINES == ENGI_DIGITAL)))
         h ^= (ui.hot_t ? ui.hot_col + 1u : 0u) * 65537u;
     if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_FM6)   /* the patch (PAT's algorithm, levels, FB) */
-        h ^= (fm6_pgen[(t - trk) % NTRK] + 1u) * 2246822519u;
+        h ^= (fm6_pgen[(t - trk) % NTRK] + 1u) * 2246822519u ^
+             (fmx_pgen[(t - trk) % NTRK] + 1u) * 3266489917u ^
+             ((uint32_t)fm_mode[(t - trk) % NTRK] * 668265263u);
     if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_WT)
         h ^= (wt_pgen[(t - trk) % NTRK] + 1u) * 2246822519u ^ (wt_gen * 131u);
     if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_SAMPLE) h ^= sample_wave.pos * 13u + sample_wave.key;
@@ -892,6 +969,9 @@ static void graph_browse(void)
     for (row = -3; row <= 3; row++) {
         int32_t y = LIST_Y(row + 3), x1 = 212;
         char tag[6], nm[13], pt[4], pn[13];
+        const char *u_badge = 0;
+        int u_is_fmx = 0;
+        uint16_t tag_col = T_DIM;
         uint32_t index = preset_visible(cur, total, (uint32_t)(row + 3));
         int sel = index == cur;
         int32_t hint = sel ? preset_pat_hint() : -1;    /* the suggested pattern */
@@ -900,6 +980,15 @@ static void graph_browse(void)
         if (e == NENGINES) {                             /* user preset: "U07" and its name */
             up_slot_label(tag, k);
             up_name(k, nm);
+            if (up_engine(k) == ENGI_FM6) {
+                u_is_fmx = upx_is_fmx(k);
+                u_badge = u_is_fmx ? "FM-X" : "FM";
+            }
+        } else if (e == ENGI_FM6) {
+            int fmx = fm6_is_factory_fmx(k);
+            str_cpy(tag, fmx ? "FM-X" : "FM", sizeof tag);
+            tag_col = fmx ? T_ACCENT : T_THEME;
+            str_cpy(nm, ENGINES[e]->presets[k].name, sizeof nm);
         } else {
             str_cpy(tag, eng_abbr(ENGINES[e]->name), sizeof tag);
             str_cpy(nm, ENGINES[e]->presets[k].name, sizeof nm);
@@ -908,7 +997,16 @@ static void graph_browse(void)
             pat_label((uint32_t)hint, pt, pn);
             x1 = 206 - text_w(&AF_S, pt) - 6;
         }
-        list_row(y, sel, tag, T_DIM, nm, T_TEXT, x1);
+        if (u_badge) {
+            int32_t bx = x1;
+            int32_t bw = text_w(&AF_S, u_badge) + 6;
+            list_row(y, sel, tag, tag_col, nm, T_TEXT, bx - bw);
+            GFX_HOOK_ALIGN(0, y, 0, y + 16, AL_V, "list row text centred up/down");
+            cv_text_r(bx - 2, y + CAP_IN(S, 16), &AF_S, u_badge,
+                      sel ? T_INK : (u_is_fmx ? T_ACCENT : T_THEME), sel ? T_THEME : T_SURF);
+        } else {
+            list_row(y, sel, tag, tag_col, nm, T_TEXT, x1);
+        }
         if (hint >= 0) {
             GFX_HOOK_ALIGN(0, y, 0, y + 16, AL_V, "list row text centred up/down");
             cv_text_r(206, y + CAP_IN(S, 16), &AF_S, pt, T_INK, T_THEME);
@@ -943,20 +1041,31 @@ static void engine_sound_row(int32_t y)
     }
     (void)total;
 }
-/* user preset slots around the selected one: "U07  NAME" / EMPTY */
+/* user preset slots around the selected one: "U07  NAME  [FM|FM-X]" / EMPTY */
 static void graph_user(void)
 {
     int32_t row, first = clamp((int32_t)ui.uslot - 3, 0, UP_SLOTS - 7);
     for (row = 0; row < 7; row++) {
         uint32_t k = (uint32_t)(first + row);
+        int32_t y = LIST_Y(row);
         char tag[4], nm[13];
-        int used = up_used(k);
+        int used = up_used(k), sel = k == ui.uslot;
         up_slot_label(tag, k);
         if (used)
             up_name(k, nm);
         else
             str_cpy(nm, "--", sizeof nm);
-        list_row(LIST_Y(row), k == ui.uslot, tag, T_MID, nm, used ? T_TEXT : T_DIM, 232);
+        if (used && up_engine(k) == ENGI_FM6) {
+            int fmx = upx_is_fmx(k);
+            const char *fb = fmx ? "FM-X" : "FM";
+            int32_t bw = text_w(&AF_S, fb) + 6;
+            list_row(y, sel, tag, T_MID, nm, T_TEXT, 232 - bw);
+            GFX_HOOK_ALIGN(0, y, 0, y + 16, AL_V, "list row text centred up/down");
+            cv_text_r(230, y + CAP_IN(S, 16), &AF_S, fb,
+                      sel ? T_INK : (fmx ? T_ACCENT : T_THEME), sel ? T_THEME : T_SURF);
+        } else {
+            list_row(y, sel, tag, T_MID, nm, used ? T_TEXT : T_DIM, 232);
+        }
     }
 }
 /* project slots: the name (none: USED) / EMPTY, the selected one filled */

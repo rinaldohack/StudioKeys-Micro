@@ -19,7 +19,9 @@
 #include "IControl.h"
 #include "SkMint.h"
 #include "ImportBay.h"
+#include "MontageFmxReader.h"
 #include "ProgramFile.h"
+#include "../../firmware/src/fmx_types.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -32,6 +34,74 @@
 #include <vector>
 
 namespace skoverlay {
+
+namespace badge {
+
+enum class FmFilter
+{
+  All = 0,
+  Fm = 1,
+  Fmx = 2
+};
+
+enum class Kind
+{
+  Other = 0,
+  Fm = 1,
+  Fmx = 2
+};
+
+inline Kind Classify(const char* label)
+{
+  if (!label || !label[0])
+    return Kind::Other;
+  if (std::strcmp(label, "FM-X") == 0)
+    return Kind::Fmx;
+  if (std::strcmp(label, "FM") == 0 || std::strcmp(label, "FM6") == 0)
+    return Kind::Fm;
+  return Kind::Other;
+}
+
+inline bool MatchesFilter(FmFilter filter, Kind kind)
+{
+  if (filter == FmFilter::All)
+    return true;
+  if (filter == FmFilter::Fm)
+    return kind == Kind::Fm;
+  return kind == Kind::Fmx;
+}
+
+inline bool IsDx7Exportable(Kind kind) { return kind == Kind::Fm; }
+inline bool IsFmxExportable(Kind kind) { return kind == Kind::Fmx; }
+
+/* Crisp, high-contrast color coding so DX7-exportable FM vs 8-op Montage FM-X
+ * are immediately distinguishable at a glance across all three browser columns. */
+inline const iplug::igraphics::IColor kFmFill(255, 20, 108, 96);
+inline const iplug::igraphics::IColor kFmBorder(255, 64, 218, 188);
+inline const iplug::igraphics::IColor kFmText(255, 226, 255, 248);
+
+inline const iplug::igraphics::IColor kFmxFill(255, 134, 84, 14);
+inline const iplug::igraphics::IColor kFmxBorder(255, 252, 194, 62);
+inline const iplug::igraphics::IColor kFmxText(255, 255, 246, 214);
+
+inline void DrawPill(iplug::igraphics::IGraphics& g, const iplug::igraphics::IRECT& r, Kind kind)
+{
+  using namespace iplug::igraphics;
+  if (kind == Kind::Fm)
+  {
+    g.FillRoundRect(kFmFill, r, 3.f);
+    g.DrawRoundRect(kFmBorder, r, 3.f, 0, 1.f);
+    g.DrawText(IText(10.5f, kFmText, skmint::kFont, EAlign::Center, EVAlign::Middle), "FM", r);
+  }
+  else if (kind == Kind::Fmx)
+  {
+    g.FillRoundRect(kFmxFill, r, 3.f);
+    g.DrawRoundRect(kFmxBorder, r, 3.f, 0, 1.f);
+    g.DrawText(IText(10.5f, kFmxText, skmint::kFont, EAlign::Center, EVAlign::Middle), "FM-X", r);
+  }
+}
+
+} // namespace badge
 
 namespace demo {
 
@@ -306,15 +376,21 @@ inline float ScrollFor(float scroll, float contentH, float viewH, float d)
 class PatchBayWindow final : public SkWindow
 {
 public:
-  using LoadedFn = std::function<void()>;   /* a sound was loaded (desk swap) */
-  using ChangedFn = std::function<void()>;  /* a bank mutation (list refresh) */
+  using LoadedFn = std::function<void()>;                     /* a sound was loaded (desk swap) */
+  using ChangedFn = std::function<void()>;                    /* a bank mutation (list refresh) */
+  using OpenMontageFn = std::function<void(const std::string&)>; /* open Montage M FM-X Importer (optional path) */
+  using ConvertFmxFn = std::function<void(const fmx_patch_t&)>;  /* open FM-X -> FM (DX7) converter modal */
 
   PatchBayWindow(const IRECT& bounds, ImportBay* bay,
-                 LoadedFn onLoaded, ChangedFn onChanged, CloseFn onClose)
+                 LoadedFn onLoaded, ChangedFn onChanged, CloseFn onClose,
+                 OpenMontageFn onOpenMontage = {},
+                 ConvertFmxFn onConvertFmx = {})
   : SkWindow(bounds, "PROGRAM BAY · PRESETS · USER · IMPORTS", std::move(onClose))
   , mBay(bay)
   , mOnLoaded(std::move(onLoaded))
   , mOnChanged(std::move(onChanged))
+  , mOnOpenMontage(std::move(onOpenMontage))
+  , mOnConvertFmx(std::move(onConvertFmx))
   {
   }
 
@@ -327,11 +403,34 @@ protected:
   float WinH() const override { return 600.f; }
 
   /* --- model ------------------------------------------------------------- */
-  struct P { unsigned rank = 0, index = 0; bool init = false; bool sep = false; unsigned count = 0;
-             std::string tag, name, engine; bool fav = false; };
-  struct U { int slot = 0; bool used = false, fav = false;
-             std::string tag, name, engine; };
-  struct B { int bay = 0; bool isFm = true; std::string tag, name, engine; };
+  struct P
+  {
+    unsigned rank = 0, index = 0;
+    bool init = false;
+    bool sep = false;
+    unsigned count = 0;
+    std::string tag, name, engine, badge;
+    badge::Kind kind = badge::Kind::Other;
+    bool isFmx = false;
+    bool fav = false;
+  };
+  struct U
+  {
+    int slot = 0;
+    bool used = false, fav = false;
+    std::string tag, name, engine, badge;
+    badge::Kind kind = badge::Kind::Other;
+    bool isFmx = false;
+  };
+  struct B
+  {
+    int bay = 0;
+    bool isFm = true;
+    bool isFmx = false;
+    bool dx7Exportable = false;
+    std::string tag, name, engine, badge;
+    badge::Kind kind = badge::Kind::Other;
+  };
 
   void OnOpened() override { Rebuild(); }
 
@@ -349,6 +448,7 @@ protected:
     mBays.clear();
 
     unsigned pn = 0;
+    bool anyPresetEmitted = false;
     for (unsigned rank = 0; rank < (unsigned) skdesk::kNumEngines; ++rank)
     {
       const char* en = sk_host_engine_name(rank);
@@ -356,17 +456,8 @@ protected:
       const unsigned n = sk_host_engine_factory_count(rank);
       if (n == 0)
         continue;
-      /* P11: a per-engine separator so the list reads as engine families, not one flat run. */
-      if (pn > 0)
-      {
-        P s;
-        s.sep = true;
-        s.rank = rank;
-        s.count = n;
-        s.engine = engName;
-        s.name = engName;
-        mPresets.push_back(std::move(s));
-      }
+
+      std::vector<P> engRows;
       /* INIT row: the engine's defaults + first preset (TOOLS > INIT). */
       {
         P r;
@@ -378,7 +469,19 @@ protected:
         r.tag = tag;
         r.name = "INIT";
         r.engine = engName;
-        mPresets.push_back(std::move(r));
+        if (engName == "FM6" || engName == "FM")
+        {
+          r.badge = "FM";
+          r.kind = badge::Kind::Fm;
+          r.isFmx = false;
+        }
+        else
+        {
+          r.badge = engName;
+          r.kind = badge::Kind::Other;
+        }
+        if (badge::MatchesFilter(mFmFilter, r.kind))
+          engRows.push_back(std::move(r));
       }
       for (unsigned i = 0; i < n; ++i)
       {
@@ -393,8 +496,52 @@ protected:
         r.name = nm && nm[0] ? nm : "—";
         r.engine = engName;
         r.fav = sk_host_engine_factory_fav(rank, i) != 0;
-        mPresets.push_back(std::move(r));
+
+        const bool fmx = sk_host_engine_preset_is_fmx((int) rank, (int) i) != 0;
+        const char* hostBadge = sk_host_engine_preset_badge((int) rank, (int) i);
+        r.isFmx = fmx;
+        if (fmx)
+        {
+          r.badge = "FM-X";
+          r.kind = badge::Kind::Fmx;
+        }
+        else if (hostBadge && hostBadge[0])
+        {
+          r.badge = hostBadge;
+          r.kind = badge::Classify(hostBadge);
+        }
+        else if (engName == "FM6" || engName == "FM")
+        {
+          r.badge = "FM";
+          r.kind = badge::Kind::Fm;
+        }
+        else
+        {
+          r.badge = engName;
+          r.kind = badge::Kind::Other;
+        }
+
+        if (badge::MatchesFilter(mFmFilter, r.kind))
+          engRows.push_back(std::move(r));
       }
+
+      if (engRows.empty())
+        continue;
+
+      /* P11: a per-engine separator so the list reads as engine families, not one flat run. */
+      if (anyPresetEmitted)
+      {
+        P s;
+        s.sep = true;
+        s.rank = rank;
+        s.count = (unsigned) engRows.size();
+        s.engine = engName;
+        s.name = engName;
+        mPresets.push_back(std::move(s));
+      }
+      anyPresetEmitted = true;
+      for (auto& r : engRows)
+        mPresets.push_back(std::move(r));
     }
 
     /* The firmware's 100 user slots (core.h UP_SLOTS). */
@@ -412,27 +559,68 @@ protected:
       const char* en = r.used ? sk_host_user_engine_name((uint32_t) slot) : "";
       r.engine = en && en[0] ? en : "";
       r.fav = r.used && sk_host_user_fav((uint32_t) slot) != 0;
-      mUsers.push_back(std::move(r));
+
+      if (r.used)
+      {
+        const bool fmx = sk_host_user_is_fmx(slot) != 0;
+        const char* ub = sk_host_user_badge(slot);
+        r.isFmx = fmx;
+        if (fmx)
+        {
+          r.badge = "FM-X";
+          r.kind = badge::Kind::Fmx;
+        }
+        else if (ub && ub[0])
+        {
+          r.badge = ub;
+          r.kind = badge::Classify(ub);
+        }
+        else if (r.engine == "FM6" || r.engine == "FM")
+        {
+          r.badge = "FM";
+          r.kind = badge::Kind::Fm;
+        }
+        else
+        {
+          r.badge = r.engine;
+          r.kind = badge::Kind::Other;
+        }
+      }
+
+      if (mFmFilter == badge::FmFilter::All || (r.used && badge::MatchesFilter(mFmFilter, r.kind)))
+        mUsers.push_back(std::move(r));
     }
 
     if (mBay)
     {
-      int fm = 0, va = 0;
+      int fm = 0, fmx = 0, va = 0;
       const auto& rows = mBay->Rows();
       for (size_t i = 0; i < rows.size(); ++i)
       {
+        const BayRow& src = rows[i];
         B r;
         r.bay = (int) i;
-        r.isFm = rows[i].engine == "FM6";
+        const char* dispBadge = src.DisplayBadge();
+        r.isFmx = (src.fmKind == FmPatchKind::MontageFmx) || (badge::Classify(dispBadge) == badge::Kind::Fmx);
+        r.dx7Exportable = src.IsDx7Exportable();
+        r.kind = r.isFmx ? badge::Kind::Fmx
+                         : (r.dx7Exportable ? badge::Kind::Fm : badge::Classify(dispBadge));
+        r.isFm = r.dx7Exportable || r.kind == badge::Kind::Fm;
+        r.badge = (dispBadge && dispBadge[0]) ? dispBadge : src.engine;
+
         char tag[12];
-        if (r.isFm)
+        if (r.isFmx)
+          std::snprintf(tag, sizeof tag, "I-FX%02d", ++fmx);
+        else if (r.isFm)
           std::snprintf(tag, sizeof tag, "I-FM%02d", ++fm);
         else
           std::snprintf(tag, sizeof tag, "I-V%02d", ++va);
         r.tag = tag;
-        r.name = rows[i].name;
-        r.engine = rows[i].engine;
-        mBays.push_back(std::move(r));
+        r.name = src.name;
+        r.engine = src.engine;
+
+        if (badge::MatchesFilter(mFmFilter, r.kind))
+          mBays.push_back(std::move(r));
       }
     }
 
@@ -459,13 +647,26 @@ public:
   }
 
   /* P11: the window is recreated when the desk rebuilds after a load; carry the
-   * view (scroll + selection) across that recreation so rapid patch diving does
+   * view (scroll + selection + FM filter) across that recreation so rapid patch diving does
    * not snap the list back to the top. */
   int SelCol() const { return mSelCol; }
   int SelRow() const { return mSelRow; }
-  float Scroll(int c) const { return (c >= 0 && c < 3) ? mScroll[c] : 0.f; }
-  void RestoreView(int col, int row, const float scroll[3])
+  int SelectedBayIndex() const
   {
+    if (mSelCol != 2 || mSelRow < 0 || mSelRow >= (int) mBays.size())
+      return -1;
+    return mBays[(size_t) mSelRow].bay;
+  }
+  badge::FmFilter Filter() const { return mFmFilter; }
+  float Scroll(int c) const { return (c >= 0 && c < 3) ? mScroll[c] : 0.f; }
+  void RestoreView(int col, int row, const float scroll[3],
+                   badge::FmFilter filter = badge::FmFilter::All)
+  {
+    if (mFmFilter != filter)
+    {
+      mFmFilter = filter;
+      Rebuild();
+    }
     mSelCol = std::max(0, std::min(col, 2));
     mSelRow = std::max(0, std::min(row, std::max(0, ColCount(mSelCol) - 1)));
     for (int c = 0; c < 3; ++c)
@@ -481,6 +682,7 @@ protected:
     auto mix = [&h](uint32_t v) { h = (h ^ v) * 16777619u; };
     auto str = [&mix](const char* s) { for (const char* p = s; p && *p; ++p) mix((uint8_t) *p); };
     mix((uint32_t) (sk_host_favorites_filter() != 0));
+    mix((uint32_t) mFmFilter);
     const int n = sk_host_user_slot_count();
     mix((uint32_t) n);
     for (int s = 0; s < n; ++s)
@@ -490,11 +692,15 @@ protected:
       if (!used)
         continue;
       mix((uint32_t) sk_host_user_fav((uint32_t) s));
+      mix((uint32_t) (sk_host_user_is_fmx(s) != 0));
+      str(sk_host_user_badge(s));
       str(sk_host_user_name((uint32_t) s));
       str(sk_host_user_engine_name((uint32_t) s));
     }
     for (uint32_t t = 0; t < 4; ++t)
       mix((uint32_t) (sk_host_trk_user_slot(t) + 1));
+    if (mBay)
+      mix((uint32_t) mBay->Rows().size());
     return h;
   }
 
@@ -567,17 +773,45 @@ protected:
   void DrawBody(IGraphics& g) override
   {
     const bool fav = sk_host_favorites_filter() != 0;
-    mFavBtn = mTop.GetFromLeft(150.f).GetPadded(-1.f);
+    mFavBtn = mTop.GetFromLeft(138.f).GetPadded(-1.f);
     g.FillRoundRect(skmint::kWell, mFavBtn, 4.f);
     g.DrawRoundRect(IColor(70, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B), mFavBtn, 4.f, 0, 1.f);
-    g.DrawText(IText(12.f, skmint::kInk, skmint::kFont, EAlign::Center, EVAlign::Middle),
-               fav ? "PRESETS: FAVORITES" : "PRESETS: ALL", mFavBtn);
+    g.DrawText(IText(11.5f, skmint::kInk, skmint::kFont, EAlign::Center, EVAlign::Middle),
+               fav ? "PRESETS: FAV" : "PRESETS: ALL", mFavBtn);
+
+    /* FM filter pill: [ ALL | FM | FM-X ] */
+    const IRECT fmPill(mFavBtn.R + 8.f, mTop.T + 1.f, mFavBtn.R + 152.f, mTop.B - 1.f);
+    g.FillRoundRect(skmint::kWell, fmPill, 4.f);
+    g.DrawRoundRect(IColor(80, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B), fmPill, 4.f, 0, 1.f);
+    static const char* kFmLabels[3] = {"ALL", "FM", "FM-X"};
+    for (int s = 0; s < 3; ++s)
+    {
+      const float sw = fmPill.W() / 3.f;
+      mFmSeg[s] = IRECT(fmPill.L + sw * (float) s, fmPill.T, fmPill.L + sw * (float) (s + 1), fmPill.B);
+      const bool active = ((int) mFmFilter == s);
+      if (active)
+      {
+        const IColor fill = (s == 1) ? badge::kFmFill : (s == 2) ? badge::kFmxFill : skmint::kTheme;
+        const IColor brd = (s == 1) ? badge::kFmBorder : (s == 2) ? badge::kFmxBorder : skmint::kTheme;
+        const IColor txt = (s == 1) ? badge::kFmText : (s == 2) ? badge::kFmxText : skmint::InkOn(skmint::kTheme);
+        g.FillRoundRect(fill, mFmSeg[s].GetPadded(-1.f), 3.f);
+        g.DrawRoundRect(brd, mFmSeg[s].GetPadded(-1.f), 3.f, 0, 1.f);
+        g.DrawText(IText(10.5f, txt, skmint::kFont, EAlign::Center, EVAlign::Middle),
+                   kFmLabels[s], mFmSeg[s]);
+      }
+      else
+      {
+        g.DrawText(IText(10.5f, skmint::kText, skmint::kFont, EAlign::Center, EVAlign::Middle),
+                   kFmLabels[s], mFmSeg[s]);
+      }
+    }
+
     g.DrawText(IText(11.f, skmint::kText, skmint::kFont, EAlign::Near, EVAlign::Middle),
-               "drag P⋯ / I-⋯ onto a U⋯ slot to save · double-click to load",
-               mTop.GetReducedFromLeft(160.f));
+               "drag P⋯/I-⋯ onto U⋯ · dbl-click load · right-click export",
+               IRECT(fmPill.R + 10.f, mTop.T, mTop.R, mTop.B));
 
     static const char* kHdr[3] = {"PRESETS", "USER", "IMPORTS"};
-    static const char* kSub[3] = {"Pxx  INIT + factory", "Uxx  NOR slots", "I-FMxx / I-Vxx"};
+    static const char* kSub[3] = {"Pxx  INIT + factory", "Uxx  NOR slots", "I-FM / I-FX / I-V"};
     for (int c = 0; c < 3; ++c)
     {
       g.FillRoundRect(skmint::kTheme, mColHdr[c], 4.f);
@@ -587,25 +821,25 @@ protected:
                  kSub[c], mColHdr[c].GetPadded(-6.f));
     }
 
-    if (fav)
-      DrawCol(g, 0, true);
-    else
-      DrawCol(g, 0, false);
+    DrawCol(g, 0, fav);
     DrawCol(g, 1, false);
     DrawCol(g, 2, false);
 
-    DrawButtons(g, mBtnRow, {"Load to Synth", "Save to User", "Load DX7/Virus TI"});
+    DrawButtons(g, mBtnRow, {"Load to Synth", "Save to User", "Load DX7/Virus/Montage", "Import Montage FM-X"});
     DrawCtx(g);
   }
 
-  /* --- context menu (P11) ------------------------------------------------ */
+  /* --- context menu (P11 + FM/FM-X export gating) ------------------------ */
   enum CtxAction
   {
     kCtxExportSkp = 0,
     kCtxExportDx7,
+    kCtxConvertFmxToDx7,
+    kCtxExportFmx,
     kCtxExportVirus,
     kCtxExportBank,
     kCtxImport,
+    kCtxImportMontage,
   };
 
   struct CtxItem
@@ -614,6 +848,17 @@ protected:
     bool enabled = false;
     int action = kCtxExportSkp;
   };
+
+  badge::Kind FocusedKind() const
+  {
+    if (!RowValid(mSelCol, mSelRow))
+      return badge::Kind::Other;
+    if (mSelCol == 0)
+      return mPresets[(size_t) mSelRow].kind;
+    if (mSelCol == 1)
+      return mUsers[(size_t) mSelRow].used ? mUsers[(size_t) mSelRow].kind : badge::Kind::Other;
+    return mBays[(size_t) mSelRow].kind;
+  }
 
   void DrawCtx(IGraphics& g)
   {
@@ -628,7 +873,7 @@ protected:
     l = std::max(l, mIn.L);
     t = std::max(t, mIn.T);
     mCtxBox = IRECT(l, t, l + kCtxW, t + h);
-    g.FillRoundRect(IColor(245, skmint::kBg.R, skmint::kBg.G, skmint::kBg.B), mCtxBox, 5.f);
+    g.FillRoundRect(IColor(248, skmint::kBg.R, skmint::kBg.G, skmint::kBg.B), mCtxBox, 5.f);
     g.DrawRoundRect(skmint::kTheme, mCtxBox, 5.f, 0, 1.f);
     mCtxHits.clear();
     for (size_t i = 0; i < mCtxItems.size(); ++i)
@@ -637,9 +882,10 @@ protected:
                     mCtxBox.T + (float) (i + 1) * kCtxRowH);
       mCtxHits.push_back(r);
       const CtxItem& it = mCtxItems[i];
-      if (!it.enabled)
-        continue;
-      g.DrawText(IText(11.f, skmint::kInk, skmint::kFont, EAlign::Near, EVAlign::Middle),
+      const IColor col = it.enabled
+        ? skmint::kInk
+        : IColor(115, skmint::kText.R, skmint::kText.G, skmint::kText.B);
+      g.DrawText(IText(11.f, col, skmint::kFont, EAlign::Near, EVAlign::Middle),
                  it.label.c_str(), r.GetPadded(-8.f));
     }
   }
@@ -672,16 +918,30 @@ protected:
   void BuildCtx()
   {
     const bool row = RowValid(mSelCol, mSelRow);
-    const bool bayFm = row && mSelCol == 2 && mBays[(size_t) mSelRow].isFm;
-    const bool bayVa = row && mSelCol == 2 && !mBays[(size_t) mSelRow].isFm;
-    const bool program = row && mSelCol != 2; /* bay rows carry a dump, not 91 params */
+    const badge::Kind k = FocusedKind();
+    const bool canDx7 = row && badge::IsDx7Exportable(k) && mBay != nullptr;
+    const bool isFmx = row && badge::IsFmxExportable(k);
+    const bool canFmx = isFmx && mBay != nullptr;
+    const bool bayVa = row && mSelCol == 2 && !mBays[(size_t) mSelRow].isFm && !mBays[(size_t) mSelRow].isFmx;
+    const bool userUsed = (mSelCol != 1) || (row && mUsers[(size_t) mSelRow].used);
+    const bool program = row && mSelCol != 2 && userUsed && k == badge::Kind::Other;
 
     mCtxItems.clear();
     mCtxItems.push_back({"Export program · StudioKEYS (.skp)", program, kCtxExportSkp});
-    mCtxItems.push_back({"Export program · DX7 (.syx)", bayFm, kCtxExportDx7});
+    if (isFmx)
+    {
+      mCtxItems.push_back({"DX7 Export N/A (FM-X)", false, kCtxExportDx7});
+      mCtxItems.push_back({"Convert FM-X -> FM (DX7)…", mOnConvertFmx != nullptr, kCtxConvertFmxToDx7});
+    }
+    else
+    {
+      mCtxItems.push_back({"Export DX7 (.syx)", canDx7, kCtxExportDx7});
+    }
+    mCtxItems.push_back({"Export FM-X (.fmx)", canFmx, kCtxExportFmx});
     mCtxItems.push_back({"Export program · Virus TI (.syx)", bayVa, kCtxExportVirus});
     mCtxItems.push_back({"Export USER bank · StudioKEYS (.skp)", AnyUserSlot(), kCtxExportBank});
-    mCtxItems.push_back({"Import .skp / .syx…", mBay != nullptr, kCtxImport});
+    mCtxItems.push_back({"Import .skp / .syx / Montage…", mBay != nullptr, kCtxImport});
+    mCtxItems.push_back({"Import Montage FM-X…", mOnOpenMontage != nullptr, kCtxImportMontage});
   }
 
   bool RowValid(int col, int row) const
@@ -697,8 +957,9 @@ protected:
 
   bool AnyUserSlot() const
   {
-    for (const auto& u : mUsers)
-      if (u.used)
+    const int n = sk_host_user_slot_count();
+    for (int s = 0; s < n; ++s)
+      if (sk_host_user_used((uint32_t) s))
         return true;
     return false;
   }
@@ -745,10 +1006,16 @@ protected:
     switch (action)
     {
       case kCtxExportSkp: ExportProgramSkp(); break;
-      case kCtxExportDx7: ExportBayDump(true); break;
+      case kCtxExportDx7: ExportDx7Syx(); break;
+      case kCtxConvertFmxToDx7: ConvertFocusedFmxToDx7(); break;
+      case kCtxExportFmx: ExportFmxFile(); break;
       case kCtxExportVirus: ExportBayDump(false); break;
       case kCtxExportBank: ExportBankSkp(); break;
       case kCtxImport: ImportFromFile(true); break;
+      case kCtxImportMontage:
+        if (mOnOpenMontage)
+          mOnOpenMontage({});
+        break;
       default: break;
     }
     SetDirty(false);
@@ -782,17 +1049,25 @@ protected:
   void ExportBankSkp()
   {
     std::vector<skpg::Program> list;
-    for (const auto& u : mUsers)
+    const int nus = sk_host_user_slot_count();
+    for (int slot = 0; slot < nus; ++slot)
     {
-      if (!u.used || u.engine == "FM6")
-        continue; /* FM6 slots leave as a DX7 bulk; their params alone are not the sound */
+      if (!sk_host_user_used((uint32_t) slot))
+        continue;
+      if (sk_host_user_is_fmx(slot))
+        continue;
+      const char* en = sk_host_user_engine_name((uint32_t) slot);
+      const std::string eng = en ? en : "";
+      if (eng == "FM6" || eng == "FM" || eng == "FM-X")
+        continue; /* FM / FM-X slots export as DX7 .syx or FM-X .fmx */
       int16_t v[skpg::kMaxParams] {};
-      const int n = sk_host_user_values((uint32_t) u.slot, v, (uint32_t) skpg::kMaxParams);
+      const int n = sk_host_user_values((uint32_t) slot, v, (uint32_t) skpg::kMaxParams);
       if (n <= 0)
         continue;
       skpg::Program p;
-      p.engine = u.engine;
-      p.name = u.name;
+      p.engine = eng;
+      const char* nm = sk_host_user_name((uint32_t) slot);
+      p.name = nm ? nm : "";
       p.values.assign(v, v + n);
       list.push_back(std::move(p));
     }
@@ -804,19 +1079,172 @@ protected:
     skpg::WriteFile(path, list);
   }
 
+  /* Export any FM (DX7-compatible) patch across PRESETS, USER, or IMPORTS as a
+   * standard DX7 single-voice SysEx (.syx). Refuses FM-X patches. */
+  void ExportDx7Syx()
+  {
+    if (!mBay || !RowValid(mSelCol, mSelRow))
+      return;
+    if (!badge::IsDx7Exportable(FocusedKind()))
+      return;
+
+    uint8_t packed[128] {};
+    bool havePacked = false;
+    std::string suggested = "dx7_voice";
+
+    if (mSelCol == 0)
+    {
+      const P& p = mPresets[(size_t) mSelRow];
+      if (p.isFmx)
+        return;
+      suggested = p.name.empty() ? "dx7_preset" : p.name;
+      if (p.init)
+      {
+        if (sk_host_engine_preset_get_fm6_packed((int) p.rank, -1, packed) > 0)
+          havePacked = true;
+        else
+        {
+          std::memcpy(packed, skimport::kFm6Init, 128);
+          havePacked = true;
+        }
+      }
+      else
+      {
+        havePacked = sk_host_engine_preset_get_fm6_packed((int) p.rank, (int) p.index, packed) > 0;
+      }
+    }
+    else if (mSelCol == 1)
+    {
+      const U& u = mUsers[(size_t) mSelRow];
+      if (!u.used || u.isFmx || sk_host_user_is_fmx(u.slot))
+        return;
+      suggested = u.name.empty() ? u.tag : u.name;
+      havePacked = sk_host_user_get_fm6_packed(u.slot, packed) > 0;
+    }
+    else if (mSelCol == 2)
+    {
+      const int bayIdx = mBays[(size_t) mSelRow].bay;
+      if (bayIdx < 0 || (size_t) bayIdx >= mBay->Rows().size())
+        return;
+      const BayRow& r = mBay->Rows()[(size_t) bayIdx];
+      if (!r.IsDx7Exportable() || r.converted.size() < 128)
+        return;
+      suggested = r.name.empty() ? "dx7_import" : r.name;
+      std::memcpy(packed, r.converted.data(), 128);
+      havePacked = true;
+    }
+
+    if (!havePacked)
+      return;
+    const std::vector<uint8_t> data = mBay->ExportDx7PackedVoice(packed);
+    if (data.empty())
+      return;
+    const std::string path = SavePath(suggested + ".syx", "syx");
+    if (path.empty())
+      return;
+    std::ofstream f(path, std::ios::binary);
+    if (f)
+      f.write((const char*) data.data(), (std::streamsize) data.size());
+  }
+
+  /* Extract the focused FM-X patch across PRESETS, USER, or IMPORTS. */
+  bool ExtractFocusedFmxPatch(fmx_patch_t& patch, std::string* suggestedOut = nullptr)
+  {
+    if (!RowValid(mSelCol, mSelRow))
+      return false;
+    if (!badge::IsFmxExportable(FocusedKind()))
+      return false;
+
+    patch = fmx_patch_t {};
+    bool havePatch = false;
+    std::string suggested = "fmx_patch";
+
+    if (mSelCol == 0)
+    {
+      const P& p = mPresets[(size_t) mSelRow];
+      if (!p.isFmx)
+        return false;
+      suggested = p.name.empty() ? "fmx_preset" : p.name;
+      if (sk_host_engine_factory_apply(p.rank, p.index) != 0)
+      {
+        if (mOnLoaded)
+          mOnLoaded();
+        havePatch = sk_host_fmx_get_patch(&patch, sizeof(patch)) >= (int) sizeof(patch);
+      }
+    }
+    else if (mSelCol == 1)
+    {
+      const U& u = mUsers[(size_t) mSelRow];
+      if (!u.used || !u.isFmx)
+        return false;
+      suggested = u.name.empty() ? u.tag : u.name;
+      havePatch = sk_host_user_get_fmx(u.slot, &patch, sizeof(patch)) >= (int) sizeof(patch);
+    }
+    else if (mSelCol == 2)
+    {
+      if (!mBay)
+        return false;
+      const int bayIdx = mBays[(size_t) mSelRow].bay;
+      if (bayIdx < 0 || (size_t) bayIdx >= mBay->Rows().size())
+        return false;
+      const BayRow& r = mBay->Rows()[(size_t) bayIdx];
+      if (r.fmKind != FmPatchKind::MontageFmx || r.fmxBlob.size() < sizeof(fmx_patch_t))
+        return false;
+      suggested = r.name.empty() ? "fmx_import" : r.name;
+      std::memcpy(&patch, r.fmxBlob.data(), sizeof(fmx_patch_t));
+      havePatch = true;
+    }
+
+    if (havePatch && suggestedOut)
+      *suggestedOut = suggested;
+    return havePatch;
+  }
+
+  /* Open the FM-X -> FM (DX7) conversion advisor for the focused FM-X patch. */
+  void ConvertFocusedFmxToDx7()
+  {
+    if (!mOnConvertFmx)
+      return;
+    fmx_patch_t patch {};
+    if (!ExtractFocusedFmxPatch(patch))
+      return;
+    mOnConvertFmx(patch);
+  }
+
+  /* Export any FM-X patch across PRESETS, USER, or IMPORTS as an FM-X patch file (.fmx). */
+  void ExportFmxFile()
+  {
+    if (!mBay)
+      return;
+    fmx_patch_t patch {};
+    std::string suggested;
+    if (!ExtractFocusedFmxPatch(patch, &suggested))
+      return;
+    const std::vector<uint8_t> data = mBay->ExportFmxPatch(patch);
+    if (data.empty())
+      return;
+    const std::string path = SavePath(suggested + ".fmx", "fmx");
+    if (path.empty())
+      return;
+    std::ofstream f(path, std::ios::binary);
+    if (f)
+      f.write((const char*) data.data(), (std::streamsize) data.size());
+  }
+
   void ExportBayDump(bool dx7)
   {
+    if (dx7)
+    {
+      ExportDx7Syx();
+      return;
+    }
     if (!mBay || mSelCol != 2 || !RowValid(2, mSelRow))
       return;
     const int bayIdx = mBays[(size_t) mSelRow].bay;
     if (bayIdx < 0 || (size_t) bayIdx >= mBay->Rows().size())
       return;
     const BayRow& r = mBay->Rows()[(size_t) bayIdx];
-    std::vector<uint8_t> data;
-    if (dx7)
-      data = mBay->ExportDx7Voice(mBay->StoreRow((size_t) bayIdx, LibKind::HardwareReady));
-    else
-      data = mBay->ExportVirus(mBay->StoreRow((size_t) bayIdx, LibKind::VstOnly));
+    const std::vector<uint8_t> data = mBay->ExportVirus(mBay->StoreRow((size_t) bayIdx, LibKind::VstOnly));
     if (data.empty())
       return;
     const std::string path = SavePath((r.name.empty() ? std::string("program") : r.name) + ".syx",
@@ -827,7 +1255,6 @@ protected:
     if (f)
       f.write((const char*) data.data(), (std::streamsize) data.size());
   }
-
 
   void DrawCol(IGraphics& g, int c, bool /*fav*/)
   {
@@ -857,40 +1284,63 @@ protected:
         g.FillRect(IColor(60, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B), r);
 
       std::string tag, name, eng;
+      badge::Kind kind = badge::Kind::Other;
       bool fav2 = false, dim = false, cur = false;
       if (c == 0)
       {
         const P& p = mPresets[(size_t) i];
-        tag = p.tag; name = p.name; eng = p.engine; fav2 = p.fav;
+        tag = p.tag; name = p.name; eng = p.badge; kind = p.kind; fav2 = p.fav;
         cur = !p.init && sk_host_sel_user_slot() < 0 && sk_host_sel_engine_rank() == p.rank
               && sk_host_sel_preset() == (int) sk_host_engine_factory_preset(p.rank, p.index);
       }
       else if (c == 1)
       {
         const U& u = mUsers[(size_t) i];
-        tag = u.tag; name = u.name; eng = u.engine; fav2 = u.fav;
+        tag = u.tag; name = u.name; eng = u.badge; kind = u.kind; fav2 = u.fav;
         dim = !u.used;
         cur = sk_host_sel_user_slot() == u.slot;
       }
       else
       {
         const B& b = mBays[(size_t) i];
-        tag = b.tag; name = b.name; eng = b.engine;
+        tag = b.tag; name = b.name; eng = b.badge; kind = b.kind;
       }
 
       const IColor tc = sel ? skmint::InkOn(skmint::kTheme) : (dim ? skmint::kWell : skmint::kTheme);
       const IColor nc = sel ? skmint::InkOn(skmint::kTheme) : (dim ? skmint::kWell : skmint::kText);
-      const IRECT inner = r.GetPadded(-4.f);
-      const IRECT tagR = inner.GetFromLeft(48.f);
-      const IRECT engR = inner.GetFromRight(46.f);
+      const IRECT inner = r.GetPadded(-3.f);
+      const IRECT tagR = inner.GetFromLeft(50.f);
       const std::string tagTxt = std::string(cur ? "*" : "") + tag;
-      const std::string engTxt = std::string(fav2 ? "*" : "") + eng;
-      g.DrawText(IText(13.f, cur ? skmint::kAccent : tc, skmint::kFont, EAlign::Near, EVAlign::Middle),
+      g.DrawText(IText(12.5f, cur ? skmint::kAccent : tc, skmint::kFont, EAlign::Near, EVAlign::Middle),
                  tagTxt.c_str(), tagR);
-      g.DrawText(IText(13.f, nc, skmint::kFont, EAlign::Near, EVAlign::Middle), name.c_str(),
-                 inner.GetReducedFromLeft(50.f).GetReducedFromRight(50.f));
-      g.DrawText(IText(12.f, sel ? skmint::kInk : skmint::kTheme, skmint::kFont, EAlign::Far, EVAlign::Middle),
-                 engTxt.c_str(), engR);
+
+      float rightReserved = 50.f;
+      if (!dim && (kind == badge::Kind::Fm || kind == badge::Kind::Fmx))
+      {
+        const float pillW = (kind == badge::Kind::Fmx) ? 42.f : 30.f;
+        const float pillH = 15.f;
+        const float py = inner.MH() - pillH * 0.5f;
+        const IRECT pillR(inner.R - pillW, py, inner.R, py + pillH);
+        badge::DrawPill(g, pillR, kind);
+        rightReserved = pillW + 4.f;
+        if (fav2)
+        {
+          const IRECT favR(pillR.L - 12.f, inner.T, pillR.L - 2.f, inner.B);
+          g.DrawText(IText(12.f, skmint::kAccent, skmint::kFont, EAlign::Far, EVAlign::Middle),
+                     "*", favR);
+          rightReserved += 12.f;
+        }
+      }
+      else
+      {
+        const IRECT engR = inner.GetFromRight(46.f);
+        const std::string engTxt = std::string(fav2 ? "*" : "") + eng;
+        g.DrawText(IText(11.5f, sel ? skmint::kInk : skmint::kTheme, skmint::kFont, EAlign::Far, EVAlign::Middle),
+                   engTxt.c_str(), engR);
+      }
+
+      const IRECT nameR(tagR.R + 2.f, inner.T, inner.R - rightReserved, inner.B);
+      g.DrawText(IText(12.5f, nc, skmint::kFont, EAlign::Near, EVAlign::Middle), name.c_str(), nameR);
     });
 
     if (n == 0)
@@ -907,9 +1357,13 @@ protected:
     {
       const IRECT p = IRECT(row.L + bw * i, row.T, row.L + bw * (i + 1), row.B).GetPadded(-2.f);
       mBtnHits.push_back(p);
-      g.FillRoundRect(skmint::kWell, p, 4.f);
-      g.DrawRoundRect(IColor(70, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B), p, 4.f, 0, 1.f);
-      g.DrawText(IText(11.f, skmint::kInk, skmint::kFont, EAlign::Center, EVAlign::Middle),
+      const bool isMontage = (i == 3);
+      g.FillRoundRect(isMontage ? badge::kFmxFill : skmint::kWell, p, 4.f);
+      g.DrawRoundRect(isMontage ? badge::kFmxBorder
+                                : IColor(70, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B),
+                      p, 4.f, 0, 1.f);
+      g.DrawText(IText(11.f, isMontage ? badge::kFmxText : skmint::kInk, skmint::kFont,
+                       EAlign::Center, EVAlign::Middle),
                  labels[(size_t) i].c_str(), p);
     }
   }
@@ -951,6 +1405,23 @@ protected:
       mSelRow = 0;
       SetDirty(false);
       return;
+    }
+
+    for (int s = 0; s < 3; ++s)
+    {
+      if (mFmSeg[s].Contains(x, y))
+      {
+        const badge::FmFilter next = (badge::FmFilter) s;
+        if (mFmFilter != next)
+        {
+          mFmFilter = next;
+          Rebuild();
+          mScroll[0] = mScroll[1] = mScroll[2] = 0.f;
+          mSelRow = 0;
+        }
+        SetDirty(false);
+        return;
+      }
     }
 
     if (HitButton(x, y) >= 0)
@@ -1061,7 +1532,13 @@ protected:
     if (!mBay || bayIdx < 0 || (size_t) bayIdx >= mBay->Rows().size())
       return false;
     const BayRow& r = mBay->Rows()[(size_t) bayIdx];
-    if (r.engine == "FM6")
+    if (r.fmKind == FmPatchKind::MontageFmx)
+    {
+      if (r.fmxBlob.size() < sizeof(fmx_patch_t))
+        return false;
+      return sk_host_fmx_set_patch(r.fmxBlob.data(), r.fmxBlob.size()) != 0;
+    }
+    if (r.fmKind == FmPatchKind::Dx7Fm || r.engine == "FM6" || r.engine == "FM")
       return sk_host_load_fm6_packed(r.converted.data(), (uint32_t) r.converted.size()) != 0;
     if (r.tiPage.size() == 256u && sk_host_infekt_load_patch(r.tiPage.data(), 256u))
       return true;
@@ -1085,7 +1562,16 @@ protected:
         return;
       if (p.init ? sk_host_engine_init(p.rank) : sk_host_engine_factory_apply(p.rank, p.index))
       {
-        ok = sk_host_user_save((uint32_t) slot) != 0;
+        if (p.isFmx)
+        {
+          fmx_patch_t patch {};
+          if (sk_host_fmx_get_patch(&patch, sizeof(patch)) >= (int) sizeof(patch))
+            ok = sk_host_user_save_fmx(slot, p.name.c_str(), &patch, sizeof(patch)) != 0;
+        }
+        else
+        {
+          ok = sk_host_user_save((uint32_t) slot) != 0;
+        }
         if (mOnLoaded)
           mOnLoaded(); /* the source sound is now on the track: swap the desk */
       }
@@ -1098,7 +1584,12 @@ protected:
       if (bayIdx < 0 || (size_t) bayIdx >= mBay->Rows().size())
         return;
       const BayRow& r = mBay->Rows()[(size_t) bayIdx];
-      if (r.engine == "FM6")
+      if (r.fmKind == FmPatchKind::MontageFmx)
+      {
+        if (r.fmxBlob.size() >= sizeof(fmx_patch_t))
+          ok = sk_host_user_save_fmx(slot, r.name.c_str(), r.fmxBlob.data(), r.fmxBlob.size()) != 0;
+      }
+      else if (r.fmKind == FmPatchKind::Dx7Fm || r.engine == "FM6" || r.engine == "FM")
       {
         ok = sk_host_user_save_sound((uint32_t) slot, 1, r.converted.data(), nullptr,
                                      (uint32_t) r.converted.size(), r.name.c_str()) != 0;
@@ -1119,12 +1610,17 @@ protected:
       if (mOnChanged)
         mOnChanged();
       mSelCol = 1;
-      mSelRow = userRow;
+      for (int i = 0; i < (int) mUsers.size(); ++i)
+        if (mUsers[(size_t) i].slot == slot)
+        {
+          mSelRow = i;
+          break;
+        }
       SetDirty(false);
     }
   }
 
-  /* Toolbar: 0 Load to Synth, 1 Save to User, 2 Load DX7/Virus TI (auto-detect).
+  /* Toolbar: 0 Load to Synth, 1 Save to User, 2 Load DX7/Virus/Montage, 3 Import Montage FM-X.
    * Close is drawn by SkWindow. */
   void OnBodyButtons(float x, float y)
   {
@@ -1132,7 +1628,11 @@ protected:
     {
       case 0: LoadFocused(); break;
       case 1: SaveFocusedToUser(); break;
-      case 2: ImportFromFile(true); break;   /* auto-detect: DX7 first, then Virus */
+      case 2: ImportFromFile(true); break;   /* auto-detect: Montage, SKP, DX7, Virus */
+      case 3:
+        if (mOnOpenMontage)
+          mOnOpenMontage({});
+        break;
       default: break;
     }
     SetDirty(false);
@@ -1140,9 +1640,10 @@ protected:
 
   int FirstFreeUserSlot() const
   {
-    for (const auto& u : mUsers)
-      if (!u.used)
-        return u.slot;
+    const int nus = std::max(1, sk_host_user_slot_count());
+    for (int s = 0; s < nus; ++s)
+      if (!sk_host_user_used((uint32_t) s))
+        return s;
     return 0;
   }
 
@@ -1162,7 +1663,16 @@ protected:
         return;
       if (p.init ? sk_host_engine_init(p.rank) : sk_host_engine_factory_apply(p.rank, p.index))
       {
-        ok = sk_host_user_save((uint32_t) slot) != 0;
+        if (p.isFmx)
+        {
+          fmx_patch_t patch {};
+          if (sk_host_fmx_get_patch(&patch, sizeof(patch)) >= (int) sizeof(patch))
+            ok = sk_host_user_save_fmx(slot, p.name.c_str(), &patch, sizeof(patch)) != 0;
+        }
+        else
+        {
+          ok = sk_host_user_save((uint32_t) slot) != 0;
+        }
         if (mOnLoaded)
           mOnLoaded();
       }
@@ -1173,9 +1683,16 @@ protected:
       if (bayIdx >= 0 && (size_t) bayIdx < mBay->Rows().size())
       {
         const BayRow& r = mBay->Rows()[(size_t) bayIdx];
-        if (r.engine == "FM6")
+        if (r.fmKind == FmPatchKind::MontageFmx)
+        {
+          if (r.fmxBlob.size() >= sizeof(fmx_patch_t))
+            ok = sk_host_user_save_fmx(slot, r.name.c_str(), r.fmxBlob.data(), r.fmxBlob.size()) != 0;
+        }
+        else if (r.fmKind == FmPatchKind::Dx7Fm || r.engine == "FM6" || r.engine == "FM")
+        {
           ok = sk_host_user_save_sound((uint32_t) slot, 1, r.converted.data(), nullptr,
                                        (uint32_t) r.converted.size(), r.name.c_str()) != 0;
+        }
         else
         {
           int16_t an[12] = {};
@@ -1192,19 +1709,36 @@ protected:
     }
   }
 
-  /* Load a program file: .skp (StudioKEYS, any engine) or .syx (DX7 bulk / Virus single).
-   * isDx7 picks which SysEx parser to try first. */
+  /* Load a program file: .pfm / Montage (.Y2L.. / .X7L.. / .X8L..), .skp (StudioKEYS), or .syx (DX7 / Virus).
+   * Montage files are auto-detected (path + header sniff) and routed directly into
+   * MontageFmxImportWindow pre-loaded with the chosen file. */
   void ImportFromFile(bool isDx7)
   {
     if (!mBay || !GetUI())
       return;
     WDL_String fileName, path;
-    GetUI()->PromptForFile(fileName, path, EFileAction::Open, "syx skp");
+    GetUI()->PromptForFile(fileName, path, EFileAction::Open,
+                           "syx skp pfm Y2L Y2U Y2A X7L X7U X7A X8L X8U X8A X7P X8P");
     if (path.GetLength() == 0)
       return;
-    std::vector<uint8_t> data;
-    if (!skpg::ReadBytes(path.Get(), data))
+    const std::string chosen(path.Get());
+    /* Fast path: detect Montage containers by extension / file header without loading giant
+     * YSFC audio libraries into RAM. */
+    if (skmontage::IsMontageFilePath(chosen))
+    {
+      if (mOnOpenMontage)
+        mOnOpenMontage(chosen);
       return;
+    }
+    std::vector<uint8_t> data;
+    if (!skpg::ReadBytes(chosen, data))
+      return;
+    if (skmontage::IsMontageFile(data.data(), data.size(), chosen))
+    {
+      if (mOnOpenMontage)
+        mOnOpenMontage(chosen);
+      return;
+    }
     if (skpg::LooksLikeSkpg(data))
     {
       ImportSkpg(std::string((const char*) data.data(), data.size()));
@@ -1219,7 +1753,7 @@ protected:
       return;
     Rebuild();
     mSelCol = 2;
-    mSelRow = (int) mBays.size() - 1;
+    mSelRow = std::max(0, (int) mBays.size() - 1);
     SetDirty(false);
   }
 
@@ -1269,12 +1803,16 @@ private:
   ImportBay* mBay = nullptr;
   LoadedFn mOnLoaded;
   ChangedFn mOnChanged;
+  OpenMontageFn mOnOpenMontage;
+  ConvertFmxFn mOnConvertFmx;
 
   std::vector<P> mPresets;
   std::vector<U> mUsers;
   std::vector<B> mBays;
 
+  badge::FmFilter mFmFilter = badge::FmFilter::All;
   IRECT mTop, mBtnRow, mFavBtn;
+  IRECT mFmSeg[3];
   IRECT mCol[3], mColHdr[3], mColList[3];
   float mScroll[3] {0.f, 0.f, 0.f};
   int mSelCol = 0, mSelRow = 0;

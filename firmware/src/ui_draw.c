@@ -728,9 +728,12 @@ static uint32_t foot_rename(void)
 static void sound_name(const track_t *t, char *b)
 {
     const engine_t *e = ENGINES[t->eng_req % NENGINES];
+    uint32_t tr = (uint32_t)(t - trk) % NTRK;
     b[0] = 0;
     if (user_of(t) < UP_SLOTS)
         up_name(user_of(t), b);
+    else if (t->eng_req % NENGINES == ENGI_FM6 && fm_mode[tr] == FM_MODE_FMX && fmx_patch[tr].name[0])
+        str_cpy(b, fmx_patch[tr].name, 16);
     else if (e->npresets)
         str_cpy(b, e->presets[t->preset % e->npresets].name, 16);
 }
@@ -739,10 +742,13 @@ static void draw_foot(void)
 {
     char s[48], pn[16], ti[20];
     const track_t *t = TSEL;
-    uint32_t sig;
+    uint32_t sig, tr = (uint32_t)(t - trk) % NTRK;
     const page_t *pg = cur_page();
     const engine_t *e = ENGINES[TSEL->eng_req % NENGINES];
-    const char *ename = e->name;
+    const char *ename = (TSEL->eng_req % NENGINES == ENGI_FM6)
+                            ? (fm_mode[tr] == FM_MODE_FMX ? "FM-X" : "FM")
+                            : e->name;
+    const char *icon_ename = e->name;
     int32_t x;
     sound_name(t, pn);
     if (ui.home)
@@ -813,12 +819,14 @@ static void draw_foot(void)
     }
     x = 8;
     if (SKM_ICONS) {                              /* row 2: engine icon + name, sound, page (icons: their ink */
-        if (engine_icon(ename) != ICON_NONE)          /* on the names' capitals) */
+        if (engine_icon(icon_ename) != ICON_NONE)     /* on the names' capitals) */
             GFX_HOOK_ALIGN(0, 19 + AF_S_CAP_Y, 0, 19 + AF_S_CAP_Y + AF_S_CAP_H, AL_V,
                            "footer icons on the names' line");
-        x += cv_icon_in(x, 19 + AF_S_CAP_Y, 0, AF_S_CAP_H, 12, engine_icon(ename), T_MID, T_BG) + 5;
+        x += cv_icon_in(x, 19 + AF_S_CAP_Y, 0, AF_S_CAP_H, 12, engine_icon(icon_ename), T_MID, T_BG) + 5;
     }
-    x = cv_text_fit(x, 19, &AF_S, ename, T_THEME, T_BG, 80);
+    x = cv_text_fit(x, 19, &AF_S, ename,
+                    (TSEL->eng_req % NENGINES == ENGI_FM6 && fm_mode[tr] == FM_MODE_FMX) ? T_ACCENT : T_THEME,
+                    T_BG, 80);
     {   /* the page title at the right, its icon before it (MIXER, PHRASES, SONG, CHANCE, AUTOMATION) */
         uint32_t pi = ui.home ? ICON_NONE : page_icon(pg);
         int32_t tx = 232 - text_w(&AF_S, ti) - (pi != ICON_NONE ? 16 : 0);
@@ -897,7 +905,10 @@ static void draw_columns(void)
         str_cpy(u, "/", 8);
         fmt_int(u + 1, (int32_t)total);
         draw_column(0, "No.", val, u, VAL(0u), -1, ICON_NONE);
-        draw_column(1, "ENG", ENGINES[TSEL->eng_req]->name, "", VAL(1u), -1, engine_icon(ENGINES[TSEL->eng_req]->name));
+        draw_column(1, "ENG",
+                    TSEL->eng_req == ENGI_FM6 ? (fm_mode[song.sel % NTRK] == FM_MODE_FMX ? "FM-X" : "FM")
+                                              : ENGINES[TSEL->eng_req]->name,
+                    "", VAL(1u), -1, engine_icon(ENGINES[TSEL->eng_req]->name));
         draw_column(2, "FAV", preset_favorite() ? "ON" : "OFF", "", VAL(2u), -1, ICON_X_STAR);
         draw_column(3, "LIST", favorites.filter ? "FAV" : "ALL", "", VAL(3u), -1, ICON_X_FOLDER);
         return;

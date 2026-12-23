@@ -3,15 +3,18 @@
 #pragma once
 
 #include "Librarian.h"
+#include "../../firmware/src/fmx_types.h"
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
 
+enum class FmPatchKind { None, Dx7Fm, MontageFmx };
+
 struct BayRow
 {
   std::string name;
-  std::string engine; /* FM6 or ANALOG */
+  std::string engine; /* FM, FM-X, ANALOG (legacy FM6 still recognized as DX7 FM) */
   int mono = 0;
   int glide = 0;
   int glmode = 0;
@@ -20,6 +23,24 @@ struct BayRow
   /* A Virus TI single dump's whole 256-byte page (page A + B), when the row came from one:
    * `converted` keeps the firmware's 24-byte ANALOG blob, this keeps every byte the desk edits. */
   std::vector<uint8_t> tiPage;
+  FmPatchKind fmKind = FmPatchKind::None;
+  std::vector<uint8_t> fmxBlob;
+  std::string sourcePerf;
+
+  bool IsDx7Exportable() const
+  {
+    return fmKind == FmPatchKind::Dx7Fm &&
+           (converted.size() >= 128u || original.size() >= 128u);
+  }
+
+  const char* DisplayBadge() const
+  {
+    if (fmKind == FmPatchKind::Dx7Fm)
+      return "FM";
+    if (fmKind == FmPatchKind::MontageFmx)
+      return "FM-X";
+    return engine.c_str();
+  }
 };
 
 /*
@@ -183,6 +204,102 @@ inline void Dx7ToFm6Packed(const uint8_t* dx7, uint8_t* out)
   }
 }
 
+/* Exact DX7 128-byte packed (VBLK) -> 155-byte unpacked (VCED) matching firmware eng_fm6.c fm6_unpack. */
+inline void Dx7Unpack128To155(const uint8_t packed[128], uint8_t out[155])
+{
+  static const uint8_t kOpMax[21] = {
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 3, 3, 7, 3, 7, 99, 1, 31, 99, 14};
+  static const uint8_t kVoiceMax[19] = {
+    99, 99, 99, 99, 99, 99, 99, 99, 31, 7, 1, 99, 99, 99, 99, 1, 5, 7, 48};
+
+  for (int k = 0; k < 6; ++k)
+  {
+    const uint8_t* o = packed + k * 17;
+    uint8_t* d = out + k * 21;
+    for (int i = 0; i < 11; ++i)
+      d[i] = o[i] & 0x7Fu;
+    d[11] = o[11] & 3u;               /* LC */
+    d[12] = (o[11] >> 2) & 3u;        /* RC */
+    d[13] = o[12] & 7u;               /* RS */
+    d[14] = o[13] & 3u;               /* AMS */
+    d[15] = (o[13] >> 2) & 7u;        /* KVS */
+    d[16] = o[14] & 0x7Fu;            /* OL */
+    d[17] = o[15] & 1u;               /* MODE */
+    d[18] = (o[15] >> 1) & 31u;       /* FC */
+    d[19] = o[16] & 0x7Fu;            /* FF */
+    d[20] = (o[12] >> 3) & 15u;       /* DET */
+    for (int i = 0; i < 21; ++i)
+      if (d[i] > kOpMax[i])
+        d[i] = kOpMax[i];
+  }
+  for (int i = 0; i < 9; ++i)
+    out[126 + i] = packed[102 + i] & 0x7Fu; /* PR1..4, PL1..4, ALG */
+  out[134] &= 31u;
+  out[135] = packed[111] & 7u;              /* FB */
+  out[136] = (packed[111] >> 3) & 1u;       /* OKS */
+  for (int i = 0; i < 4; ++i)
+    out[137 + i] = packed[112 + i] & 0x7Fu; /* LFS, LFD, LPMD, LAMD */
+  out[141] = packed[116] & 1u;              /* LKS */
+  out[142] = (packed[116] >> 1) & 7u;       /* LFW */
+  out[143] = (packed[116] >> 4) & 7u;       /* LPMS */
+  out[144] = packed[117] & 0x7Fu;           /* TRNSP */
+  for (int i = 0; i < 19; ++i)
+    if (out[126 + i] > kVoiceMax[i])
+      out[126 + i] = kVoiceMax[i];
+  for (int i = 0; i < 10; ++i)
+  {
+    const uint8_t c = packed[118 + i] & 0x7Fu;
+    out[145 + i] = (c < 32u || c > 126u) ? (uint8_t) ' ' : c;
+  }
+}
+
+/* Exact DX7 155-byte unpacked (VCED) -> 128-byte packed (VBLK) matching firmware eng_fm6.c fm6_pack. */
+inline void Dx7Pack155To128(const uint8_t voice[155], uint8_t packed[128])
+{
+  for (int k = 0; k < 6; ++k)
+  {
+    const uint8_t* o = voice + k * 21;
+    uint8_t* d = packed + k * 17;
+    for (int i = 0; i < 11; ++i)
+      d[i] = o[i] & 0x7Fu;
+    d[11] = (uint8_t) ((o[11] & 3u) | ((o[12] & 3u) << 2));
+    d[12] = (uint8_t) ((o[13] & 7u) | ((o[20] & 15u) << 3));
+    d[13] = (uint8_t) ((o[14] & 3u) | ((o[15] & 7u) << 2));
+    d[14] = o[16] & 0x7Fu;
+    d[15] = (uint8_t) ((o[17] & 1u) | ((o[18] & 31u) << 1));
+    d[16] = o[19] & 0x7Fu;
+  }
+  for (int i = 0; i < 9; ++i)
+    packed[102 + i] = voice[126 + i] & 0x7Fu;
+  packed[110] &= 31u;
+  packed[111] = (uint8_t) ((voice[135] & 7u) | ((voice[136] & 1u) << 3));
+  for (int i = 0; i < 4; ++i)
+    packed[112 + i] = voice[137 + i] & 0x7Fu;
+  packed[116] = (uint8_t) ((voice[141] & 1u) | ((voice[142] & 7u) << 1) | ((voice[143] & 7u) << 4));
+  packed[117] = voice[144] & 0x7Fu;
+  for (int i = 0; i < 10; ++i)
+  {
+    const uint8_t c = voice[145 + i] & 0x7Fu;
+    packed[118 + i] = (c < 32u || c > 126u) ? (uint8_t) ' ' : c;
+  }
+}
+
+inline bool IsFmxBlob(const std::vector<uint8_t>& blob) noexcept
+{
+  if (blob.size() < 4u)
+    return false;
+  uint32_t magic = 0;
+  std::memcpy(&magic, blob.data(), 4u);
+  return magic == FMX_MAGIC;
+}
+
+inline bool IsDx7LibPatch(const LibPatch& p) noexcept
+{
+  if (p.engine == "FM-X" || IsFmxBlob(p.blob) || IsFmxBlob(p.original))
+    return false;
+  return p.engine == "FM" || p.engine == "FM6";
+}
+
 inline bool FindDx7Porta(const uint8_t* data, size_t n, int* mono, int* glide)
 {
   *mono = 0;
@@ -315,43 +432,115 @@ class ImportBay
 public:
   const std::vector<BayRow>& Rows() const { return mRows; }
 
-  /** DX7 32-voice bulk: F0 43 00 09 20 00 … F7 — signature unchanged. */
+  /** DX7 32-voice bulk (F0 43 0n 09 20 00 [4096] sum F7) AND
+   *  DX7 single-voice SysEx (F0 43 0n 00 01 1B [155] sum F7). */
   int LoadDx7Bulk(const uint8_t* data, size_t n)
   {
-    if (!data || n < 6 + 128 || data[0] != 0xF0)
+    if (!data || n < 6 + 128)
       return 0;
-    size_t off = 0;
-    while (off + 6 < n && !(data[off] == 0xF0 && data[off + 1] == 0x43
-                            && data[off + 3] == 0x09 && data[off + 4] == 0x20))
-      ++off;
-    if (off + 6 >= n)
-      return 0;
-    const uint8_t* body = data + off;
-    size_t remain = n - off;
     int bankMono = 0, bankGlide = 0;
     skimport::FindDx7Porta(data, n, &bankMono, &bankGlide);
+
     int count = 0;
-    size_t voiceOff = 6;
-    for (int v = 0; v < 32 && voiceOff + 128 <= remain; ++v)
+    size_t off = 0;
+    while (off + 6 < n)
     {
-      BayRow row;
-      char nm[11] {};
-      std::memcpy(nm, body + voiceOff + 118, 10);
-      row.name = skimport::TrimName(nm, 10);
-      if (row.name.empty())
-        row.name = "DX7 " + std::to_string(v + 1);
-      row.engine = "FM6";
-      row.mono = bankMono;
-      row.glide = bankGlide;
-      row.glmode = 0;
-      row.converted.resize(128);
-      skimport::Dx7ToFm6Packed(body + voiceOff, row.converted.data());
-      row.original.assign(body + voiceOff, body + voiceOff + 128);
-      mRows.push_back(std::move(row));
-      voiceOff += 128;
-      ++count;
+      if (data[off] != 0xF0 || data[off + 1] != 0x43 || (data[off + 2] & 0xF0u) != 0x00u)
+      {
+        ++off;
+        continue;
+      }
+
+      const uint8_t fmt = data[off + 3];
+      const uint8_t msb = data[off + 4];
+      const uint8_t lsb = data[off + 5];
+
+      /* DX7 32-voice bulk: format 0x09, count 0x20 0x00 (4096 bytes). */
+      if (fmt == 0x09 && msb == 0x20)
+      {
+        const uint8_t* body = data + off;
+        const size_t remain = n - off;
+        size_t voiceOff = 6;
+        for (int v = 0; v < 32 && voiceOff + 128 <= remain; ++v)
+        {
+          BayRow row;
+          char nm[11] {};
+          std::memcpy(nm, body + voiceOff + 118, 10);
+          row.name = skimport::TrimName(nm, 10);
+          if (row.name.empty())
+            row.name = "DX7 " + std::to_string(v + 1);
+          row.engine = "FM";
+          row.fmKind = FmPatchKind::Dx7Fm;
+          row.mono = bankMono;
+          row.glide = bankGlide;
+          row.glmode = 0;
+          row.converted.resize(128);
+          skimport::Dx7ToFm6Packed(body + voiceOff, row.converted.data());
+          row.original.assign(body + voiceOff, body + voiceOff + 128);
+          mRows.push_back(std::move(row));
+          voiceOff += 128;
+          ++count;
+        }
+        size_t end = off + voiceOff;
+        while (end < n && data[end] != 0xF7)
+          ++end;
+        off = (end < n) ? end + 1 : n;
+        continue;
+      }
+
+      /* DX7 single-voice SysEx: format 0x00, count 0x01 0x1B (155 bytes). */
+      if (fmt == 0x00 && msb == 0x01 && lsb == 0x1B && off + 6u + 155u <= n)
+      {
+        const uint8_t* voice155 = data + off + 6u;
+        uint8_t packed[128] {};
+        skimport::Dx7Pack155To128(voice155, packed);
+
+        BayRow row;
+        char nm[11] {};
+        std::memcpy(nm, voice155 + 145, 10);
+        row.name = skimport::TrimName(nm, 10);
+        if (row.name.empty())
+          row.name = "DX7 Voice";
+        row.engine = "FM";
+        row.fmKind = FmPatchKind::Dx7Fm;
+        row.mono = bankMono;
+        row.glide = bankGlide;
+        row.glmode = 0;
+        row.converted.resize(128);
+        skimport::Dx7ToFm6Packed(packed, row.converted.data());
+        row.original.assign(row.converted.begin(), row.converted.end());
+        mRows.push_back(std::move(row));
+        ++count;
+
+        size_t end = off + 6u + 155u;
+        while (end < n && data[end] != 0xF7)
+          ++end;
+        off = (end < n) ? end + 1 : n;
+        continue;
+      }
+
+      ++off;
     }
     return count;
+  }
+
+  /** Add a Yamaha Montage M FM-X part into the Import Bay. Returns new row index. */
+  int AddFmxPart(const std::string& displayName, const fmx_patch_t& patch,
+                 const std::string& sourcePerf = {})
+  {
+    BayRow row;
+    row.name = displayName;
+    if (row.name.empty())
+      row.name = skimport::TrimName(patch.name, (int) FMX_NAME_LEN);
+    if (row.name.empty())
+      row.name = "FM-X Part";
+    row.engine = "FM-X";
+    row.fmKind = FmPatchKind::MontageFmx;
+    row.sourcePerf = sourcePerf;
+    row.fmxBlob = ExportFmxPatch(patch);
+    row.converted = row.fmxBlob;
+    mRows.push_back(std::move(row));
+    return (int) (mRows.size() - 1u);
   }
 
   /** Access Virus TI / classic singles (multi-buffer OK) → ANALOG bay rows. */
@@ -447,37 +636,60 @@ public:
     p.mono = r.mono;
     p.glide = r.glide;
     p.glmode = r.glmode;
-    p.blob = r.converted;
+    p.blob = (r.fmKind == FmPatchKind::MontageFmx && !r.fmxBlob.empty()) ? r.fmxBlob : r.converted;
     p.original = r.original;
     p.tiPage = r.tiPage;
     return p;
   }
 
-  std::vector<uint8_t> ExportDx7Voice(const LibPatch& p) const
+  /** Export a 128-byte packed DX7 voice as valid 163-byte DX7 single-voice SysEx:
+   *  F0 43 00 00 01 1B [155 unpacked VCED bytes] sum F7. */
+  static std::vector<uint8_t> ExportDx7PackedVoice(const uint8_t packed128[128])
   {
     std::vector<uint8_t> out;
-    if (p.engine != "FM6")
+    if (!packed128)
       return out;
-    uint8_t packed[128];
-    if (!p.original.empty() && p.original.size() >= 128)
-      std::memcpy(packed, p.original.data(), 128);
-    else if (p.blob.size() >= 128)
-      std::memcpy(packed, p.blob.data(), 128);
-    else
-      return out;
+    uint8_t voice155[155] {};
+    skimport::Dx7Unpack128To155(packed128, voice155);
+    out.reserve(6u + 155u + 2u);
     out.push_back(0xF0);
     out.push_back(0x43);
     out.push_back(0x00);
     out.push_back(0x00);
     out.push_back(0x01);
     out.push_back(0x1B);
-    out.insert(out.end(), packed, packed + 128);
-    uint8_t sum = 0;
-    for (size_t i = 0; i < 128; ++i)
-      sum = (uint8_t) ((sum + packed[i]) & 0x7F);
-    out.push_back((uint8_t) ((128 - sum) & 0x7F));
+    out.insert(out.end(), voice155, voice155 + 155u);
+    unsigned sum = 0;
+    for (size_t i = 0; i < 155u; ++i)
+      sum += voice155[i];
+    out.push_back((uint8_t) ((128u - (sum & 0x7Fu)) & 0x7Fu));
     out.push_back(0xF7);
     return out;
+  }
+
+  /** Export an FM-X patch to a binary .fmx blob (exact fmx_patch_t with FMX1 magic/ver). */
+  static std::vector<uint8_t> ExportFmxPatch(const fmx_patch_t& patch)
+  {
+    fmx_patch_t copy = patch;
+    copy.magic = FMX_MAGIC;
+    copy.ver = FMX_VER;
+    std::vector<uint8_t> out(sizeof(fmx_patch_t));
+    std::memcpy(out.data(), &copy, sizeof(fmx_patch_t));
+    return out;
+  }
+
+  std::vector<uint8_t> ExportDx7Voice(const LibPatch& p) const
+  {
+    if (!skimport::IsDx7LibPatch(p))
+      return {};
+    uint8_t packed[128];
+    if (!p.original.empty() && p.original.size() >= 128)
+      std::memcpy(packed, p.original.data(), 128);
+    else if (p.blob.size() >= 128)
+      std::memcpy(packed, p.blob.data(), 128);
+    else
+      return {};
+    return ExportDx7PackedVoice(packed);
   }
 
   std::vector<uint8_t> ExportVirus(const LibPatch& p) const
@@ -526,9 +738,21 @@ public:
     return out;
   }
 
-  /** 32-voice DX7 bulk from librarian FM6 rows (pads with INIT). */
+  /** 32-voice DX7 bulk from librarian FM rows (refuses FM-X rows; pads remaining slots with INIT). */
   std::vector<uint8_t> ExportDx7Bulk(const std::vector<LibPatch>& patches) const
   {
+    /* Refuse if any input patch is FM-X, or if zero DX7-exportable patches are provided. */
+    size_t dx7Count = 0;
+    for (const LibPatch& p : patches)
+    {
+      if (p.engine == "FM-X" || skimport::IsFmxBlob(p.blob) || skimport::IsFmxBlob(p.original))
+        return {};
+      if (skimport::IsDx7LibPatch(p))
+        ++dx7Count;
+    }
+    if (dx7Count == 0)
+      return {};
+
     std::vector<uint8_t> out(6 + 128 * 32 + 2, 0);
     out[0] = 0xF0;
     out[1] = 0x43;
@@ -542,7 +766,7 @@ public:
     {
       uint8_t* dst = out.data() + 6 + v * 128;
       std::memcpy(dst, init, 128);
-      if ((size_t) v < patches.size() && patches[(size_t) v].engine == "FM6")
+      if ((size_t) v < patches.size() && skimport::IsDx7LibPatch(patches[(size_t) v]))
       {
         const LibPatch& p = patches[(size_t) v];
         if (p.original.size() >= 128)

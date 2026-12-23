@@ -33,12 +33,26 @@
  * small), per part the patch, the patch through the macros (fm6_eff, rebuilt in the audio ISR when either
  * changes) and the LFO (once a block). */
 #include "fm6_core.c"
+#include "fmx_core.c"
 #include "skm_fm6.h"         /* tools/gen_fm6_patches.py: FM6_INIT, FM6_FACTORY[] */
 
 #define ENGI_FM6 12u             /* engines.c ENGINES[] (append-only) */
 #define FM6_POLY 6               /* engine_t.poly */
 #define FM6_OWN FM6_NFACTORY     /* SLOT: the track's own patch (the factory slots before it) */
 #define FM6_PACKED 128u
+#define FMX_NFACTORY 6u
+
+static uint8_t fm_mode[NTRK];                    /* FM_MODE_DX7 (0) or FM_MODE_FMX (1) */
+static fmx_patch_t fmx_patch[NTRK];              /* main loop writes, then fmx_pgen++ */
+static volatile uint32_t fmx_pgen[NTRK];
+static struct {
+    fmx_patch_t p;
+    uint32_t gen;
+    uint8_t ok;
+} fmx_eff[NTRK];
+static fmx_lfo_t fmx_lfo[NTRK];
+static int32_t fmx_lfo_v[NTRK];
+static fmx_note_t fmx_note[NTRK][FM6_POLY];
 
 static uint8_t fm6_patch[NTRK][FP_SIZE + 1u];   /* the tracks' patches (main loop writes, then fm6_pgen) */
 static volatile uint32_t fm6_pgen[NTRK];         /* +1 after each write of fm6_patch[t] (32 bits: one aligned word, a single
@@ -177,6 +191,7 @@ static void fm6_adopt(uint32_t tr)
     track_t *t = &trk[tr % NTRK];
     int32_t s = t->p[P_E7];
     tr %= NTRK;
+    fm_mode[tr] = FM_MODE_DX7;
     fm6_own_ok &= (uint8_t)~(1u << tr);
     if (t->eng_req == ENGI_FM6) {
         uint8_t v[FP_SIZE + 1u];
@@ -192,12 +207,167 @@ static void fm6_adopt(uint32_t tr)
     fm6_slot[tr] = (uint8_t)s;
 }
 
+/* ---------------------------------------------------- FM-X factory & API --- */
+#if SKM_FM4
+#define FM6_NDIGI_COUNT 0u
+#else
+#define FM6_NDIGI_COUNT 8u
+#endif
+#define FMX_PRESET0 (FM6_NFACTORY + FM6_NDIGI_COUNT)
+
+static int fm6_is_factory_fmx(uint32_t preset_idx)
+{
+    return preset_idx >= FMX_PRESET0 && preset_idx < FMX_PRESET0 + FMX_NFACTORY;
+}
+
+static void fmx_set_patch(uint32_t tr, const fmx_patch_t *src)
+{
+    fmx_patch_t s;
+    tr %= NTRK;
+    s = *src;
+    fmx_patch_sanitize(&s);
+    fmx_patch[tr] = s;
+    RING_PUBLISH();
+    fmx_pgen[tr]++;
+}
+
+/* 6 curated FM-X factory presets showcasing 8-op FM-X algorithms, spectral forms, skirt & resonance. */
+static void fmx_build_factory(uint32_t idx, fmx_patch_t *p)
+{
+    fmx_patch_init(p);
+    switch (idx % FMX_NFACTORY) {
+    case 0u: /* FMX PIANO: Alg 16 (4 carriers, fb=6), woody All1 hammer + crystalline tine */
+        memcpy(p->name, "FMX PIANO", 10u);
+        p->alg = 16u;
+        p->feedback = 5u;
+        /* Carrier op5 (tine body) modulated by op2->op3->op5 and op4->op5 */
+        p->op[5].level = 94u; p->op[5].coarse = 1u; p->op[5].aeg_at = 0u; p->op[5].aeg_d1t = 42u;
+        p->op[5].aeg_d1l = 65u; p->op[5].aeg_d2t = 68u; p->op[5].aeg_d2l = 0u; p->op[5].aeg_rt = 28u;
+        p->op[5].level_vel_sens = 10u; p->op[5].aeg_time_kf = 3u;
+        p->op[3].level = 68u; p->op[3].coarse = 1u; p->op[3].spectral_form = FMX_SPEC_ALL1; p->op[3].spectral_skirt = 2u;
+        p->op[3].aeg_d1t = 28u; p->op[3].aeg_d1l = 40u; p->op[3].aeg_d2t = 48u; p->op[3].aeg_d2l = 0u; p->op[3].aeg_rt = 24u;
+        p->op[3].level_vel_sens = 12u;
+        p->op[2].level = 54u; p->op[2].coarse = 14u; p->op[2].aeg_d1t = 14u; p->op[2].aeg_d1l = 0u; p->op[2].aeg_d2l = 0u;
+        p->op[2].level_vel_sens = 13u;
+        p->op[4].level = 62u; p->op[4].coarse = 2u; p->op[4].detune = 17u;
+        p->op[4].aeg_d1t = 22u; p->op[4].aeg_d1l = 30u; p->op[4].aeg_d2l = 0u; p->op[4].level_vel_sens = 11u;
+        /* Carrier op7 modulated by feedback op6 (rich attack) */
+        p->op[7].level = 90u; p->op[7].coarse = 1u; p->op[7].detune = 13u;
+        p->op[7].aeg_d1t = 46u; p->op[7].aeg_d1l = 60u; p->op[7].aeg_d2t = 70u; p->op[7].aeg_d2l = 0u; p->op[7].aeg_rt = 30u;
+        p->op[7].level_vel_sens = 9u;
+        p->op[6].level = 74u; p->op[6].coarse = 1u; p->op[6].spectral_form = FMX_SPEC_ODD2; p->op[6].spectral_skirt = 1u;
+        p->op[6].aeg_d1t = 20u; p->op[6].aeg_d1l = 25u; p->op[6].aeg_d2l = 0u; p->op[6].level_vel_sens = 12u;
+        break;
+    case 1u: /* FMX BRASS: Alg 68 (two 4-op stacks 0>1>2>3, 4>5>6>7), All1/All2 + LPF24 */
+        memcpy(p->name, "FMX BRASS", 10u);
+        p->alg = 68u;
+        p->feedback = 5u;
+        p->flt_type = 0u; p->flt_cutoff = 780u; p->flt_reso = 24u; p->flt_feg_depth = 28;
+        p->flt_feg_lvl[0] = 48u; p->flt_feg_lvl[1] = 104u; p->flt_feg_lvl[2] = 88u; p->flt_feg_lvl[3] = 84u; p->flt_feg_lvl[4] = 56u;
+        p->flt_feg_time[0] = 24u; p->flt_feg_time[1] = 35u; p->flt_feg_time[2] = 40u; p->flt_feg_time[3] = 26u;
+        p->op[3].level = 92u; p->op[3].coarse = 1u; p->op[3].detune = 17u; p->op[3].aeg_at = 24u; p->op[3].aeg_d1l = 90u; p->op[3].aeg_d2l = 86u; p->op[3].aeg_rt = 22u;
+        p->op[2].level = 76u; p->op[2].coarse = 1u; p->op[2].spectral_form = FMX_SPEC_ALL1; p->op[2].spectral_skirt = 3u; p->op[2].aeg_at = 28u; p->op[2].aeg_d1l = 82u; p->op[2].aeg_d2l = 78u; p->op[2].aeg_rt = 22u;
+        p->op[1].level = 64u; p->op[1].coarse = 2u; p->op[1].aeg_at = 20u; p->op[1].aeg_d1l = 70u; p->op[1].aeg_d2l = 65u; p->op[1].aeg_rt = 20u;
+        p->op[0].level = 58u; p->op[0].coarse = 1u; p->op[0].aeg_at = 18u; p->op[0].aeg_d1l = 75u; p->op[0].aeg_d2l = 70u; p->op[0].aeg_rt = 20u;
+        p->op[7].level = 92u; p->op[7].coarse = 1u; p->op[7].detune = 13u; p->op[7].aeg_at = 26u; p->op[7].aeg_d1l = 90u; p->op[7].aeg_d2l = 86u; p->op[7].aeg_rt = 24u;
+        p->op[6].level = 72u; p->op[6].coarse = 1u; p->op[6].spectral_form = FMX_SPEC_ALL2; p->op[6].spectral_skirt = 2u; p->op[6].aeg_at = 30u; p->op[6].aeg_d1l = 80u; p->op[6].aeg_d2l = 74u; p->op[6].aeg_rt = 24u;
+        p->op[5].level = 56u; p->op[5].coarse = 3u; p->op[5].aeg_at = 22u; p->op[5].aeg_d1l = 60u; p->op[5].aeg_d2l = 52u; p->op[5].aeg_rt = 22u;
+        p->op[4].level = 44u; p->op[4].coarse = 1u; p->op[4].aeg_at = 20u; p->op[4].aeg_d1l = 60u; p->op[4].aeg_d2l = 55u; p->op[4].aeg_rt = 22u;
+        break;
+    case 2u: /* FMX GLASS: Alg 66 (4 parallel 2-op pairs), Res1/Res2 shimmering bells */
+        memcpy(p->name, "FMX GLASS", 10u);
+        p->alg = 66u;
+        p->feedback = 2u;
+        p->lfo_wave = 0u; p->lfo_speed = 34u; p->lfo_delay = 28u; p->lfo_pmd = 10u;
+        p->op[1].level = 90u; p->op[1].coarse = 1u; p->op[1].aeg_d1t = 48u; p->op[1].aeg_d1l = 60u; p->op[1].aeg_d2t = 72u; p->op[1].aeg_d2l = 0u; p->op[1].aeg_rt = 52u;
+        p->op[0].level = 74u; p->op[0].coarse = 3u; p->op[0].fine = 50u; p->op[0].spectral_form = FMX_SPEC_RES1; p->op[0].spectral_skirt = 4u; p->op[0].spectral_res = 14u;
+        p->op[0].aeg_d1t = 34u; p->op[0].aeg_d1l = 35u; p->op[0].aeg_d2t = 58u; p->op[0].aeg_d2l = 0u; p->op[0].aeg_rt = 46u;
+        p->op[3].level = 84u; p->op[3].coarse = 2u; p->op[3].detune = 19u; p->op[3].aeg_d1t = 44u; p->op[3].aeg_d1l = 55u; p->op[3].aeg_d2t = 68u; p->op[3].aeg_d2l = 0u; p->op[3].aeg_rt = 50u;
+        p->op[2].level = 68u; p->op[2].coarse = 5u; p->op[2].spectral_form = FMX_SPEC_RES2; p->op[2].spectral_skirt = 3u; p->op[2].spectral_res = 22u;
+        p->op[2].aeg_d1t = 30u; p->op[2].aeg_d1l = 25u; p->op[2].aeg_d2t = 50u; p->op[2].aeg_d2l = 0u; p->op[2].aeg_rt = 44u;
+        p->op[5].level = 78u; p->op[5].coarse = 4u; p->op[5].detune = 11u; p->op[5].aeg_d1t = 38u; p->op[5].aeg_d1l = 40u; p->op[5].aeg_d2t = 62u; p->op[5].aeg_d2l = 0u; p->op[5].aeg_rt = 48u;
+        p->op[4].level = 60u; p->op[4].coarse = 7u; p->op[4].aeg_d1t = 22u; p->op[4].aeg_d1l = 15u; p->op[4].aeg_d2l = 0u; p->op[4].aeg_rt = 36u;
+        p->op[7].level = 82u; p->op[7].coarse = 1u; p->op[7].detune = 16u; p->op[7].aeg_at = 10u; p->op[7].aeg_d1t = 54u; p->op[7].aeg_d1l = 70u; p->op[7].aeg_d2t = 76u; p->op[7].aeg_d2l = 0u; p->op[7].aeg_rt = 56u;
+        p->op[6].level = 62u; p->op[6].coarse = 2u; p->op[6].spectral_form = FMX_SPEC_ODD1; p->op[6].spectral_skirt = 2u; p->op[6].aeg_d1t = 26u; p->op[6].aeg_d1l = 20u; p->op[6].aeg_d2l = 0u; p->op[6].aeg_rt = 40u;
+        break;
+    case 3u: /* FMX BASS: Alg 80 (sub + Odd1/Odd2 growl stacks), fast punchy PEG */
+        memcpy(p->name, "FMX BASS", 9u);
+        p->alg = 80u;
+        p->feedback = 6u;
+        p->transpose = 12u;
+        p->peg_lvl[0] = 62u; p->peg_lvl[1] = 50u; p->peg_lvl[2] = 50u; p->peg_lvl[3] = 50u; p->peg_lvl[4] = 50u;
+        p->peg_time[0] = 8u; p->peg_depth = 30u;
+        p->op[1].level = 96u; p->op[1].coarse = 1u; p->op[1].aeg_d1t = 30u; p->op[1].aeg_d1l = 82u; p->op[1].aeg_d2l = 70u; p->op[1].aeg_rt = 16u;
+        p->op[0].level = 82u; p->op[0].coarse = 1u; p->op[0].spectral_form = FMX_SPEC_ODD1; p->op[0].spectral_skirt = 3u;
+        p->op[0].aeg_d1t = 22u; p->op[0].aeg_d1l = 48u; p->op[0].aeg_d2l = 32u; p->op[0].aeg_rt = 14u; p->op[0].level_vel_sens = 11u;
+        p->op[4].level = 88u; p->op[4].coarse = 1u; p->op[4].detune = 17u; p->op[4].aeg_d1t = 28u; p->op[4].aeg_d1l = 74u; p->op[4].aeg_d2l = 60u; p->op[4].aeg_rt = 16u;
+        p->op[3].level = 76u; p->op[3].coarse = 2u; p->op[3].spectral_form = FMX_SPEC_ODD2; p->op[3].spectral_skirt = 2u;
+        p->op[3].aeg_d1t = 18u; p->op[3].aeg_d1l = 35u; p->op[3].aeg_d2l = 20u; p->op[3].aeg_rt = 14u; p->op[3].level_vel_sens = 12u;
+        p->op[2].level = 64u; p->op[2].coarse = 3u; p->op[2].aeg_d1t = 12u; p->op[2].aeg_d1l = 10u; p->op[2].aeg_d2l = 0u;
+        p->op[7].level = 84u; p->op[7].coarse = 0u; p->op[7].aeg_d1t = 32u; p->op[7].aeg_d1l = 86u; p->op[7].aeg_d2l = 78u; p->op[7].aeg_rt = 18u; /* sub 0.5x */
+        p->op[6].level = 58u; p->op[6].coarse = 1u; p->op[6].aeg_d1t = 16u; p->op[6].aeg_d1l = 20u; p->op[6].aeg_d2l = 0u;
+        break;
+    case 4u: /* FMX PAD: Alg 85 (evolving Res2/All2/Odd2 spectral pad + LFO + warm LPF12) */
+        memcpy(p->name, "FMX PAD", 8u);
+        p->alg = 85u;
+        p->feedback = 3u;
+        p->fm_texture = 24;
+        p->lfo_wave = 0u; p->lfo_speed = 22u; p->lfo_delay = 20u; p->lfo_amd = 36u; p->lfo_fmd = 22u;
+        p->flt_type = 4u; p->flt_cutoff = 680u; p->flt_reso = 18u;
+        p->op[0].level = 68u; p->op[0].coarse = 1u; p->op[0].spectral_form = FMX_SPEC_RES2; p->op[0].spectral_skirt = 3u; p->op[0].spectral_res = 10u;
+        p->op[0].aeg_at = 54u; p->op[0].aeg_d1l = 90u; p->op[0].aeg_d2l = 84u; p->op[0].aeg_rt = 58u; p->op[0].ams = 3u;
+        p->op[1].level = 64u; p->op[1].coarse = 2u; p->op[1].spectral_form = FMX_SPEC_ALL2; p->op[1].spectral_skirt = 2u;
+        p->op[1].aeg_at = 58u; p->op[1].aeg_d1l = 88u; p->op[1].aeg_d2l = 80u; p->op[1].aeg_rt = 60u; p->op[1].ams = 2u;
+        p->op[2].level = 70u; p->op[2].coarse = 1u; p->op[2].spectral_form = FMX_SPEC_ODD2; p->op[2].spectral_skirt = 1u;
+        p->op[2].aeg_at = 52u; p->op[2].aeg_d1l = 92u; p->op[2].aeg_d2l = 86u; p->op[2].aeg_rt = 56u;
+        p->op[3].level = 84u; p->op[3].coarse = 1u; p->op[3].detune = 10u; p->op[3].aeg_at = 56u; p->op[3].aeg_d1l = 95u; p->op[3].aeg_d2l = 92u; p->op[3].aeg_rt = 62u;
+        p->op[4].level = 84u; p->op[4].coarse = 1u; p->op[4].detune = 20u; p->op[4].aeg_at = 60u; p->op[4].aeg_d1l = 95u; p->op[4].aeg_d2l = 92u; p->op[4].aeg_rt = 64u;
+        p->op[5].level = 78u; p->op[5].coarse = 2u; p->op[5].detune = 13u; p->op[5].aeg_at = 64u; p->op[5].aeg_d1l = 90u; p->op[5].aeg_d2l = 86u; p->op[5].aeg_rt = 64u; p->op[5].ams = 2u;
+        p->op[6].level = 74u; p->op[6].coarse = 0u; p->op[6].detune = 17u; p->op[6].aeg_at = 50u; p->op[6].aeg_d1l = 92u; p->op[6].aeg_d2l = 90u; p->op[6].aeg_rt = 60u;
+        p->op[7].level = 82u; p->op[7].coarse = 1u; p->op[7].detune = 15u; p->op[7].aeg_at = 55u; p->op[7].aeg_d1l = 95u; p->op[7].aeg_d2l = 92u; p->op[7].aeg_rt = 62u;
+        break;
+    default: /* 5: FMX LEAD: Alg 76 (2 parallel 3-mod stacks), Res1 sync-like cutting lead */
+        memcpy(p->name, "FMX LEAD", 9u);
+        p->alg = 76u;
+        p->feedback = 7u;
+        p->lfo_wave = 0u; p->lfo_speed = 46u; p->lfo_delay = 24u; p->lfo_pmd = 14u;
+        p->op[3].level = 94u; p->op[3].coarse = 1u; p->op[3].detune = 17u; p->op[3].aeg_at = 2u; p->op[3].aeg_d1l = 94u; p->op[3].aeg_d2l = 92u; p->op[3].aeg_rt = 18u;
+        p->op[0].level = 82u; p->op[0].coarse = 1u; p->op[0].spectral_form = FMX_SPEC_RES1; p->op[0].spectral_skirt = 5u; p->op[0].spectral_res = 28u;
+        p->op[0].aeg_at = 0u; p->op[0].aeg_d1t = 24u; p->op[0].aeg_d1l = 78u; p->op[0].aeg_d2l = 74u; p->op[0].aeg_rt = 16u;
+        p->op[1].level = 72u; p->op[1].coarse = 2u; p->op[1].spectral_form = FMX_SPEC_ALL1; p->op[1].spectral_skirt = 3u;
+        p->op[1].aeg_d1t = 20u; p->op[1].aeg_d1l = 66u; p->op[1].aeg_d2l = 60u; p->op[1].aeg_rt = 16u;
+        p->op[2].level = 58u; p->op[2].coarse = 3u; p->op[2].aeg_d1t = 16u; p->op[2].aeg_d1l = 40u; p->op[2].aeg_d2l = 30u; p->op[2].aeg_rt = 14u;
+        p->op[7].level = 92u; p->op[7].coarse = 1u; p->op[7].detune = 13u; p->op[7].aeg_at = 2u; p->op[7].aeg_d1l = 94u; p->op[7].aeg_d2l = 92u; p->op[7].aeg_rt = 18u;
+        p->op[4].level = 76u; p->op[4].coarse = 1u; p->op[4].spectral_form = FMX_SPEC_RES2; p->op[4].spectral_skirt = 4u; p->op[4].spectral_res = 18u;
+        p->op[4].aeg_d1t = 22u; p->op[4].aeg_d1l = 72u; p->op[4].aeg_d2l = 68u; p->op[4].aeg_rt = 16u;
+        p->op[5].level = 64u; p->op[5].coarse = 4u; p->op[5].aeg_d1t = 18u; p->op[5].aeg_d1l = 50u; p->op[5].aeg_d2l = 42u; p->op[5].aeg_rt = 16u;
+        p->op[6].level = 50u; p->op[6].coarse = 2u; p->op[6].aeg_d1t = 14u; p->op[6].aeg_d1l = 30u; p->op[6].aeg_d2l = 24u; p->op[6].aeg_rt = 14u;
+        break;
+    }
+    fmx_patch_sanitize(p);
+}
+
+static void fmx_load_factory(uint32_t tr, uint32_t idx)
+{
+    fmx_patch_t p;
+    tr %= NTRK;
+    fmx_build_factory(idx, &p);
+    fm_mode[tr] = FM_MODE_FMX;
+    fmx_set_patch(tr, &p);
+    fm6_slot[tr] = FM6_OWN;
+}
+
 /* a factory sound load put a SLOT value in (a preset, an engine change): its patch (OWN: the patch stays) */
 static void fm6_track_loaded(const track_t *t)
 {
     uint32_t tr = (uint32_t)(t - trk);
     if (tr < NTRK && t->eng_req == ENGI_FM6) {
         fm6_own_ok &= (uint8_t)~(1u << tr);
+        if (fm6_is_factory_fmx(t->preset)) {
+            fmx_load_factory(tr, (uint32_t)t->preset - FMX_PRESET0);
+            return;
+        }
+        fm_mode[tr] = FM_MODE_DX7;
         if (t->p[P_E7] >= 0 && t->p[P_E7] < (int32_t)FM6_NFACTORY)
             fm6_load_slot(tr, (uint32_t)t->p[P_E7]);
         else
@@ -209,10 +379,14 @@ static void fm6_track_loaded(const track_t *t)
 static void fm6_init(void)
 {
     uint8_t v[FP_SIZE + 1u];
+    fmx_patch_t fp;
     uint32_t tr;
     fm6_unpack(FM6_INIT, v);
+    fmx_patch_init(&fp);
     for (tr = 0; tr < NTRK; tr++) {
+        fm_mode[tr] = FM_MODE_DX7;
         fm6_set_patch(tr, v);
+        fmx_set_patch(tr, &fp);
         fm6_slot[tr] = 0xFFu;
     }
 }
@@ -228,7 +402,7 @@ static uint32_t fm6_poll(void)
             continue;
         bit = 1u << tr;
         if (s < 0 || s >= (int32_t)FM6_NFACTORY) {           /* OWN */
-            if (fm6_own_ok & bit) {
+            if (fm_mode[tr] == FM_MODE_DX7 && (fm6_own_ok & bit)) {
                 uint8_t v[FP_SIZE + 1u];
                 fm6_unpack(fm6_own[tr], v);
                 fm6_set_patch(tr, v);
@@ -244,6 +418,7 @@ static uint32_t fm6_poll(void)
             fm6_pack(fm6_patch[tr], fm6_own[tr]);
             fm6_own_ok |= (uint8_t)bit;
         }
+        fm_mode[tr] = FM_MODE_DX7;
         fm6_load_slot(tr, (uint32_t)s);
         changed |= bit;
     }
@@ -261,8 +436,24 @@ static uint32_t fm6_poll(void)
 static void fm6_eff_drop(const track_t *t)
 {
     uint32_t tr = (uint32_t)(t - trk);
-    if (tr < NTRK)
+    if (tr < NTRK) {
         fm6_eff[tr].ok = 0;
+        fmx_eff[tr].ok = 0;
+    }
+}
+
+static void fmx_sync(const track_t *t)
+{
+    uint32_t tr = (uint32_t)(t - trk);
+    if (tr >= NTRK)
+        return;
+    if (fmx_eff[tr].ok && fmx_eff[tr].gen == fmx_pgen[tr])
+        return;
+    fmx_eff[tr].gen = fmx_pgen[tr];
+    RING_PUBLISH();
+    fmx_eff[tr].p = fmx_patch[tr];
+    fmx_lfo_reset(&fmx_lfo[tr], &fmx_eff[tr].p);
+    fmx_eff[tr].ok = 1;
 }
 
 /* the patch through E0..E6 (audio ISR; cheap when nothing changed) */
@@ -323,18 +514,42 @@ static fm6_note_t *fm6_note_of(track_t *t, voice_t *v)
     return i < FM6_POLY ? &fm6_note[t - trk][i] : 0;
 }
 
+static fmx_note_t *fmx_note_of(track_t *t, voice_t *v)
+{
+    uint32_t i;
+    if (t < &trk[0] || t >= &trk[NPART])
+        return 0;
+    i = v->sslot;
+    return i < FM6_POLY ? &fmx_note[t - trk][i] : 0;
+}
+
 static void fm6_note_on(track_t *t, voice_t *v)
 {
-    fm6_note_t *n = fm6_note_of(t, v);
     uint32_t tr = (uint32_t)(t - trk);
-    const uint8_t *p;
-    if (!n)
+    if (tr >= NTRK)
         return;
-    fm6_sync(t);
-    p = fm6_eff[tr].p;
-    fm6_note_init(n, p, (int32_t)v->note + p[FP_TRNSP] - 24, v->mvel ? v->mvel : v->vel,
-                  (!v->env && !v->env_out) || !n->live);    /* from silence: phases and gains from 0 */
-    fm6_lfo_key(&fm6_lfo[tr]);
+    if (fm_mode[tr] == FM_MODE_FMX) {
+        fmx_note_t *n = fmx_note_of(t, v);
+        if (!n)
+            return;
+        fmx_sync(t);
+        fmx_note_init(n, &fmx_eff[tr].p, (int32_t)v->note, v->mvel ? v->mvel : v->vel,
+                      (!v->env && !v->env_out) || !n->live);
+        n->rgen = fmx_pgen[tr];
+        fmx_lfo_key(&fmx_lfo[tr]);
+        return;
+    }
+    {
+        fm6_note_t *n = fm6_note_of(t, v);
+        const uint8_t *p;
+        if (!n)
+            return;
+        fm6_sync(t);
+        p = fm6_eff[tr].p;
+        fm6_note_init(n, p, (int32_t)v->note + p[FP_TRNSP] - 24, v->mvel ? v->mvel : v->vel,
+                      (!v->env && !v->env_out) || !n->live);    /* from silence: phases and gains from 0 */
+        fm6_lfo_key(&fm6_lfo[tr]);
+    }
 }
 
 static void fm6_block(track_t *t)       /* once a block and part: the macros, the LFO */
@@ -342,6 +557,11 @@ static void fm6_block(track_t *t)       /* once a block and part: the macros, th
     uint32_t tr = (uint32_t)(t - trk);
     if (tr >= NTRK)
         return;
+    if (fm_mode[tr] == FM_MODE_FMX) {
+        fmx_sync(t);
+        fmx_lfo_v[tr] = fmx_lfo_sample(&fmx_lfo[tr]);
+        return;
+    }
     fm6_sync(t);
     fm6_lfo_v[tr] = fm6_lfo_sample(&fm6_lfo[tr]);
     fm6_lfo_d[tr] = fm6_lfo_delay(&fm6_lfo[tr]);
@@ -350,50 +570,96 @@ static void fm6_block(track_t *t)       /* once a block and part: the macros, th
 /* every carrier has gone silent for good: the voice ends (voice.c, engine_t.done) */
 static int fm6_done(track_t *t, voice_t *v)
 {
-    fm6_note_t *n = fm6_note_of(t, v);
     uint32_t tr = (uint32_t)(t - trk);
-    if (!n || !n->live)
+    if (tr >= NTRK)
         return 1;
-    if (!fm6_note_done(n, fm6_eff[tr].p, fm6_eff[tr].alg))
-        return 0;
-    n->live = 0;
-    return 1;
+    if (fm_mode[tr] == FM_MODE_FMX) {
+        fmx_note_t *n = fmx_note_of(t, v);
+        if (!n || !n->live)
+            return 1;
+        if (!fmx_note_done(n, &fmx_eff[tr].p, -1))
+            return 0;
+        n->live = 0;
+        return 1;
+    }
+    {
+        fm6_note_t *n = fm6_note_of(t, v);
+        if (!n || !n->live)
+            return 1;
+        if (!fm6_note_done(n, fm6_eff[tr].p, fm6_eff[tr].alg))
+            return 0;
+        n->live = 0;
+        return 1;
+    }
 }
 
 static void fm6_render(track_t *t, voice_t *v, int32_t *out, uint32_t len, const vmod_t *m)
 {
-    fm6_note_t *n = fm6_note_of(t, v);
     uint32_t tr = (uint32_t)(t - trk), i;
-    const uint8_t *p;
-    int32_t bus[FM6_N], lf, fb, lvl, k, a, da;
-    if (!n || !n->live || len != FM6_N)
+    int32_t bus[FM6_N], k, a, da;
+    if (tr >= NTRK || len != FM6_N)
         return;
-    p = fm6_eff[tr].p;
-    if (!v->gate && n->down)
-        fm6_note_key(n, p, 0);
-    /* the patch changed since this note latched it: refresh pitch / envelopes in place so a
-     * live operator edit (Freq, Fine, Detune, EG, Level, algorithm gain) reaches a held note
-     * on the next block, not only on the next key-on. */
-    if (n->rgen != fm6_pgen[tr]) {
-        n->rgen = fm6_pgen[tr];
-        fm6_note_relatch(n, p, (int32_t)v->note + p[FP_TRNSP] - 24, v->mvel ? v->mvel : v->vel);
+    if (fm_mode[tr] == FM_MODE_FMX) {
+        fmx_note_t *n = fmx_note_of(t, v);
+        const fmx_patch_t *fp;
+        int32_t fb, mod_att;
+        if (!n || !n->live)
+            return;
+        fp = &fmx_eff[tr].p;
+        if (!v->gate && n->down)
+            fmx_note_key(n, fp, 0);
+        if (n->rgen != fmx_pgen[tr]) {
+            n->rgen = fmx_pgen[tr];
+            fmx_note_relatch(n, fp, (int32_t)v->note, v->mvel ? v->mvel : v->vel);
+        }
+        fb = clamp((int32_t)fp->feedback + t->p[P_E1] + ((m->shape - (64 << 8)) >> 11), 0, 7);
+        mod_att = -(clamp(t->p[P_E2], -64, 63) * 48 + clamp(m->cutoff >> 8, -150, 150) * 24);
+        if (!fmx_note_compute(n, fp, bus, fmx_lfo_v[tr], m->pitch16, m->fine, mod_att, fb, -1))
+            return;
+        k = t->p[P_VOICE] == V_UNISON ? VOICE_FS * 2 / 5 : VOICE_FS;
+        a = mulq15(m->amp0, k);
+        da = (mulq15(m->amp1, k) - a) >> FM6_LG_N;
+        for (i = 0; i < FM6_N; i++) {
+            int32_t x = bus[i] - n->dc;
+            n->dc += x >> 10;
+            a += da;
+            out[i] += (int32_t)(((int64_t)x * a) >> 26);
+        }
+        return;
     }
-    lf = fm6_note_logfreq(m->pitch16 + (p[FP_TRNSP] - 24) * 16, m->fine);
-    fb = clamp(fm6_eff[tr].fb + ((m->shape - (64 << 8)) >> 11), 0, 7);
-    lvl = clamp(t->p[P_E2], -64, 63) * 24 + clamp(m->cutoff >> 8, -150, 150) * 16;   /* microsteps */
-    if (!fm6_note_compute(n, p, bus, fm6_lfo_v[tr], fm6_lfo_d[tr], lf, fm6_eff[tr].alg, fb, fm6_eff[tr].dt, lvl << 16))
-        return;                                         /* every carrier below the threshold */
-    /* the voice's amplitude ramp x VOICE_FS (one carrier at full: VOICE_FS / 2), six voices in unison ~ one */
-    k = t->p[P_VOICE] == V_UNISON ? VOICE_FS * 2 / 5 : VOICE_FS;
-    if (fm6_slot[tr] < FM6_NFACTORY)
-        k = (int32_t)(((int64_t)k * FM6_LOUD[fm6_slot[tr]]) >> 8);   /* 256 = the stored voice */
-    a = mulq15(m->amp0, k);
-    da = (mulq15(m->amp1, k) - a) >> FM6_LG_N;
-    for (i = 0; i < FM6_N; i++) {
-        int32_t x = bus[i] - n->dc;
-        n->dc += x >> 10;                                 /* a one-pole high-pass, ~7 Hz: FM puts sidebands at 0 Hz */
-        a += da;
-        out[i] += (int32_t)(((int64_t)x * a) >> 26);
+    {
+        fm6_note_t *n = fm6_note_of(t, v);
+        const uint8_t *p;
+        int32_t lf, fb, lvl;
+        if (!n || !n->live)
+            return;
+        p = fm6_eff[tr].p;
+        if (!v->gate && n->down)
+            fm6_note_key(n, p, 0);
+        /* the patch changed since this note latched it: refresh pitch / envelopes in place so a
+         * live operator edit (Freq, Fine, Detune, EG, Level, algorithm gain) reaches a held note
+         * on the next block, not only on the next key-on. */
+        if (n->rgen != fm6_pgen[tr]) {
+            n->rgen = fm6_pgen[tr];
+            fm6_note_relatch(n, p, (int32_t)v->note + p[FP_TRNSP] - 24, v->mvel ? v->mvel : v->vel);
+        }
+        lf = fm6_note_logfreq(m->pitch16 + (p[FP_TRNSP] - 24) * 16, m->fine);
+        fb = clamp(fm6_eff[tr].fb + ((m->shape - (64 << 8)) >> 11), 0, 7);
+        lvl = clamp(t->p[P_E2], -64, 63) * 24 + clamp(m->cutoff >> 8, -150, 150) * 16;   /* microsteps */
+        if (!fm6_note_compute(n, p, bus, fm6_lfo_v[tr], fm6_lfo_d[tr], lf, fm6_eff[tr].alg, fb, fm6_eff[tr].dt, lvl << 16))
+            return;                                         /* every carrier below the threshold */
+        /* the voice's amplitude ramp x VOICE_FS (one carrier at full: VOICE_FS / 2), six voices in unison ~ one */
+        k = t->p[P_VOICE] == V_UNISON ? VOICE_FS * 2 / 5 : VOICE_FS;
+        if (fm6_slot[tr] < FM6_NFACTORY)
+            k = (int32_t)(((int64_t)k * FM6_LOUD[fm6_slot[tr]]) >> 8);   /* 256 = the stored voice */
+        a = mulq15(m->amp0, k);
+        da = (mulq15(m->amp1, k) - a) >> FM6_LG_N;
+        for (i = 0; i < FM6_N; i++) {
+            int32_t x = bus[i] - n->dc;
+            n->dc += x >> 10;                                 /* a one-pole high-pass, ~7 Hz: FM puts sidebands at 0 Hz */
+            a += da;
+            out[i] += (int32_t)(((int64_t)x * a) >> 26);
+        }
     }
 }
 
@@ -422,8 +688,16 @@ _Static_assert(NELEM(FM6_SLOT_NAMES) == FM6_OWN + 2u, "a SLOT name per value");
     {"DIGI ORGAN", {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {2, 60, 127, 20}, 0, 0, FX(10, 40, 0, 30), PAT(6)}, \
     {"DIGI PAD", {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {80, 90, 110, 95}, 0, 0, FX(0, 60, 30, 70), PAT(5)}, \
     {"DIGI MARIMBA", {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {0, 80, 0, 60}, 0, 0, FX(0, 0, 25, 40), PAT(3)}, \
-    {"DIGI FUNK", {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {0, 45, 30, 30}, 0, 0, FX(0, 20, 30, 20), PAT(6)}
+    {"DIGI FUNK", {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {0, 45, 30, 30}, 0, 0, FX(0, 20, 30, 20), PAT(6)},
 #endif
+
+#define FMX_FACTORY_PRESETS \
+    {"FMX PIANO", {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {0, 0, 127, 0}, 0, 0, FX(0, 35, 20, 35), PAT(6)}, \
+    {"FMX BRASS", {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {0, 0, 127, 0}, 0, 0, FX(0, 25, 20, 35), PAT(4)}, \
+    {"FMX GLASS", {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {0, 0, 127, 0}, 0, 0, FX(0, 30, 35, 65), PAT(7)}, \
+    {"FMX BASS",  {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {0, 0, 127, 0}, 0, 1, FX(10, 0, 10, 10), PAT(2)}, \
+    {"FMX PAD",   {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {0, 0, 127, 0}, 0, 0, FX(0, 55, 35, 70), PAT(5)}, \
+    {"FMX LEAD",  {0, 0, 0, 0, 0, 0, 0, FM6_OWN}, {0, 0, 127, 0}, 0, 1, FX(15, 20, 25, 30), PAT(4)}
 
 /* {ALG, FB, MLVL, MRAT, MEG, VMOD, DTUN, SLOT}: the factory patch F1..F8 as it is, DTUN on the pad */
 static const preset_t FM6_PRESETS[] = {
@@ -437,6 +711,7 @@ static const preset_t FM6_PRESETS[] = {
     {"PLUCK", {0, 0, 0, 0, 0, 0, 0, 7}, {0, 0, 127, 0}, 0, 0, FX(0, 20, 35, 30), PAT(13)},
     FM6_EXTRA_PRESETS
     FM6_DIGI_PRESETS
+    FMX_FACTORY_PRESETS
 };
 
 static const engine_t ENG_FM6 = {

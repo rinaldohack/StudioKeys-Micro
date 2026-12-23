@@ -17,6 +17,8 @@
 #include "SkMint.h"
 #include "SettingsDesk.h"
 #include "PatchOverlays.h"
+#include "MontageFmxImportWindow.h"
+#include "FmxToDx7ConvertWindow.h"
 #include "GameWindow.h"
 #include "UndoBar.h"
 #include "Fm6Desk.h"
@@ -100,6 +102,8 @@ enum EControlTags
   kCtrlTagGameWindow, /* P19/P20: the FLAPPY / TETRIS companion window */
   kCtrlTagAboutPanel, /* sksettings::ModalOverlay (About + UBOOT roast) */
   kCtrlTagPatchBay,      /* skoverlay::PatchBayWindow (presets+user+imports) */
+  kCtrlTagMontageImport, /* skoverlay::MontageFmxImportWindow (Montage M FM-X importer) */
+  kCtrlTagFmxConvert,    /* skoverlay::FmxToDx7ConvertWindow (FM-X -> FM DX7 converter) */
   kCtrlTagSmkPanel,
   kCtrlTagSmkBtn0, /* P6c: the 18 printed buttons (SkHoldButton scribble strips) */
   kCtrlTagSmkBtn17 = kCtrlTagSmkBtn0 + 17,
@@ -147,6 +151,8 @@ private:
   void DoUndo();               /* P18: swap the selected track's sound back */
   void DoRedo();               /* P18: and forward again */
   void ShowPatchWindow();      /* open the single combined patch window */
+  void ShowMontageImportWindow(bool show, const std::string& filePath = {}); /* Montage M FM-X importer modal */
+  void ShowFmxConvertWindow(const fmx_patch_t& patch); /* FM-X -> FM (DX7) converter modal */
   void ShowAbout(bool show);
   void ShowUbootModal(bool hwMode);
   void ShowBtModal();                          /* P6e: the BT key's roast in the companion */
@@ -163,6 +169,8 @@ private:
   void SendDeviceUboot();
   sksettings::ModalOverlay* Modal();
   skoverlay::PatchBayWindow* PatchBay();
+  skoverlay::MontageFmxImportWindow* MontageImport();
+  skoverlay::FmxToDx7ConvertWindow* FmxConvert();
   void RaisePatchWindows(); /* re-attach the patch window on top (z-order) */
   void RefreshPatchWindows(); /* rebuild the combined list + repaint the window */
   void OnPatchLoaded();       /* desk swap + UI refresh after a bank load */
@@ -192,12 +200,20 @@ private:
   uint32_t mAutosaveAccum = 0;
   std::vector<float> mProcessBufL, mProcessBufR;
   /* Which patch window is open (drives the desk-hide + rebuild guard). */
-  bool mPatchWinOpen = false;   /* PatchBayWindow */
+  bool mPatchWinOpen = false;       /* PatchBayWindow */
+  bool mMontageWinOpen = false;     /* MontageFmxImportWindow */
+  bool mFmxConvertWinOpen = false;  /* FmxToDx7ConvertWindow */
   bool mAboutWinOpen = false;
   bool mPendingUboot = false;
   bool mPendingAbout = false;
   bool mPendingTest = false;         /* MENU > SYSTEM > TEST MODE clicked: the roast, raised in OnIdle (UI thread) */
   int mPendingWcal = 0;              /* the same for CALIBRATE PITCH BEND / MOD WHEEL (1 pitch, 2 mod) */
+  /* Deferred modal opens (set from PatchBayWindow / Fm6Desk mouse handlers; executed in OnIdle so
+   * RaisePatchWindows never destroys a window while its own OnMouseDown is still on the stack). */
+  bool mPendingMontageOpen = false;
+  std::string mPendingMontagePath;
+  bool mPendingFmxConvert = false;
+  fmx_patch_t mPendingFmxConvertPatch {};
   /* H3: the DAW's project NOR blob. UnserializeState only stashes it (message thread); it is pushed
    * into the device by ApplyPendingRestore(), which retries until sk_host_init has run — so the
    * restore wins over the disk nor.bin whichever order the host calls setState / OnReset in. */
@@ -207,6 +223,8 @@ private:
   bool mPendingWtPatchArmed = false;
   std::array<uint8_t, 256> mPendingVaPatch {};
   bool mPendingVaPatchArmed = false;
+  std::vector<uint8_t> mPendingFmxState;
+  bool mPendingFmxStateArmed = false;
   std::atomic<int> mDeskIndex {0};   /* written from OnParamChange (AUDIO thread), read by OnIdle */
   int mLastDeskBuilt = -1;
   int mLastHostDesk = -2;

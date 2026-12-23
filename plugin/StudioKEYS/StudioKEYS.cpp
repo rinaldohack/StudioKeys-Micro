@@ -565,6 +565,10 @@ int StudioKEYS::CurrentDeskBuildKey() const
     return 2001;
   if (std::strcmp(u.page_title, "SYSTEM") == 0)
     return 2002;
+  if (desk >= 0 && desk < skdesk::kNumEngines &&
+      std::strcmp(skdesk::kEngines[desk].name, "FM6") == 0 &&
+      sk_host_fm_is_fmx() != 0)
+    return desk + 100; /* FM-X 8-op mode on FM6 desk */
   return desk; /* engine desk indexed by ENGINE_ORDER rank */
 }
 
@@ -758,10 +762,25 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     }
     else if (eng && std::strcmp(eng->name, "FM6") == 0)
     {
-      attach(new ITextControl(heroBody.GetFromTop(18.f), "FM6 — DX7 6-OP SYNTHESIZER · ROUTING MATRIX & OPERATORS",
-        IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
+      const bool isFmx = sk_host_fm_is_fmx() != 0;
+      attach(new ITextControl(heroBody.GetFromTop(18.f),
+        isFmx ? "FM-X — MONTAGE M 8-OP SYNTHESIZER · 88 ALGORITHMS · SPECTRAL FORMS"
+              : "FM6 — DX7 6-OP SYNTHESIZER · ROUTING MATRIX & OPERATORS",
+        IText(15.f, isFmx ? skoverlay::badge::kFmxBorder : skmint::kTheme, skmint::kFont, EAlign::Near)));
       const IRECT fmArea = heroBody.GetReducedFromTop(22.f).GetPadded(-2.f);
-      skfm6::AttachFm6Desk(attach, fmArea, mintStyle);
+      skfm6::AttachFm6Desk(attach, fmArea, mintStyle,
+        [this]() {
+          mLastDeskBuilt = -1;
+          mRebuildPending.store(true);
+        },
+        [this]() {
+          fmx_patch_t patch {};
+          if (sk_host_fmx_get_patch(&patch, sizeof(patch)) >= (int) sizeof(patch))
+          {
+            mPendingFmxConvertPatch = patch;
+            mPendingFmxConvert = true;
+          }
+        });
     }
     else if (eng && std::strcmp(eng->name, "WHEEL") == 0)
     {
@@ -1018,7 +1037,7 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
    * both sit above the desk, About on top. SetDeskHiddenForModal()'s guard then hides every desk
    * control while any window is still open — one path for LINK / GAME / PATCH /
    * ABOUT instead of a check per window. */
-  if (mPatchWinOpen)
+  if (mPatchWinOpen || mMontageWinOpen || mFmxConvertWinOpen)
     RaisePatchWindows();
   RaiseModalOverlay(g);
   SetDeskHiddenForModal(false);
@@ -1367,6 +1386,18 @@ void StudioKEYS::OnIdle()
         if (gui) gui->SetAllControlsDirty();
       }
     }
+    if (mPendingFmxStateArmed && !mRestoreArmed && !mPendingFmxState.empty())
+    {
+      const int fmxRc = sk_host_fmx_unserialize_state(mPendingFmxState.data(), mPendingFmxState.size());
+      mPendingFmxStateArmed = false;
+      mPendingFmxState.clear();
+      if (fmxRc > 0)
+      {
+        mLastDeskBuilt = -1;
+        mRebuildPending.store(true);
+        if (gui) gui->SetAllControlsDirty();
+      }
+    }
 
     /* Locked-session autosave requested from the audio thread: run it here (UI
      * thread) so the 1 MiB CRC + flash write never blocks the audio callback. */
@@ -1412,6 +1443,19 @@ void StudioKEYS::OnIdle()
     {
       mPendingAbout = false;
       ShowAbout(true);
+    }
+    if (mPendingMontageOpen && !uiBusy)
+    {
+      mPendingMontageOpen = false;
+      const std::string p = std::move(mPendingMontagePath);
+      mPendingMontagePath.clear();
+      ShowMontageImportWindow(true, p);
+    }
+    if (mPendingFmxConvert && !uiBusy)
+    {
+      mPendingFmxConvert = false;
+      const fmx_patch_t patch = mPendingFmxConvertPatch;
+      ShowFmxConvertWindow(patch);
     }
     /* MENU > SYSTEM > TEST MODE from the OLED menu (its own OCT+), not the settings card: the firmware raised the
      * request (menu_items.c sk_test_start), the companion answers with the same roast. */
@@ -1711,6 +1755,17 @@ bool StudioKEYS::SerializeState(IByteChunk& chunk) const
     chunk.Put(&vaLen);
     chunk.PutBytes(vaBuf, 256);
   }
+  /* Tagged FM-X state ("SKX1") so DAW projects restore FM/FM-X mode, patch, and user FM-X slots. */
+  std::vector<uint8_t> fmxBuf(131072u);
+  const int fmxLen = sk_host_fmx_serialize_state(fmxBuf.data(), fmxBuf.size());
+  if (fmxLen > 0)
+  {
+    const uint32_t fmxMagic = 0x31584B53u; /* "SKX1" */
+    const uint32_t len32 = (uint32_t) fmxLen;
+    chunk.Put(&fmxMagic);
+    chunk.Put(&len32);
+    chunk.PutBytes(fmxBuf.data(), fmxLen);
+  }
   return true;
 }
 
@@ -1799,6 +1854,28 @@ int StudioKEYS::UnserializeState(const IByteChunk& chunk, int startPos)
       }
     }
   }
+  /* Optional tagged FM-X state ("SKX1"). */
+  if (startPos > 0)
+  {
+    uint32_t magic = 0;
+    const int afterMagic = chunk.GetBytes(&magic, 4, startPos);
+    if (afterMagic > 0 && magic == 0x31584B53u)
+    {
+      uint32_t len = 0;
+      const int afterLen = chunk.GetBytes(&len, 4, afterMagic);
+      if (afterLen > 0 && len > 0 && len <= (1u << 20))
+      {
+        std::vector<uint8_t> fmx(len);
+        const int afterFmx = chunk.GetBytes(fmx.data(), (int) len, afterLen);
+        if (afterFmx > 0)
+        {
+          mPendingFmxState = std::move(fmx);
+          mPendingFmxStateArmed = true;
+          startPos = afterFmx;
+        }
+      }
+    }
+  }
   return startPos;
 }
 
@@ -1817,6 +1894,13 @@ void StudioKEYS::ApplyPendingRestore()
     {
       mPendingWtPatchArmed = false;
       mWtDesk.patchLoaded = false;
+    }
+    if (mPendingFmxStateArmed && !mPendingFmxState.empty())
+    {
+      const int fmxRc = sk_host_fmx_unserialize_state(mPendingFmxState.data(), mPendingFmxState.size());
+      mPendingFmxStateArmed = false;
+      mPendingFmxState.clear();
+      (void) fmxRc;
     }
     mLastStateSig = sk_host_state_sig();   /* the desk repaints from the restored project */
     mDeskSynced = false;
@@ -1843,8 +1927,8 @@ bool StudioKEYS::AnyModalOpen() const
     return false;
   /* Every self-drawing window/overlay: while any of these is up, the desk must stay hidden so a
    * rebuild cannot put fresh desk controls on top of it. */
-  const int kModalTags[] = {kCtrlTagAboutPanel, kCtrlTagPatchBay, kCtrlTagSyncWindow,
-                            kCtrlTagGameWindow};
+  const int kModalTags[] = {kCtrlTagAboutPanel, kCtrlTagPatchBay, kCtrlTagMontageImport,
+                            kCtrlTagFmxConvert, kCtrlTagSyncWindow, kCtrlTagGameWindow};
   for (int tag : kModalTags)
     if (auto* c = g->GetControlWithTag(tag); c && !c->IsHidden())
       return true;
@@ -1988,27 +2072,66 @@ skoverlay::PatchBayWindow* StudioKEYS::PatchBay()
   return nullptr;
 }
 
-/* iPlug2 draws later-attached controls on top. The window is created early in
- * LayoutUI (so the strip button owns its construction), but the desk and About
- * overlay are attached after it. Re-attach on show so it sits above
- * everything, preserving whether it is open. */
+skoverlay::MontageFmxImportWindow* StudioKEYS::MontageImport()
+{
+  IGraphics* g = GetUI();
+  if (!g)
+    return nullptr;
+  if (auto* c = g->GetControlWithTag(kCtrlTagMontageImport))
+    return static_cast<skoverlay::MontageFmxImportWindow*>(c);
+  return nullptr;
+}
+
+skoverlay::FmxToDx7ConvertWindow* StudioKEYS::FmxConvert()
+{
+  IGraphics* g = GetUI();
+  if (!g)
+    return nullptr;
+  if (auto* c = g->GetControlWithTag(kCtrlTagFmxConvert))
+    return static_cast<skoverlay::FmxToDx7ConvertWindow*>(c);
+  return nullptr;
+}
+
+/* iPlug2 draws later-attached controls on top. The windows are created early in
+ * LayoutUI (so the strip button owns construction), but the desk and About
+ * overlay are attached after them. Re-attach on show so PatchBayWindow,
+ * MontageFmxImportWindow, and FmxToDx7ConvertWindow sit above the desk
+ * (converter topmost), preserving open state, selections, filters, and loaded data. */
 void StudioKEYS::RaisePatchWindows()
 {
   IGraphics* g = GetUI();
   if (!g)
     return;
 
-  bool patch = false;
   int selCol = 0, selRow = 0;
   float scroll[3] = {0.f, 0.f, 0.f};
+  skoverlay::badge::FmFilter fmFilter = skoverlay::badge::FmFilter::All;
   if (auto* old = PatchBay())
   {
-    patch = true;
     selCol = old->SelCol();
     selRow = old->SelRow();
+    fmFilter = old->Filter();
     for (int c = 0; c < 3; ++c)
       scroll[c] = old->Scroll(c);
     SafeRemoveControlByTag(g, kCtrlTagPatchBay);
+  }
+
+  bool hadMontage = false;
+  skoverlay::MontageFmxImportWindow::ViewState montageState;
+  if (auto* oldM = MontageImport())
+  {
+    hadMontage = true;
+    montageState = oldM->CaptureState();
+    SafeRemoveControlByTag(g, kCtrlTagMontageImport);
+  }
+
+  bool hadConvert = false;
+  skoverlay::FmxToDx7ConvertWindow::ViewState convertState;
+  if (auto* oldC = FmxConvert())
+  {
+    hadConvert = true;
+    convertState = oldC->CaptureState();
+    SafeRemoveControlByTag(g, kCtrlTagFmxConvert);
   }
 
   auto closeCb = [this](bool* flag) {
@@ -2023,17 +2146,107 @@ void StudioKEYS::RaisePatchWindows()
   auto* pw = new skoverlay::PatchBayWindow(g->GetBounds(), &mBay,
     [this]() { OnPatchLoaded(); },
     [this]() { RefreshPatchWindows(); },
-    closeCb(&mPatchWinOpen));
+    closeCb(&mPatchWinOpen),
+    [this](const std::string& p) {
+      mPendingMontagePath = p;
+      mPendingMontageOpen = true;
+    },
+    [this](const fmx_patch_t& patch) {
+      mPendingFmxConvertPatch = patch;
+      mPendingFmxConvert = true;
+    });
   g->AttachControl(pw, kCtrlTagPatchBay);
 
-  if (patch)
+  auto* mw = new skoverlay::MontageFmxImportWindow(g->GetBounds(), &mBay,
+    [this]() { OnPatchLoaded(); },
+    [this]() {
+      if (auto* pb = PatchBay())
+        pb->Refresh();
+      if (IGraphics* gg = GetUI())
+        gg->SetAllControlsDirty();
+    },
+    [this]() {
+      mMontageWinOpen = false;
+      if (auto* pb = PatchBay())
+        pb->Refresh();
+      SetDeskHiddenForModal(false);
+      if (IGraphics* gg = GetUI())
+        gg->SetAllControlsDirty();
+    });
+  g->AttachControl(mw, kCtrlTagMontageImport);
+
+  auto* cw = new skoverlay::FmxToDx7ConvertWindow(g->GetBounds(), &mBay,
+    [this]() { OnPatchLoaded(); },
+    [this]() {
+      if (auto* pb = PatchBay())
+        pb->Refresh();
+      if (IGraphics* gg = GetUI())
+        gg->SetAllControlsDirty();
+    },
+    [this]() {
+      mFmxConvertWinOpen = false;
+      if (auto* pb = PatchBay())
+        pb->Refresh();
+      SetDeskHiddenForModal(false);
+      if (IGraphics* gg = GetUI())
+        gg->SetAllControlsDirty();
+    });
+  g->AttachControl(cw, kCtrlTagFmxConvert);
+
+  if (mPatchWinOpen)
   {
-    PatchBay()->Open();
-    /* Keep the focused row and each column's scroll across the recreate, so a
-     * LOAD (which rebuilds the desk and thus this window) never snaps the list
+    pw->Open();
+    /* Keep the focused row, FM filter, and each column's scroll across the recreate,
+     * so a LOAD (which rebuilds the desk and thus this window) never snaps the list
      * back to the top mid-audition. */
-    pw->RestoreView(selCol, selRow, scroll);
+    pw->RestoreView(selCol, selRow, scroll, fmFilter);
   }
+  if (hadMontage)
+    mw->RestoreState(montageState);
+  if (mMontageWinOpen)
+    mw->Open();
+  if (hadConvert)
+    cw->RestoreState(convertState);
+  if (mFmxConvertWinOpen)
+    cw->Open();
+}
+
+void StudioKEYS::ShowMontageImportWindow(bool show, const std::string& filePath)
+{
+  IGraphics* g = GetUI();
+  if (!g)
+    return;
+  if (show)
+  {
+    mMontageWinOpen = true;
+    RaisePatchWindows();
+    if (!filePath.empty())
+      if (auto* mw = MontageImport())
+        mw->OpenWithFile(filePath);
+    SetDeskHiddenForModal(true);
+    g->SetAllControlsDirty();
+  }
+  else
+  {
+    mMontageWinOpen = false;
+    if (auto* mw = MontageImport())
+      mw->CloseWin();
+    SetDeskHiddenForModal(false);
+    g->SetAllControlsDirty();
+  }
+}
+
+void StudioKEYS::ShowFmxConvertWindow(const fmx_patch_t& patch)
+{
+  IGraphics* g = GetUI();
+  if (!g)
+    return;
+  mFmxConvertWinOpen = true;
+  RaisePatchWindows();
+  if (auto* cw = FmxConvert())
+    cw->OpenWithPatch(patch);
+  SetDeskHiddenForModal(true);
+  g->SetAllControlsDirty();
 }
 
 /* Rebuild the combined list + repaint the window (after a bank mutation). */
@@ -2051,10 +2264,12 @@ void StudioKEYS::OnPatchLoaded()
   /* A bay row loaded from a Virus TI dump carries its whole 256-byte page (ImportBay.h
    * BayRow::tiPage): the desk edits every byte, so it takes the page, not only the 24-byte
    * ANALOG blob the firmware got. The next desk rebuild shows it. */
-  if (auto* pw = dynamic_cast<skoverlay::PatchBayWindow*>(GetUI() ? GetUI()->GetControlWithTag(kCtrlTagPatchBay) : nullptr))
-    if (pw->SelCol() == 2 && pw->SelRow() >= 0 && (size_t) pw->SelRow() < mBay.Rows().size())
+  if (auto* pw = PatchBay())
+  {
+    const int bayIdx = pw->SelectedBayIndex();
+    if (bayIdx >= 0 && (size_t) bayIdx < mBay.Rows().size())
     {
-      const BayRow& r = mBay.Rows()[(size_t) pw->SelRow()];
+      const BayRow& r = mBay.Rows()[(size_t) bayIdx];
       if (r.tiPage.size() == 256)
       {
         skvirus::ApplyPatch(mVirusDesk, r.tiPage.data());
@@ -2065,6 +2280,7 @@ void StudioKEYS::OnPatchLoaded()
           sk_host_infekt_load_patch(r.tiPage.data(), 256u);
       }
     }
+  }
   const int desk = (int) sk_host_sel_engine_rank();
   if (desk >= 0 && desk < skdesk::kNumEngines)
   {
@@ -2073,6 +2289,7 @@ void StudioKEYS::OnPatchLoaded()
     GetParam(kParamDesk)->Set(desk);
     mDeskIndex = desk;
   }
+  mLastDeskBuilt = -1;
   RefreshAfterLoad();
 }
 

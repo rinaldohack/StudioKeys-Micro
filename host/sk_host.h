@@ -4,6 +4,7 @@
  * Plugin talks only through this header (queue + framebuffer). See VST_IMPLEMENTATION_PLAN.md. */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -373,6 +374,30 @@ int sk_host_fm6_get(uint8_t *dst, uint32_t n); /* bytes written, or 0 */
 uint8_t sk_host_fm6_get_byte(uint32_t off);
 void sk_host_fm6_set_byte(uint32_t off, uint8_t v);
 void sk_host_fm6_init_voice(void); /* load FM6_INIT onto the selected track */
+
+/* FM-X dual-mode bridge (FM_MODE_DX7 = 0 classic 6-op, FM_MODE_FMX = 1 8-op FM-X). */
+int sk_host_fm_is_fmx(void);
+void sk_host_fm_set_mode(int fmx);
+void sk_host_fm_promote_dx7_to_fmx(void);
+void sk_host_fmx_init_voice(void);
+int sk_host_fmx_get_patch(void *out, size_t max_bytes);
+int sk_host_fmx_set_patch(const void *in, size_t len);
+int sk_host_fmx_get_param(int op, int id);
+void sk_host_fmx_set_param(int op, int id, int val);
+void sk_host_fmx_get_name(char *out, size_t cap);
+void sk_host_fmx_set_name(const char *name);
+int sk_host_fm_alg_info(int is_fmx, int alg, uint8_t *carriers_mask, int8_t *fb_op,
+                        int8_t edges_from[16], int8_t edges_to[16]);
+const char *sk_host_engine_preset_badge(int rank, int idx);
+int sk_host_engine_preset_is_fmx(int rank, int idx);
+int sk_host_engine_preset_get_fm6_packed(int rank, int idx, uint8_t out[128]);
+int sk_host_user_is_fmx(int slot);
+const char *sk_host_user_badge(int slot);
+int sk_host_user_get_fm6_packed(int slot, uint8_t out[128]);
+int sk_host_user_get_fmx(int slot, void *out, size_t max_bytes);
+int sk_host_user_save_fmx(int slot, const char *name, const void *fmx_blob, size_t len);
+int sk_host_fmx_serialize_state(void *out, size_t max_bytes);
+int sk_host_fmx_unserialize_state(const void *in, size_t len);
 
 /* Per-track mixer (NTRK = 4). */
 #define SK_HOST_NTRK 4u

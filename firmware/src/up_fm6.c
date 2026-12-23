@@ -79,6 +79,29 @@ static upf_t upf_hi[UPF_BANKS - 1u] __attribute__((section(".pool")));
 static uint8_t upf_dirty;                        /* bit b: bank b changed since its last write */
 static upf_t *upf_bk(uint32_t b) { return b ? &upf_hi[b - 1u] : &upf; }
 
+/* ---- FM-X user preset sidecar (lossless fmx_patch_t per slot + 64-bit UPX marker in pk[0..7]) ---- */
+#define UPX_MAGIC  FMX_MAGIC                     /* "FMX1" */
+#define UPX_MAGIC2 0x534B4D58u                   /* "SKMX" */
+typedef struct {
+    uint32_t tag;
+    uint8_t used;
+    uint8_t pad[3];
+    fmx_patch_t patch;
+} upx_ent_t;
+#if defined(SKM_ON_DEVICE)
+static upx_ent_t upx_slots[UP_SLOTS] __attribute__((section(".pool")));
+#else
+static upx_ent_t upx_slots[UP_SLOTS];
+#endif
+
+static int upx_is_marker(const upf_ent_t *e)
+{
+    uint32_t m0 = 0u, m1 = 0u;
+    memcpy(&m0, e->pk, 4u);
+    memcpy(&m1, e->pk + 4u, 4u);
+    return m0 == UPX_MAGIC && m1 == UPX_MAGIC2;
+}
+
 static int upf_valid(const upf_t *u) { return u->magic == UPF_MAGIC && u->ver == 1u && u->nslot == UPF_PER; }
 
 static void upf_empty_bank(uint32_t b)
@@ -95,6 +118,7 @@ static void upf_empty(void)
     uint32_t b;
     for (b = 0; b < UPF_BANKS; b++)
         upf_empty_bank(b);
+    memset(upx_slots, 0, sizeof upx_slots);
     upf_dirty = 0;
 }
 
@@ -110,7 +134,64 @@ static uint32_t upf_tag(const up_rec_t *r)       /* FNV-1a of the record without
 
 static int upf_fm6(uint32_t k) { return up_used(k) && up_rec(k)->engine == ENGI_FM6; }
 
-/* slot k's patch -> pk (128 bytes), 0 = it has one */
+static int upx_is_fmx(uint32_t k)
+{
+    const upf_t *u;
+    const upf_ent_t *e;
+    uint32_t tag;
+    if (k >= UP_SLOTS || !upf_fm6(k))
+        return 0;
+    tag = upf_tag(up_rec(k));
+    if (upx_slots[k].used && upx_slots[k].tag == tag && upx_slots[k].patch.magic == FMX_MAGIC)
+        return 1;
+    u = upf_bk(k / UPF_PER);
+    e = &u->e[k % UPF_PER];
+    if (upf_valid(u) && ((u->used >> (k % UPF_PER)) & 1u) && e->tag == tag && upx_is_marker(e))
+        return 1;
+    return 0;
+}
+
+static int upx_get(uint32_t k, fmx_patch_t *out)
+{
+    uint32_t tag;
+    if (!out || k >= UP_SLOTS || !upf_fm6(k))
+        return 1;
+    tag = upf_tag(up_rec(k));
+    if (upx_slots[k].used && upx_slots[k].tag == tag && upx_slots[k].patch.magic == FMX_MAGIC) {
+        *out = upx_slots[k].patch;
+        return 0;
+    }
+    return 1;
+}
+
+static void upx_set(uint32_t k, const fmx_patch_t *in)
+{
+    uint32_t b, tag, m0 = UPX_MAGIC, m1 = UPX_MAGIC2;
+    upf_t *u;
+    upf_ent_t *e;
+    fmx_patch_t clean;
+    if (k >= UP_SLOTS || !in)
+        return;
+    clean = *in;
+    fmx_patch_sanitize(&clean);
+    tag = upf_tag(up_rec(k));
+    upx_slots[k].tag = tag;
+    upx_slots[k].used = 1u;
+    upx_slots[k].patch = clean;
+    b = k / UPF_PER;
+    u = upf_bk(b);
+    e = &u->e[k % UPF_PER];
+    if (!upf_valid(u))
+        upf_empty_bank(b);
+    memset(e->pk, 0, UPF_PK);
+    memcpy(e->pk, &m0, 4u);
+    memcpy(e->pk + 4u, &m1, 4u);
+    e->tag = tag;
+    u->used |= 1u << (k % UPF_PER);
+    upf_dirty |= (uint8_t)(1u << b);
+}
+
+/* slot k's patch -> pk (128 bytes), 0 = it has one (refuses FM-X slots so DX7 export never reads them) */
 static int upf_get(uint32_t k, uint8_t *pk)
 {
     uint32_t i, acc = 0, n = 0, o = 0;
@@ -118,7 +199,7 @@ static int upf_get(uint32_t k, uint8_t *pk)
     const upf_t *u = k < UP_SLOTS ? upf_bk(k / UPF_PER) : 0;
     const upf_ent_t *e = u ? &u->e[k % UPF_PER] : 0;
     if (!u || !upf_valid(u) || !((u->used >> (k % UPF_PER)) & 1u) || !upf_fm6(k) ||
-        e->tag != upf_tag(up_rec(k)))
+        e->tag != upf_tag(up_rec(k)) || upx_is_fmx(k))
         return 1;
     d = e->pk;
     for (i = 0; i < FM6_PACKED; i++) {
@@ -142,6 +223,7 @@ static void upf_set(uint32_t k, const uint8_t *pk)
     upf_ent_t *e;
     if (k >= UP_SLOTS)
         return;
+    upx_slots[k].used = 0u;
     b = k / UPF_PER;
     u = upf_bk(b);
     e = &u->e[k % UPF_PER];
@@ -254,6 +336,17 @@ static void upf_track_load(track_t *t, uint32_t k)
     uint32_t tr = (uint32_t)(t - trk);
     if (tr >= NTRK || t->eng_req != ENGI_FM6)
         return;
+    if (upx_is_fmx(k)) {
+        fmx_patch_t fp;
+        if (upx_get(k, &fp) != 0)
+            fmx_patch_init(&fp);
+        fm_mode[tr] = FM_MODE_FMX;
+        fmx_set_patch(tr, &fp);
+        fm6_slot[tr] = FM6_OWN;
+        t->p[P_E7] = FM6_OWN;
+        return;
+    }
+    fm_mode[tr] = FM_MODE_DX7;
     if (upf_get(k, pk)) {
         int32_t s = t->p[P_E7];
         memcpy(pk, s >= 0 && s < 8 ? FM6_FACTORY[s] : FM6_INIT, FM6_PACKED);   /* F1..F8; 8 was OWN, 9..34 the bank */
@@ -266,10 +359,17 @@ static void upf_track_load(track_t *t, uint32_t k)
 /* up_store: slot k (its record just written from track tr) gets that track's patch; upf_save's result */
 static int upf_store(uint32_t k, uint32_t tr)
 {
-    uint8_t pk[FM6_PACKED];
-    fm6_pack(fm6_patch[tr % NTRK], pk);
-    upf_set(k, pk);
-    return upf_save();
+    tr %= NTRK;
+    if (fm_mode[tr] == FM_MODE_FMX) {
+        upx_set(k, &fmx_patch[tr]);
+        return upf_save();
+    }
+    {
+        uint8_t pk[FM6_PACKED];
+        fm6_pack(fm6_patch[tr], pk);
+        upf_set(k, pk);
+        return upf_save();
+    }
 }
 
 /* ---- WTABLE 64-byte patch persistence reusing upf_ent_t.pk[112] (zero new flash sectors) ----
