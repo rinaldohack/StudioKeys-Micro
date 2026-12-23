@@ -59,8 +59,7 @@ static const khint_t FX_LATCH_FOOT[3] = {{KC_KEYS, "ON / OFF"}, {KC_K14, "MACROS
 static struct {
     uint8_t l, trk, loaded, oct;       /* SET: the layer and the track of the snapshot; EDIT: a sound loaded since
                                         * it opened; OCT- / OCT+ pressed in a SET layer (bits) */
-    int16_t v[9];                      /* the values when it opened: GLO mutes, levels, BPM; SCL ROOT..TRN, CHRD VOIC */
-    uint32_t solo;                     /* GLO: the keys held that solo */
+    int16_t v[7];                      /* the values when it opened: GLO levels, BPM; SCL ROOT..TRN, CHRD VOIC */
     uint32_t tap[4];                   /* GLO TAP: the last taps (fm1_ms) */
     uint8_t ntap;
     uint8_t quiet;                     /* #39: a layer closed after it opened: KNOB 1..4 do nothing until quiet_t + */
@@ -183,14 +182,11 @@ static void layer_opened(uint32_t l)
     lys.trk = song.sel;
     lys.loaded = 0;
     for (k = 0; k < 4u; k++)
-        if (l == LAYER_GLO) {
-            lys.v[k] = k == 0u ? TSEL->p[P_LEVEL] : k == 1u ? TSEL->p[P_PAN] : k == 2u ? TSEL->p[P_DLY] : TSEL->p[P_REV];
-            lys.v[4u + k] = 0;
-        } else {
-            lys.v[k] = TSEL->p[P_ROOT + k];
-            lys.v[4u + k] = k < 2u ? TSEL->p[P_CHRD + k] : 0;
-        }
-    lys.v[8] = song.g[G_BPM];
+        lys.v[k] = l == LAYER_GLO ? (k == 0u ? TSEL->p[P_LEVEL] : k == 1u ? TSEL->p[P_PAN] :
+                                      k == 2u ? TSEL->p[P_DLY] : TSEL->p[P_REV]) : TSEL->p[P_ROOT + k];
+    lys.v[4] = l == LAYER_GLO ? 0 : TSEL->p[P_CHRD];     /* (GLO has no chord / voicing to put back) */
+    lys.v[5] = l == LAYER_GLO ? 0 : TSEL->p[P_VOIC];
+    lys.v[6] = song.g[G_BPM];
 }
 
 /* the armed button: 0, or the layer whose button was tapped (let go) */
@@ -326,18 +322,13 @@ static void layer_key(uint32_t l, uint32_t k)
     }
     (void)i;
 }
-/* each pass: the keys the layer got now; then GLO's solo: the tracks of its keys still held (perform.c) */
+/* each pass: the keys the layer got now */
 static void layer_keys(uint32_t keys)
 {
-    uint32_t k, l = layer_open() ? layer_open() : ui.layer, s = 0;
+    uint32_t k, l = layer_open() ? layer_open() : ui.layer;
     for (k = 0; keys && k < 27u; k++)
         if ((keys >> k) & 1u)
             layer_key(l, k);
-    lys.solo &= kb_layer;
-    for (k = 0; k < 27u; k++)
-        if ((lys.solo >> k) & 1u)
-            s |= 1u << key_place(k);
-    perf_solo = (uint8_t)s;
 }
 
 /* KNOB 1..4 in the open layer: its own (FX macros, GLO levels, EDIT's sound), else the four of its page */
@@ -418,7 +409,7 @@ static uint32_t layer_oct(uint32_t pressed, uint32_t oct)
             TSEL->p[P_PAN] = lys.v[1];
             TSEL->p[P_DLY] = lys.v[2];
             TSEL->p[P_REV] = lys.v[3];
-            song.g[G_BPM] = lys.v[8];
+            song.g[G_BPM] = lys.v[6];
             ui_message("TONE PUT BACK");
         } else {
             for (k = 0; k < 4u; k++)
@@ -435,7 +426,6 @@ static uint32_t layer_oct(uint32_t pressed, uint32_t oct)
 /* --------------------------------------------------------- the LEDs --- */
 /* lit = in effect now (held, the value, a track sounding), breathing = can be pressed (*br: dark .. ~60 % and
  * back, ~1.1 s, hal/fm1_input.h fm1_led_breath; was a hard 250 ms blink, #119), dark = nothing there */
-static int glo_sounding(uint32_t t) { (void)t; return 1; }
 static uint32_t layer_leds(uint32_t *br)
 {
     uint32_t k, m = 0, n = 0, l = ui.layer, held = perf_held | perf_latched, ok = perf_avail();
