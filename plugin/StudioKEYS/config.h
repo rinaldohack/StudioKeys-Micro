@@ -58,3 +58,7 @@
 #define PJS_FN "PlusJakartaSans-Regular.ttf"
 #define PJS_MEDIUM_FN "PlusJakartaSans-Medium.ttf"
 #define PJS_SEMIBOLD_FN "PlusJakartaSans-SemiBold.ttf"
+
+#ifndef DEFAULT_FONT
+#define DEFAULT_FONT "PlusJakartaSans-Regular"
+#endif
