@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs)
 # Stage 6a clean-room gate: no SHRUB / Xfer vendor material in the tree.
-# Our own notes and code may NAME the product (docs/SHRUB_SPEC.md is the clean-room spec, and the
+# Our own notes and code may NAME the product (docs/WAVETABLE_REFERENCE.md is the clean-room spec, and the
 # code comments cite the guide), so prose is allowed. What must never appear is vendor material:
 # a binary, an archive, an image, a font, a wavetable or a preset that carries the vendor's marks.
 # So: every file NOT in the text formats below is scanned as bytes for the marks; a text file is
@@ -15,7 +15,7 @@ echo "== vendor bytes scan (no SHRUB / Xfer material) =="
 # vendor-material territory and is scanned whole.
 is_text() {
   case "$1" in
-    *.md|*.txt|*.c|*.h|*.cpp|*.cc|*.hpp|*.py|*.sh|*.js|*.ts|*.json|*.yml|*.yaml|*.toml|*.cmake|*.in|*.ld|*.S|*.s|*.inc|*.xml|*.html|*.css|*.gitignore|*.gitmodules) return 0 ;;
+    *.md|*.txt|*.c|*.h|*.cpp|*.cc|*.hpp|*.py|*.sh|*.js|*.mjs|*.ts|*.json|*.yml|*.yaml|*.toml|*.cmake|*.in|*.ld|*.S|*.s|*.inc|*.xml|*.html|*.css|*.gitignore|*.gitmodules) return 0 ;;
     CMakeLists.txt|LICENSE*|Makefile|*.forbuild) return 0 ;;
   esac
   return 1

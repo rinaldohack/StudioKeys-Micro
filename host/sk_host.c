@@ -1257,14 +1257,14 @@ int sk_host_load_wt_fswt(const uint8_t *data, uint32_t len)
         return -1;
     if (data[0] != 'F' || data[1] != 'S' || data[2] != 'W' || data[3] != 'T')
         return -2;
-    if ((data[4] != 1u && data[4] != 2u) || data[5] != 0u)
-        return -2;
-    w = data[4] == 2u ? 2u : 1u;
-    maxf = w == 2u ? 8u : 16u;
+    if ((data[4] != 1u && data[4] != 2u && data[4] != 3u) || data[5] != 0u)
+        return -2;                                  /* v1 8-bit, v2 16-bit LE, v3 6-level 544 B frames */
+    w = data[4];
+    maxf = w == 3u ? 64u : w == 2u ? 8u : 16u;
     nf = data[6];
     if (!nf || nf > maxf)
         return -3;
-    need = 512u + nf * 2048u * w;
+    need = 512u + nf * (w == 3u ? 544u : 2048u * w);
     if (need > len || need > SMP_USER_SIZE)
         return -3;
     pthread_mutex_lock(&sk_audio_mtx);

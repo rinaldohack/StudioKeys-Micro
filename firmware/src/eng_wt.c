@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) - StudioKEYS changes and the VST3 companion */
-/* WAVETABLE (Stage 6c+): SHRUB-inspired clean-room wavetable engine.
+/* WAVETABLE (Stage 6c+): reference-inspired clean-room wavetable engine.
  *
  * Dual wavetable oscillators (8 clean-room built-in multi-frame tables + XIP FSWT v1/v2 user table
  * in sample slot 0), unison (up to 8 on A, 4 on B) with detune/blend/stereo width, 26 phase & cross-
  * modulation warps, simultaneous SUB + NOISE generators, 9-mode filter (SVF LP12/BP12/HP12/NOTCH/
  * PEAK, 24 dB MG LP24, ACID ladder, damped COMB+/COMB-) with drive/fat/keytrack/routing/mix,
  * ENV 2 mod envelope, dual LFOs (FREE/RETRIG/ENV, 7 shapes, smooth, depth, dest), and 4 mod slots.
- * All per-sample DSP is integer/fixed-point (docs/SHRUB_SPEC.md). */
+ * All per-sample DSP is integer/fixed-point (docs/WAVETABLE_REFERENCE.md). */
 
 #define WT_POLY 8u
 #define WT_HARM 8u
@@ -78,7 +78,7 @@ static const char *const N_WT_MOD_DST[WT_NMOD_DST] = {
 /* ----------------------------------------------------- 64-byte patch --- */
 typedef struct {
     uint8_t ver;            /* 0: 1 */
-    uint8_t flags;          /* 1: bit0 = flt_keytrk, bit1 = sub_direct */
+    uint8_t flags;          /* 1: bit0 = flt_keytrk, bit1 = sub_direct, bits 2..7 = base cutoff * 2 (0..126) */
     /* OSC A (2..15) */
     uint8_t a_table;        /* 2: 0..8 (0 = FSWT if loaded else built-in BASIC) */
     uint8_t a_pos;          /* 3: 0..127 */
@@ -173,29 +173,42 @@ static uint32_t wt_free_lfo[NPART][2];   /* FREE-mode global phase per part */
 static int32_t wt_chaos_x[NPART];        /* bounded fixed-point chaotic attractor (-4096..4096) */
 static int32_t wt_chaos_y[NPART];
 
-/* ---- FSWT loaded table (Gate W: XIP user sample slot 0) ---- */
+/* ---- FSWT loaded table (Gate W: XIP user sample slot 0) ----
+ * version 1: 8-bit 2048-sample frames, <=16; version 2: 16-bit LE 2048-sample frames, <=8;
+ * version 3: the clean-room 6-level table layout (docs/WAVETABLE_REFERENCE.md): 256-sample frames in 6
+ *   band-limited levels (256, 128, 64, 32, 32, 32 samples, up to 127, 63, 31, 15, 8, 4 harmonics),
+ *   level-major, 544 B a frame, <=64 frames = 34,816 B (the 36 KiB slot holds it). */
 #define WT_MAGIC 0x54575346u                         /* "FSWT" */
 #define WT_DATA 512u                                 /* frames start at upload write window */
 #define WT_MAXF 16u                                  /* version 1: 8-bit frames */
 #define WT_MAXF16 8u                                 /* version 2: 16-bit LE frames */
+#define WT_MAXF3 64u                                 /* version 3: 6-level frames */
+#define WT_V3_FRAME 544u                             /* 256+128+64+32+32+32 */
+#define WT_V3_LEVELS 6u
+static const uint16_t WT_V3_SIZE[WT_V3_LEVELS] = {256u, 128u, 64u, 32u, 32u, 32u};
+static const uint16_t WT_V3_CAP[WT_V3_LEVELS] = {127u, 63u, 31u, 15u, 8u, 4u};
+/* floor(2^31 / cap): the most inc*wcap a level's harmonic cap tolerates (avoids a 64x64 multiply) */
+static const uint32_t WT_V3_LIM[WT_V3_LEVELS] = {16909320u, 34087042u, 69273666u, 143165576u, 268435456u, 536870912u};
+static const uint8_t WT_V3_SHIFT[WT_V3_LEVELS] = {24u, 25u, 26u, 27u, 27u, 27u};  /* 32 - log2(size) */
 static const uint8_t *wt_frames;                     /* 0: no loaded FSWT table */
-static uint32_t wt_nf, wt_gen, wt_w;                 /* wt_w: bytes per sample (1 or 2) */
+static uint32_t wt_nf, wt_gen, wt_w;                 /* wt_w: 1/2 = bytes per 2048-sample frame; 3 = 6-level */
 
 static void wt_scan(void)
 {
     const uint8_t *h = SMP_USER_XIP(0);
-    uint32_t nf, maxf;
+    uint32_t nf, maxf, span;
     if (wt_gen == smp_user_gen)
         return;
     wt_gen = smp_user_gen;
     wt_frames = 0;
     wt_nf = 0;
-    if (h[0] != 'F' || h[1] != 'S' || h[2] != 'W' || h[3] != 'T' || (h[4] != 1u && h[4] != 2u) || h[5] != 0u)
+    if (h[0] != 'F' || h[1] != 'S' || h[2] != 'W' || h[3] != 'T' || h[4] < 1u || h[4] > 3u || h[5] != 0u)
         return;
-    wt_w = h[4] == 2u ? 2u : 1u;
-    maxf = wt_w == 2u ? WT_MAXF16 : WT_MAXF;
+    wt_w = h[4];
+    maxf = wt_w == 3u ? WT_MAXF3 : wt_w == 2u ? WT_MAXF16 : WT_MAXF;
     nf = h[6];
-    if (!nf || nf > maxf || (uint32_t)nf * 2048u * wt_w > SMP_USER_SIZE - WT_DATA)
+    span = wt_w == 3u ? WT_V3_FRAME : 2048u * wt_w;
+    if (!nf || nf > maxf || (uint32_t)nf * span > SMP_USER_SIZE - WT_DATA)
         return;
     wt_frames = h + WT_DATA;
     wt_nf = nf;
@@ -269,7 +282,7 @@ static void wt_patch_clamp(wt_patch_t *wp)
 {
     uint32_t i;
     wp->ver = 1u;
-    wp->flags &= 0x03u;
+    wp->flags &= 0xFFu;
     wp->a_table = (uint8_t)(wp->a_table < WT_NTABLE ? wp->a_table : 0u);
     wp->a_pos &= 127u;
     wp->a_warp = (uint8_t)(wp->a_warp < WT_NWARP ? wp->a_warp : 0u);
@@ -987,10 +1000,46 @@ static inline int32_t wt_rd(uint32_t o)
     return (int32_t)(int8_t)wt_frames[o];
 }
 
+/* One sample of an FSWT version 3 table: the deepest band-limited level whose harmonic cap
+ * still sits under half the rate (cap * inc * wcap <= 2^31); inc 0 (display) reads level 0. */
+static inline int32_t wt_v3_q15(uint32_t ph, uint32_t frame_q7, uint32_t inc, uint32_t wcap)
+{
+    uint32_t l = WT_V3_LEVELS - 1u, k, loff = 0, m, sh, i0, i1, max_f, f_q8, f0, fx, f1;
+    if (inc) {
+        const uint64_t e = (uint64_t)inc * (wcap ? wcap : 1u);
+        for (k = 0; k < WT_V3_LEVELS; k++)
+            if (e <= (uint64_t)WT_V3_LIM[k]) { l = k; break; }
+    } else {
+        l = 0u;
+    }
+    for (k = 0; k < l; k++)
+        loff += wt_nf * WT_V3_SIZE[k];
+    m = WT_V3_SIZE[l];
+    sh = WT_V3_SHIFT[l];
+    i0 = ph >> sh;                                  /* 0..m-1 */
+    i1 = (i0 + 1u) & (m - 1u);
+    max_f = wt_nf > 1u ? wt_nf - 1u : 0u;
+    f_q8 = (frame_q7 > 127u ? 127u : frame_q7) * max_f * 2u;
+    f0 = f_q8 >> 8;
+    fx = f_q8 & 255u;
+    f1 = f0 < max_f ? f0 + 1u : max_f;
+    {
+        const uint32_t o0 = loff + f0 * m, o1 = loff + f1 * m;
+        const uint32_t fr8 = (ph >> (sh - 8u)) & 255u;
+        int32_t s0 = (int32_t)(int8_t)wt_frames[o0 + i0] * 256;
+        int32_t s1 = (int32_t)(int8_t)wt_frames[o1 + i0] * 256;
+        s0 += (((int32_t)(int8_t)wt_frames[o0 + i1] * 256 - s0) * (int32_t)fr8) >> 8;
+        s1 += (((int32_t)(int8_t)wt_frames[o1 + i1] * 256 - s1) * (int32_t)fr8) >> 8;
+        return s0 + (((s1 - s0) * (int32_t)fx) >> 8);
+    }
+}
+
 /* Fixed-point FSWT read: Q32 phase, frame_q7 0..127, box-average span 1..8. Returns Q15 (-32768..32767). */
-static inline int32_t wt_loaded_q15(uint32_t ph, uint32_t frame_q7, uint32_t span)
+static inline int32_t wt_loaded_q15(uint32_t ph, uint32_t frame_q7, uint32_t span, uint32_t inc, uint32_t wcap)
 {
     uint32_t n = span < 1u ? 1u : span > 8u ? 8u : span;
+    if (wt_w == 3u)
+        return wt_v3_q15(ph, frame_q7, inc, wcap);
     uint32_t max_f = wt_nf > 1u ? wt_nf - 1u : 0u;
     uint32_t f_q8 = (frame_q7 > 127u ? 127u : frame_q7) * max_f * 2u;   /* 0..max_f*254 */
     uint32_t f0 = f_q8 >> 8;
@@ -1012,12 +1061,13 @@ static inline int32_t wt_loaded_q15(uint32_t ph, uint32_t frame_q7, uint32_t spa
     return acc0 + (((acc1 - acc0) * (int32_t)fx) >> 8);
 }
 
-/* Read one sample from table_id (0 = FSWT if loaded else built-in 0, 1..8 = built-in 0..7). */
+/* Read one sample from table_id (0 = FSWT if loaded else built-in 0, 1..8 = built-in 0..7).
+ * inc/wcap only steer the FSWT v3 mip level; the other readers ignore them. */
 static inline int32_t wt_read_osc(uint32_t table_id, uint32_t ph, uint32_t frame_q7,
-                                  uint32_t nh, uint32_t span)
+                                  uint32_t nh, uint32_t span, uint32_t inc, uint32_t wcap)
 {
     if (table_id == 0u && wt_frames)
-        return wt_loaded_q15(ph, frame_q7, span);
+        return wt_loaded_q15(ph, frame_q7, span, inc, wcap);
     uint32_t bi = table_id == 0u ? 0u : (table_id - 1u) % WT_NBUILTIN;
     return wt_builtin_sample(bi, ph, frame_q7, nh);
 }
@@ -1033,7 +1083,7 @@ static void wt_eval_display_frame(uint32_t table_id, uint32_t frame_q7, uint32_t
     for (i = 0; i < n; i++) {
         uint32_t ph = (uint32_t)(((uint64_t)i << 32) / n);
         uint32_t pw = (warp >= 11u && warp <= 14u) || (warp >= 20u && warp <= 25u) ? ph : wt_warp(warp, ph, warp_amt);
-        int32_t s = wt_read_osc(table_id, pw, frame_q7 & 127u, WT_HARM, 1u);
+        int32_t s = wt_read_osc(table_id, pw, frame_q7 & 127u, WT_HARM, 1u, 0u, 1u);
         s = wt_warp_amp(warp, ph, warp_amt, s);
         out[i] = (int16_t)wt_clamp_i(s, -32767, 32767);
     }
@@ -1080,7 +1130,10 @@ static inline int32_t wt_lfo(voice_t *v, uint32_t rate_q16, uint32_t shape)
 static inline int32_t wt_lfo_tick_block(wt_vstate_t *vs, const wt_patch_t *wp, uint32_t k,
                                         uint32_t part, uint32_t n)
 {
-    uint32_t rate_step = ((uint32_t)(wp->lfo_rate[k] + 1u) << 18) * n;
+    /* lfo_rate is 0..127 in the LFO_HZ curve (0.05..40 Hz), the same curve the track LFO uses
+     * (voice.c). It replaces the old (rate+1)<<18 step, which was a fraction of the sample rate,
+     * not hertz, and could not match a preset's rate. */
+    uint32_t rate_step = (LFO_INC[wp->lfo_rate[k] & 127u] / CTL) * n;
     uint32_t ph;
     int32_t raw;
     if (wp->lfo_mode[k] == 0u) {                 /* FREE */
@@ -1375,7 +1428,8 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
     /* Filter cutoff, res, fat, key tracking, comb delay. */
     int32_t ktrk = (wp->flags & 1u) ? (((int32_t)v->note - 60) << 7) : 0;
     int32_t env_f = ((m->envq15 * (int32_t)wp->flt_env2) >> 7) + ((env2 * (int32_t)wp->flt_env2) >> 5);
-    int32_t cut = wt_clamp_i(m->cutoff + ktrk + env_f + mod_cut, 0, 127 << 8);
+    int32_t base_cut = (int32_t)((wp->flags >> 2) & 0x3Fu) << 9;   /* 0..126 in the 0..127<<8 scale */
+    int32_t cut = wt_clamp_i(m->cutoff + ktrk + env_f + mod_cut + base_cut, 0, 127 << 8);
     int32_t res = wt_clamp_i((int32_t)wp->flt_res + (int32_t)(wp->flt_fat >> 2) + mod_res, 0, 124);
     uint32_t comb_dly = (inc_a >> 16) ? (65536u / (inc_a >> 16)) : 24u;
     comb_dly = comb_dly < 4u ? 4u : (comb_dly >= WT_COMB_LEN ? WT_COMB_LEN - 1u : comb_dly);
@@ -1425,7 +1479,7 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
                     ph_m += (uint32_t)(((int64_t)mod_a_sig * (int64_t)wamt_a << shift) / 127);
                 }
                 uint32_t pw = cross_a ? ph_m : wt_warp(warp_a, ph_m, wamt_a);
-                int32_t su = wt_read_osc(wp->a_table, pw, pos_a, nh_a, span_a);
+                int32_t su = wt_read_osc(wp->a_table, pw, pos_a, nh_a, span_a, inc_a, wcap_a);
                 if (!cross_a) su = wt_warp_amp(warp_a, ph, wamt_a, su);
                 /* BLEND: attenuate outer voices when blend is high. */
                 int32_t center_dist = spread < 0 ? -spread : spread;
@@ -1470,7 +1524,7 @@ static void wt_voice_render(track_t *t, voice_t *v, int32_t *out, int32_t *side,
                     ph_m += (uint32_t)(((int64_t)mod_b_sig * (int64_t)wamt_b << shift) / 127);
                 }
                 uint32_t pw = cross_b ? ph_m : wt_warp(warp_b, ph_m, wamt_b);
-                int32_t su = wt_read_osc(wp->b_table, pw, pos_b, nh_b, span_b);
+                int32_t su = wt_read_osc(wp->b_table, pw, pos_b, nh_b, span_b, inc_b, wcap_b);
                 if (!cross_b) su = wt_warp_amp(warp_b, ph, wamt_b, su);
                 b_m += su;
                 vs->ph_b[u] += inc_b + (uint32_t)((int32_t)(inc_b >> 15) * spread * det_b / 4);
@@ -1569,9 +1623,12 @@ static const preset_t WT_PRESETS[] = {
     WT_PF("WT DRAWBAR", 88, 1, 118, 48, 52, 0, 22, 10, 64, 36, 30, 0, 2, 42, 118, 20, 0),
     WT_PF("WT FLANGE", 68, 3, 114, 80, 24, 2, 80, 32, 86, 18, 31, 0, 24, 72, 98, 66, 0),
     WT_PF("WT CHAOS", 64, 2, 112, 64, 32, 1, 66, 42, 92, 30, 23, 2, 8, 66, 84, 60, 0),
+    /* 32..131: the 100 ported factory presets, clean-room mapped onto the 64-byte patch
+     * (assets/wt_ref: presets.json -> the generated patch table below) */
+#include "wt_port_presets.inc"
 };
 
-static const wt_patch_t WT_FACTORY_PATCH[19] = {
+static const wt_patch_t WT_FACTORY_PATCH[] = {
     /* 13: WT DEEP SUB (SUB HARM + pure sub direct, LP 6) */
     {1, 3, 13, 10, 0, 0, 1, 20, 80, 40, 0, 0, 0, 0, 110, 0,
      1, 32, 0, 0, 1, 12, -1, 0, 0, 0, 0, 0, -1, 115, 0, 64, 0,
@@ -1686,7 +1743,11 @@ static const wt_patch_t WT_FACTORY_PATCH[19] = {
      2, 66, 36, 40, 112, 21, 15, 8, 66, 84, 60,
      {30, 22}, {5, 6}, {0, 1}, {28, 24}, {24, 20}, {1, 2},
      {WT_MS(8, 1), WT_MS(8, 2), WT_MS(8, 8), WT_MS(8, 9)}, {44, 38, 32, 36}},
+#include "wt_port_patch.inc"
 };
+
+_Static_assert(NELEM(WT_PRESETS) <= 255u, "WTABLE presets beyond npresets (uint8_t)");
+_Static_assert(NELEM(WT_FACTORY_PATCH) == NELEM(WT_PRESETS) - 13u, "every WTABLE preset from 13 has a patch");
 
 static void wt_track_loaded(track_t *t)
 {

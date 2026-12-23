@@ -17,7 +17,7 @@
 #include "eng_grain.c"
 #include "eng_phys.c"           /* PHYS: DaisySP physical models (phys_dsp.c, MIT) */
 #include "eng_noise.c"
-#include "eng_wt.c"             /* WAVETABLE: the SHRUB-style engine (Stage 6c) */
+#include "eng_wt.c"             /* WAVETABLE: the reference-style engine (Stage 6c) */
 #include "eng_fm6.c"            /* FM6: 6-operator FM, msfa ported (fm6_core.c, Apache-2.0) */
 #include "fm4_convert.c"        /* DIGITAL's tables, and its sounds -> FM6 */
 #if SKM_FM4

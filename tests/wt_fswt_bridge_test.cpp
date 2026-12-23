@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) */
-/* Integration test for the WTABLE SHRUB-inspired engine & VST bridge:
+/* Integration test for the WTABLE reference-inspired engine & VST bridge:
  * - synthetic Serum-style WAV -> skwt::Load() -> FSWT v1 (8-bit, 16F) & v2 (16-bit, 8F) -> eng_wt
  * - all 26 warps bounded & key warps distinct from OFF
  * - all 8 built-in multi-frame wavetables sweep audibly
@@ -213,6 +213,97 @@ int main()
   double v1r0 = render_rms_e3(0), v1r1 = render_rms_e3(127);
   check("FSWT v1 renders & sweeps audibly", v1r0 > 1e-4 && v1r1 > 1e-4 && std::fabs(v1r0 - v1r1) > 1e-5);
 
+  /* 2b. FSWT v3: the reference 6-level layout (256-sample frames, 544 B a frame, <=64 frames) */
+  std::vector<std::vector<int8_t>> sf(2, std::vector<int8_t>(256));
+  for (int i = 0; i < 256; i++) {
+    sf[0][i] = (int8_t) std::lround(std::sin(2.0 * 3.14159265358979 * i / 256.0) * 120.0);
+    sf[1][i] = (int8_t) std::lround(((double) i / 128.0 - 1.0) * 120.0);
+  }
+  std::vector<uint8_t> fswt3;
+  check("PackRefTableFrames packs FSWT v3 (544 B frames, 2 frames)",
+        skwt::PackRefTableFrames(sf, fswt3) && fswt3.size() == 512u + 2u * 544u && fswt3[4] == 3u && fswt3[5] == 0u && fswt3[6] == 2u);
+  check("sk_host_load_wt_fswt loads FSWT v3 into slot 0",
+        sk_host_load_wt_fswt(fswt3.data(), (uint32_t) fswt3.size()) == 0);
+  double v3r0 = render_rms_e3(0), v3r1 = render_rms_e3(127);
+  check("FSWT v3 renders & sweeps audibly", v3r0 > 1e-4 && v3r1 > 1e-4 && std::fabs(v3r0 - v3r1) > 1e-5);
+  {
+    float fr[64] = {};
+    int n = sk_host_wt_eval_frame(0u, 0u, 0u, 0u, fr, 64u);
+    bool level0 = n == 64;
+    for (int i = 0; i < 64 && level0; i++)
+      level0 = std::fabs(fr[i] - (float) ((int) sf[0][i * 4] / 128.0)) < 0.004f;
+    check("FSWT v3 level 0 is the frame as given", level0);
+  }
+  {
+    /* level 0 only: a high note reads the zeroed lower mips (level 4/5) and is silent; a low note
+     * reads level 0 and sounds. The high note goes first, on a drained engine, so no older tail mixes in. */
+    std::vector<uint8_t> z(512u + 544u, 0u);
+    z[0] = 'F'; z[1] = 'S'; z[2] = 'W'; z[3] = 'T'; z[4] = 3u; z[6] = 1u;
+    for (int i = 0; i < 256; i++) z[512u + (size_t) i] = (uint8_t) (int8_t) sf[0][i];
+    bool ok = sk_host_load_wt_fswt(z.data(), (uint32_t) z.size()) == 0;
+    uint8_t base[SK_WT_PATCH_BYTES];
+    make_base_patch(base);
+    base[2] = 0u; base[3] = 0u; base[14] = 127u; base[26] = 0u; base[29] = 0u; base[32] = 0u;
+    sk_host_wt_patch_set(base, SK_WT_PATCH_BYTES);
+    float drainL[512], drainR[512];
+    for (int b = 0; b < 200; b++) sk_host_render_f32(drainL, drainR, 512);
+    std::vector<float> loL, loR, hiL, hiR;
+    render_block(hiL, hiR, 4, 96);
+    render_block(loL, loR, 4, 12);
+    char v3msg[96];
+    std::snprintf(v3msg, sizeof v3msg, "FSWT v3 mip: low note level 0 (rms %.5f), high note deeper (rms %.5f)",
+                  rms_of(loL), rms_of(hiL));
+    check(v3msg, ok && rms_of(loL) > 1e-3 && rms_of(hiL) < rms_of(loL) * 0.01);
+  }
+  {
+    /* 2c. the ported table banks (assets/wt_ref/tables.bin, bank_tables.bin): 66 + 132 tables all
+     * pack into FSWT v3 images; two load into slot 0 and sound */
+    std::vector<skwt::RefTable> shtb, shsb;
+    const bool o1 = skwt::LoadRefBin("assets/wt_ref/tables.bin", shtb);
+    const bool o2 = skwt::LoadRefBin("assets/wt_ref/bank_tables.bin", shsb);
+    bool packOk = o1 && o2 && shtb.size() == 66u && shsb.size() == 132u;
+    std::vector<uint8_t> img;
+    for (const auto& t : shtb) packOk &= skwt::PackRefTable(t, img) && img.size() == 512u + (size_t) t.frames * 544u;
+    for (const auto& t : shsb) packOk &= skwt::PackRefTable(t, img) && img.size() == 512u + (size_t) t.frames * 544u;
+    check("table banks parse (66 + 132) and every table packs to an FSWT v3 image", packOk);
+    bool sndOk = packOk;
+    if (packOk) {
+      uint8_t base[SK_WT_PATCH_BYTES];
+      make_base_patch(base);
+      base[2] = 0u; base[3] = 0u; base[26] = 0u; base[29] = 0u; base[32] = 0u;
+      sk_host_wt_patch_set(base, SK_WT_PATCH_BYTES);
+      for (int w = 0; w < 2; w++) {
+        const skwt::RefTable& t = w == 0 ? shtb[8] : shsb[3];   /* ACID (level 0, 40F), FJPW (6-level, 64F) */
+        skwt::PackRefTable(t, img);
+        const bool loaded = sk_host_load_wt_fswt(img.data(), (uint32_t) img.size()) == 0;
+        std::vector<float> L, R;
+        render_block(L, R, 3, 55);
+        sndOk &= loaded && finite_and_bounded(L) && rms_of(L) > 1e-4;
+      }
+    }
+    check("ported tables load as FSWT v3 and render (ACID level 0, FJPW six-level)", sndOk);
+  }
+  {
+    /* 2d. the ported bank presets (assets/wt_ref/bank_patches.bin, "SHPB"): every mapped 64-byte
+     * patch applies and renders bounded and audible at C4 */
+    std::vector<skwt::RefPreset> ps;
+    const bool ok = skwt::LoadRefPresetBin("assets/wt_ref/bank_patches.bin", ps);
+    const uint32_t n = (uint32_t) ps.size();
+    uint32_t silent = 0, bad = 0;
+    for (uint32_t i = 0; ok && i < n; i++) {
+      if (sk_host_wt_patch_set(ps[i].patch.data(), SK_WT_PATCH_BYTES) != 0) bad++;
+      sk_host_midi(0x90u, 57u, 110u);
+      std::vector<float> bL(1024u, 0.f), bR(1024u, 0.f);
+      for (int b = 0; b < 2; b++) sk_host_render_f32(&bL[(size_t) b * 512u], &bR[(size_t) b * 512u], 512);
+      sk_host_midi(0x80u, 57u, 0u);
+      if (!finite_and_bounded(bL) || rms_of(bL) < 1e-5) { silent++; std::printf("  silent bank preset %u: %s [%s] rms %.2e\n", (unsigned) i, ps[i].name.c_str(), ps[i].bank.c_str(), rms_of(bL)); }
+    }
+    char msg[112];
+    std::snprintf(msg, sizeof msg, "bank presets: %u mapped patches apply and sound (%u silent, %u bad)",
+                  (unsigned) n, (unsigned) silent, (unsigned) bad);
+    check(msg, ok && n == 1347u && silent == 0u && bad == 0u);
+  }
+
   /* 3. sk_host_wt_patch_get / set roundtrip & P_E sync */
   uint8_t p[SK_WT_PATCH_BYTES], back[SK_WT_PATCH_BYTES];
   make_base_patch(p);
@@ -307,11 +398,12 @@ int main()
   check("CHAOS mod source -> WARP B & PAN renders bounded stereo",
         finite_and_bounded(cL) && finite_and_bounded(cR) && rms_of(cL) > 1e-4 && diff_of(cL, cR) > 1e-4);
 
-  /* 7c. Verify all 19 new factory presets (13..31) load distinct 64-byte patches */
+  /* 7c. Verify all factory presets from 13 (the 19 Stage 6c patches + the 100 ported, 32..131) load
+   * 64-byte patches and render cleanly */
   bool factoryOk = true;
   uint32_t npres = sk_host_engine_factory_count(11u);
-  factoryOk &= (npres >= 32u);
-  for (uint32_t pr = 13u; pr < 32u; ++pr) {
+  factoryOk &= (npres >= 132u);
+  for (uint32_t pr = 13u; pr < npres; ++pr) {
     int arc = sk_host_engine_factory_apply(11u, pr);
     uint8_t fp[SK_WT_PATCH_BYTES] = {};
     int gotp = sk_host_wt_patch_get(fp, SK_WT_PATCH_BYTES);
@@ -320,7 +412,11 @@ int main()
     factoryOk &= (arc != 0) && (gotp == (int)SK_WT_PATCH_BYTES) && fp[0] == 1u &&
                  finite_and_bounded(pL) && rms_of(pL) > 1e-5;
   }
-  check("factory presets 13..31 load 64-byte patches and render cleanly", factoryOk);
+  {
+    char msg[96];
+    std::snprintf(msg, sizeof msg, "factory presets 13..%u load 64-byte patches and render cleanly", (unsigned) npres - 1u);
+    check(msg, factoryOk);
+  }
 
   /* 8. Stereo spread (L != R with unison width / pan) */
   make_base_patch(p);

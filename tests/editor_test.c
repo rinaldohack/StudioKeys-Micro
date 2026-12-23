@@ -378,6 +378,13 @@ static int samples(void)
         n = pack7(hb, sizeof hb, a + 1) + 1u;
         bad += check("  a frame count past the engine's limit is refused",
                      request(ED_SMP_END, a, n) == 8u && host_wire[6] == 2 && host_writes == 1);
+        hb[4] = 3; hb[6] = 64;                         /* FSWT v3: reference 544 B frames, 64 frames */
+        n = pack7(hb, sizeof hb, a + 1) + 1u;
+        bad += check("  an FSWT v3  header of 64 frames publishes",
+                     request(ED_SMP_END, a, n) == 8u && !host_wire[6]);
+        hb[6] = 65;
+        n = pack7(hb, sizeof hb, a + 1) + 1u;
+        bad += check("  FSWT v3 past 64 frames is refused", request(ED_SMP_END, a, n) == 8u && host_wire[6] == 2);
         reset();                                       /* the state the later checks expect */
     }
     song.playing = 1; host_progress = 0; a[0] = 0; a[1] = 0;

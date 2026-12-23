@@ -113,10 +113,12 @@ static int ed_smp_end(uint32_t k, const uint8_t *a, uint32_t na)
         return 1;
     if (k == 0u && h->magic == WT_MAGIC) {             /* a wavetable header (eng_wt.c): its frames are
                                                        * already written from WT_DATA */
-        /* version 1: 8-bit frames (16 max); version 2: 16-bit (8 max) - eng_wt.c wt_scan */
-        if ((h->version != 1 && h->version != 2) || !h->nz ||
-            h->nz > (h->version == 2 ? 8u : 16u) ||
-            (uint32_t)h->nz * 2048u * (h->version == 2 ? 2u : 1u) > SMP_USER_SIZE - WT_DATA)
+        /* version 1: 8-bit 2048-sample frames (16 max); version 2: 16-bit LE (8 max);
+         * version 3: 6-level 544 B frames (64 max) - eng_wt.c wt_scan */
+        if ((h->version != 1 && h->version != 2 && h->version != 3) || !h->nz ||
+            h->nz > (h->version == 3 ? 64u : h->version == 2 ? 8u : 16u) ||
+            (uint32_t)h->nz * (h->version == 3 ? 544u : 2048u * (h->version == 2 ? 2u : 1u)) >
+                SMP_USER_SIZE - WT_DATA)
             return 2;
         if (usr_nz[k])
             return 2;                                  /* a sample still published: erase it first */

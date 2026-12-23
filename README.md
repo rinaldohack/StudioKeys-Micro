@@ -141,11 +141,11 @@ In the order the device lists them:
 - **GRAIN**: granular textures from the built-in samples or a user slot
 - **PHYS**: physical models: modal resonators, strings, struck membranes, sympathetic strings
 - **NOISE**: noise from analog to digital: colours, crackle, shift-register and metallic tones
-- **WTABLE**: clean-room wavetable synth inspired by Serum/SHRUB: 16 built-in wavetables, 32 warps
+- **WTABLE**: clean-room wavetable synth inspired by Serum: 16 built-in wavetables, 32 warps
   (incl. 6 REMAPs), 12 filter modes, 10×10 modulation matrix, 32 factory presets, 3D LCD wavetable
   graph, 64-byte persistence in projects and user presets, `ED_WT_GET`/`ED_WT_PUT` SysEx, and a 3-tab
   `WavetableDesk` with 16-harmonic additive drawbars and `.skwt` save/load
-  (see [docs/SHRUB_SPEC.md](docs/SHRUB_SPEC.md))
+  (see [docs/WAVETABLE_REFERENCE.md](docs/WAVETABLE_REFERENCE.md))
 
 The DIGITAL engine of 0.9 has been replaced by FM6: projects and presets with DIGITAL sounds load
 as FM6 sounds converted from them. The SAMPLE engine's PERC kit was removed in 1.0.2: sounds and
@@ -186,7 +186,7 @@ sevenths, or a fixed shape) and VOIC the voicing.
 | `tools/` | build script, generators, package maker, installer and sample uploader |
 | `assets/` | UI font, icon names, CC0 instrument samples |
 | `vendor/` | vendored clean-room InfeKt-FM1 engine (`vendor/infekt/`) and gearmulator Osirus Virus B/C parameter data (`vendor/ti-params/`) |
-| `docs/` | implementation notes and parity reports (`INFECT_ANALOG_PLAN.md`, `ANALOG_AB_REPORT.md`, `SEQUENCER_REMOVAL.md`, `SHRUB_SPEC.md`) |
+| `docs/` | implementation notes and parity reports (`INFECT_ANALOG_PLAN.md`, `ANALOG_AB_REPORT.md`, `SEQUENCER_REMOVAL.md`, `WAVETABLE_REFERENCE.md`) |
 | `host/` | native host library the companion links: device bring-up, 44.1 kHz render, 240×240 framebuffer, NOR image |
 | `tests/` | tests that run on the build machine |
 | `LICENSES/` | licence texts of the bundled fonts, icons, ported DSP and SDK files |

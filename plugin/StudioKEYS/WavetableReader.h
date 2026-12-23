@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) */
 #pragma once
 
-/* Reads a Serum-style wavetable WAV (Stage 6d, docs/SHRUB_SPEC.md "Wavetable format"): a mono WAV of
+/* Reads a Serum-style wavetable WAV (Stage 6d, docs/WAVETABLE_REFERENCE.md "Wavetable format"): a mono WAV of
  * stacked single-cycle frames, 2048 samples each, up to 64 frames (a longer one is thinned to 64
  * evenly spaced frames, as the reference does). The frame size comes from the file's "clm " chunk
  * when it states one (Serum's own exports do); a file that states none is taken at 2048, and a mono
@@ -12,8 +12,11 @@
 
 #include "SkWav.h"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -208,7 +211,7 @@ inline int Load(const char* path, Table& out, std::string& err)
   return 1;
 }
 
-/** The REMAP warp curves (docs/SHRUB_SPEC.md: the 26 the guide pictures at amount 100%). Each maps
+/** The REMAP warp curves (docs/WAVETABLE_REFERENCE.md: the 26 the guide pictures at amount 100%). Each maps
  *  the cycle position 0..1 to where in the wave it reads. The guide's own descriptions are the
  *  source; where it only names a shape ("knee", "chirp") the exact curve is ours. */
 enum class Remap : uint8_t
@@ -344,6 +347,239 @@ struct Play
   }
 };
 
+/* ---- reference table layout (the reference editor's buildTable; docs/WAVETABLE_REFERENCE.md) ----
+ * Six band-limited levels of a 256-sample frame: 256 samples/127 harmonics, 128/63, 64/31, 32/15,
+ * 32/8, 32/4, stored level-major, 544 bytes a frame, up to 64 frames. PackRefTableFrames() builds the FSWT
+ * v3 image (the v1/v2 512-byte header offset: "FSWT", u16 version 3, u8 frames at byte 6). Level 0
+ * is the frame as given; the lower levels are synthesised from its harmonics with the Catmull-Rom
+ * emphasis lift (the device samples are read through an interpolator, which dulls near Nyquist). */
+inline constexpr uint32_t kRefFrame = 256u;
+inline constexpr uint32_t kRefMaxFrames = 64u;
+inline constexpr uint32_t kRefFrameBytes = 544u;
+
+inline const double* RefEmph()
+{
+  static const std::vector<double> e = [] {
+    std::vector<double> v(128);
+    for (int i = 0; i < 128; i++) {
+      const double nu = (double) i / 256.0;
+      double g = 0;
+      for (int k = -2 * 8192; k < 2 * 8192; k++) {
+        const double x = ((double) k + 0.5) / 8192.0, a = std::fabs(x);
+        const double w = a < 1 ? 1.5 * a * a * a - 2.5 * a * a + 1 : a < 2 ? -0.5 * a * a * a + 2.5 * a * a - 4 * a + 2 : 0;
+        g += w * std::cos(2 * 3.141592653589793 * nu * x);
+      }
+      v[(size_t) i] = 16384.0 / (g / 8192.0);
+    }
+    return v;
+  }();
+  return e.data();
+}
+
+inline std::vector<int8_t> RefLevels(const std::vector<std::vector<int8_t>>& frames)
+{
+  static const uint32_t kSize[6] = {256u, 128u, 64u, 32u, 32u, 32u};
+  static const uint32_t kCap[6] = {127u, 63u, 31u, 15u, 8u, 4u};
+  const uint32_t nf = (uint32_t) frames.size();
+  std::vector<int8_t> out((size_t) nf * kRefFrameBytes, 0);
+  if (!nf || nf > kRefMaxFrames)
+    return out;
+  static const std::vector<double> cs = [] {
+    std::vector<double> v(512);
+    for (int i = 0; i < 256; i++) {
+      v[(size_t) i] = std::cos(2 * 3.141592653589793 * i / 256.0);
+      v[(size_t) (256 + i)] = std::sin(2 * 3.141592653589793 * i / 256.0);
+    }
+    return v;
+  }();
+  const double* emph = RefEmph();
+  size_t off = 0;
+  for (uint32_t l = 0; l < 6u; l++) {
+    const uint32_t m = kSize[l], top = std::min(kCap[l], m / 2u - 1u), step = 256u / m;
+    for (uint32_t f = 0; f < nf; f++) {
+      int8_t* dst = &out[off + (size_t) f * m];
+      const std::vector<int8_t>& fr = frames[f];
+      if (l == 0u) {
+        for (uint32_t i = 0; i < 256u; i++) dst[i] = i < fr.size() ? fr[i] : 0;
+        continue;
+      }
+      double re[128] = {}, im[128] = {};
+      for (uint32_t h = 1; h <= top; h++) {
+        double a = 0, b = 0;
+        for (uint32_t i = 0; i < 256u; i++) {
+          const double x = i < fr.size() ? (double) fr[i] : 0.0;
+          const uint32_t ix = (h * i) & 255u;
+          a += x * cs[ix];
+          b += x * cs[256u + ix];
+        }
+        re[h] = 2.0 * a / 256.0;
+        im[h] = -2.0 * b / 256.0;
+      }
+      for (uint32_t t = 0; t < m; t++) {
+        double y = 0;
+        for (uint32_t h = 1; h <= top; h++) {
+          const uint32_t ix = (h * t * step) & 255u;
+          const double lift = emph[(h * 256u) / m] / 16384.0;
+          y += lift * (re[h] * cs[ix] - im[h] * cs[256u + ix]);
+        }
+        long q = std::lround(y);
+        if (q > 127) q = 127; else if (q < -128) q = -128;
+        dst[t] = (int8_t) q;
+      }
+    }
+    off += (size_t) nf * m;
+  }
+  return out;
+}
+
+/** Pack 256-sample frames (int8) as an FSWT v3 image for the device sample slot. */
+inline bool PackRefTableFrames(const std::vector<std::vector<int8_t>>& frames, std::vector<uint8_t>& out)
+{
+  if (frames.empty() || frames.size() > kRefMaxFrames)
+    return false;
+  const std::vector<int8_t> lv = RefLevels(frames);
+  out.assign(512u + lv.size(), 0u);
+  out[0] = 'F'; out[1] = 'S'; out[2] = 'W'; out[3] = 'T';
+  out[4] = 3u; out[5] = 0u;
+  out[6] = (uint8_t) frames.size();
+  out[7] = 0u;
+  for (size_t i = 0; i < lv.size(); i++) out[512u + i] = (uint8_t) lv[i];
+  return true;
+}
+
+/* ---- the ported table banks (assets/wt_ref/tables.bin, bank_tables.bin; docs/WAVETABLE_REFERENCE.md) ----
+ * tables.bin  ("SHTB"): u16 ver=1, u16 count, count x 24 B {name[20], u8 frames, u8 rsv, u16 scale
+ *   Q12}, then each table's 256-sample frames (int8, level 0) - packed to FSWT v3 by RefLevels.
+ * bank_tables.bin ("SHSB"): count x 40 B {name[20], bank[16], u8 frames, u8 rsv, u16 rsv}, then each
+ *   table's 544 B frames as the reference bank stored them (6 band-limited levels, already the FSWT
+ *   v3 payload). */
+struct RefTable
+{
+  std::string name;          // the table's name
+  std::string bank;          // "SHTB" or the bank's file stem
+  uint32_t frames = 0;
+  std::vector<int8_t> data;  // SHTB: frames x 256 level-0 samples; SHSB: frames x 544 six levels
+  bool sixLevel = false;
+};
+
+inline bool ParseRefBin(const std::vector<uint8_t>& b, std::vector<RefTable>& out)
+{
+  if (b.size() < 12 || (std::memcmp(b.data(), "SHTB", 4) && std::memcmp(b.data(), "SHSB", 4)))
+    return false;
+  const bool shsb = !std::memcmp(b.data(), "SHSB", 4);
+  if (b[4] != 1u || b[5] != 0u)
+    return false;
+  const uint32_t count = (uint32_t) b[6] | ((uint32_t) b[7] << 8);
+  const size_t esz = shsb ? 40u : 24u, frame = shsb ? (size_t) kRefFrameBytes : 256u;
+  if (12u + (size_t) count * esz > b.size())
+    return false;
+  size_t off = 12u + (size_t) count * esz;
+  out.clear();
+  for (uint32_t i = 0; i < count; i++)
+  {
+    const uint8_t* e = b.data() + 12u + (size_t) i * esz;
+    RefTable t;
+    char nm[24] = {}, bk[20] = {};
+    std::memcpy(nm, e, 20);
+    t.name = nm;
+    if (shsb)
+    {
+      std::memcpy(bk, e + 20, 16);
+      t.bank = bk;
+    }
+    else
+      t.bank = "SHTB";
+    t.frames = e[shsb ? 36 : 20];
+    t.sixLevel = shsb;
+    const size_t bytes = (size_t) t.frames * frame;
+    if (off + bytes > b.size())
+      return false;
+    t.data.assign((const int8_t*) (b.data() + off), (const int8_t*) (b.data() + off + bytes));
+    off += bytes;
+    out.push_back(std::move(t));
+  }
+  return true;
+}
+
+inline bool LoadRefBin(const char* path, std::vector<RefTable>& out)
+{
+  std::ifstream f(path, std::ios::binary);
+  if (!f)
+    return false;
+  const std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  return ParseRefBin(b, out);
+}
+
+/** One ported table -> an FSWT v3 image: RefLevels for a level-0 table, the stored frames as is
+ *  for a six-level one. */
+inline bool PackRefTable(const RefTable& t, std::vector<uint8_t>& out)
+{
+  if (t.frames == 0 || t.frames > kRefMaxFrames)
+    return false;
+  if (t.sixLevel)
+  {
+    if (t.data.size() != (size_t) t.frames * kRefFrameBytes)
+      return false;
+    out.assign(512u + t.data.size(), 0u);
+    out[0] = 'F'; out[1] = 'S'; out[2] = 'W'; out[3] = 'T';
+    out[4] = 3u; out[5] = 0u;
+    out[6] = (uint8_t) t.frames;
+    out[7] = 0u;
+    for (size_t i = 0; i < t.data.size(); i++) out[512u + i] = (uint8_t) t.data[i];
+    return true;
+  }
+  if (t.data.size() != (size_t) t.frames * 256u)
+    return false;
+  std::vector<std::vector<int8_t>> fr(t.frames, std::vector<int8_t>(256));
+  for (uint32_t f = 0; f < t.frames; f++)
+    std::memcpy(fr[f].data(), t.data.data() + (size_t) f * 256u, 256u);
+  return PackRefTableFrames(fr, out);
+}
+
+/* ---- the ported preset banks (assets/wt_ref/bank_patches.bin, "SHPB") ----
+ * "SHPB": u16 ver=1, u16 count, u32 rsv, then count x 104 B {char name[20]; char bank[16]; u8
+ * category; u8 rsv[3]; u8 patch[64]} - a 64-byte wt_patch_t per bank preset, applied through
+ * sk_host_wt_patch_set(). */
+struct RefPreset
+{
+  std::string name, bank;
+  uint8_t category = 0;
+  std::array<uint8_t, 64> patch {};
+};
+
+inline bool ParseRefPresetBin(const std::vector<uint8_t>& b, std::vector<RefPreset>& out)
+{
+  if (b.size() < 12 || std::memcmp(b.data(), "SHPB", 4) || b[4] != 1u || b[5] != 0u)
+    return false;
+  const uint32_t count = (uint32_t) b[6] | ((uint32_t) b[7] << 8);
+  if (12u + (size_t) count * 104u > b.size())
+    return false;
+  out.clear();
+  for (uint32_t i = 0; i < count; i++)
+  {
+    const uint8_t* e = b.data() + 12u + (size_t) i * 104u;
+    RefPreset p;
+    char nm[24] = {}, bk[20] = {};
+    std::memcpy(nm, e, 20);
+    std::memcpy(bk, e + 20, 16);
+    p.name = nm;
+    p.bank = bk;
+    p.category = e[36];
+    std::memcpy(p.patch.data(), e + 40, 64);
+    out.push_back(std::move(p));
+  }
+  return true;
+}
+
+inline bool LoadRefPresetBin(const char* path, std::vector<RefPreset>& out)
+{
+  std::ifstream f(path, std::ios::binary);
+  if (!f)
+    return false;
+  const std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  return ParseRefPresetBin(b, out);
+}
+
 /** A 12 dB state-variable filter, TPT (topology-preserving, Zavalishin): unconditionally stable
  *  and exactly unity at DC; LP, BP and HP outputs. The full Serum filter set is future work. */
 struct Svf
@@ -369,7 +605,7 @@ struct Svf
   }
 };
 
-/** The filter types we build first (the guide's set is 76: docs/SHRUB_SPEC.md). Svf is the
+/** The filter types we build first (the guide's set is 76: docs/WAVETABLE_REFERENCE.md). Svf is the
  *  default; the others are variants of it or its neighbours. */
 enum class FilterType : uint8_t { Svf, Ladder, Hp2, Bp2, Comb, Count };
 /** One filter: the type, then its state. Run() fills lp / bp / hp as Svf does, so a caller
@@ -617,7 +853,7 @@ struct Osc
   Filter filtR;          // the right channel's filter state
 };
 
-/** The modulation matrix (docs/SHRUB_SPEC.md): 16 slots, each a source to a destination by an
+/** The modulation matrix (docs/WAVETABLE_REFERENCE.md): 16 slots, each a source to a destination by an
  *  amount, with BIPOLAR, a CURVE and an optional AUX source scaling it. The sources are the guide's
  *  own list, in its order. */
 enum class Source : uint8_t
@@ -898,7 +1134,7 @@ struct Chaos
   float Y() const { return std::tanh((y - oy) * (kind == Lorenz ? 0.15f : 0.25f)); }
 };
 
-/** The FX rack (docs/SHRUB_SPEC.md "FX rack"): seven slots in order, each a module, an amount
+/** The FX rack (docs/WAVETABLE_REFERENCE.md "FX rack"): seven slots in order, each a module, an amount
  *  (MOVE) and an on switch. The modules are the guide's list; a slot runs its module on one
  *  sample at a time, so the rack is a chain the caller feeds. */
 enum class FxModule : uint8_t
@@ -1189,7 +1425,7 @@ struct FxRack
   }
 };
 
-/** The voice (docs/SHRUB_SPEC.md "Voice architecture"): two wavetable oscs, a sine sub and one shared
+/** The voice (docs/WAVETABLE_REFERENCE.md "Voice architecture"): two wavetable oscs, a sine sub and one shared
  *  filter, with the amp envelope (ENV 1), ENV 2 into the filter, ENV 3 and four LFOs, and the matrix.
  *  Render fills a block. */
 /** The sub oscillator's shapes (the guide: SINE, TRIANGLE, SQUARE, SAW, ROUND RECT, PULSE). */
@@ -1317,7 +1553,7 @@ struct Voice
     return -1;
   }
   /** LFO page 1's DEST / AMOUNT set: edits the slot LFO lf feeds, or takes a free one (a slot with
-   *  no effect, amount 0) when it feeds none - the guide's "SHRUB grabs a free slot for it".
+   *  no effect, amount 0) when it feeds none - the guide's "it grabs a free slot for it".
    *  Returns the slot index, -1 when every slot is in use. */
   int LfoAssign(uint32_t lf, Dst dst, float amount)
   {

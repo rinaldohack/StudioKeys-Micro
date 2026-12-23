@@ -212,6 +212,7 @@ uint32_t sk_host_sample_slot_rate(uint32_t slot0_2);      /* zone 0 source rate 
 /* The write's error code as a short line for the UI ("" for 0). */
 const char *sk_host_sample_slot_error(int rc);
 /* Load a pre-packed FSWT wavetable image (v1: 8-bit <=16 frames, v2: 16-bit LE <=8 frames,
+ * v3: reference 6-level 544 B frames <=64,
  * matching smp_user_hdr_t with frame count at byte 6 and data at offset 512) into sample slot 0
  * and notify eng_wt.c (wt_scan). Returns 0 on success, negative on invalid image. */
 int sk_host_load_wt_fswt(const uint8_t *data, uint32_t len);

@@ -2,9 +2,9 @@
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) */
 #pragma once
 
-/* SHRUB-inspired clean-room VST desk for WTABLE (Stage 6d+, docs/SHRUB_SPEC.md).
- * Mirrors the SHRUB web editor layout & slate/lime/cyan/gold/orange visual language using
- * vector IGraphics rendering and the embedded Plus Jakarta Sans font (zero Xfer/SHRUB assets).
+/* reference-inspired clean-room VST desk for WTABLE (Stage 6d+, docs/WAVETABLE_REFERENCE.md).
+ * Mirrors the reference editor's layout & slate/lime/cyan/gold/orange visual language using
+ * vector IGraphics rendering and the embedded Plus Jakarta Sans font (no third-party assets).
  * Drives the 64-byte wt_patch_t live via sk_host_wt_patch_{get,set}(), evaluates waveforms via
  * sk_host_wt_eval_frame(), and packs Serum .wav / RULE / ADDITIVE tables to FSWT v1/v2. */
 
@@ -33,7 +33,7 @@ inline constexpr uint32_t kFswtMaxF8 = 16u;
 inline constexpr uint32_t kFswtMaxF16 = 8u;
 inline constexpr uint32_t kPatchBytes = 64u;
 
-/* ---- SHRUB-inspired dark slate palette (clean-room vector colours) ---- */
+/* ---- reference-inspired dark slate palette (clean-room vector colours) ---- */
 namespace pal {
 inline const IColor kBackdrop (255, 17, 19, 22);     /* #111316 */
 inline const IColor kBandTop  (255, 70, 82, 94);     /* #46525e */
@@ -174,6 +174,19 @@ struct DeskState
   std::function<void()> onAdditiveChange; /* sets mWtAdditivePending — flushed in OnIdle */
   std::function<void()> onSavePatch;      /* clean-room .skwt ("SKWT" + 64B wt_patch_t) */
   std::function<void()> onLoadPatch;
+  /* the ported table banks (assets/wt_ref/tables.bin "SHTB", bank_tables.bin "SHSB"): packed to
+   * FSWT v3 (the 6-level layout the 36 KiB slot plays) and sent to slot 0 */
+  std::vector<skwt::RefTable> portTables;
+  int portIdx = -1;
+  std::string portName = "-";
+  std::function<void()> onLoadPortTables;
+  std::function<void(int)> onPortTable;
+  /* the ported bank presets (bank_patches.bin "SHPB"): PRE < / > applies one as a 64-byte patch */
+  std::vector<skwt::RefPreset> portPresets;
+  int portPresetIdx = -1;
+  std::string portPresetName = "-";
+  std::function<void()> onLoadPortPresets;
+  std::function<void(int)> onPortPreset;
 };
 
 inline void EnsurePatchLoaded(DeskState& st)
@@ -206,7 +219,7 @@ inline void EnsurePatchLoaded(DeskState& st)
   }
 }
 
-/* ---- 3-tier SHRUB slate module panel ---- */
+/* ---- 3-tier reference slate module panel ---- */
 class WtModulePanel final : public IControl
 {
 public:
@@ -239,7 +252,7 @@ private:
   float mHdrH;
 };
 
-/* ---- SHRUB navigation tab with gold active label + lime LED dot ---- */
+/* ---- reference navigation tab with gold active label + lime LED dot ---- */
 class WtTabButton final : public IControl
 {
 public:
@@ -337,7 +350,7 @@ public:
       }
     }
 
-    /* Frame index readout (bottom-right, SHRUB style) */
+    /* Frame index readout (bottom-right, reference style) */
     char info[24];
     const int nF = useUser ? (int) mState.table.frames.size() : 64;
     const int curF = useUser ? (1 + (int) pos * (nF - 1) / 127) : (1 + (int) pos * 63 / 127);
@@ -552,7 +565,7 @@ private:
   const DeskState& mState;
 };
 
-/* ---- SHRUB dark metallic rotary dial (byte-backed or fw-param-backed) ---- */
+/* ---- reference dark metallic rotary dial (byte-backed or fw-param-backed) ---- */
 class WtDial final : public IControl
 {
 public:
@@ -634,7 +647,7 @@ private:
   int mDragStart = 0;
 };
 
-/* ---- SHRUB recessed numeric drag-stepper box (UNISON gold / OCT / SEMI) ---- */
+/* ---- reference recessed numeric drag-stepper box (UNISON gold / OCT / SEMI) ---- */
 class WtNumBox final : public IControl
 {
 public:
@@ -684,7 +697,7 @@ private:
   bool mDragging = false;
 };
 
-/* ---- SHRUB toggle pill ---- */
+/* ---- reference toggle pill ---- */
 class WtTogglePill final : public IControl
 {
 public:
@@ -714,7 +727,7 @@ private:
   std::function<void(bool)> mSet;
 };
 
-/* ---- SHRUB compact selector button (left-click next, right-click prev) ---- */
+/* ---- reference compact selector button (left-click next, right-click prev) ---- */
 class WtCycleBtn final : public IControl
 {
 public:
@@ -827,7 +840,7 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
   /* Outer dark backdrop */
   attach(new WtModulePanel(body, "", pal::kBackdrop, 0.f));
 
-  /* Top SHRUB tab bar */
+  /* Top reference tab bar */
   const IRECT tabBar = body.GetFromTop(23.f).GetPadded(-2.f);
   const IRECT main = body.GetReducedFromTop(25.f).GetPadded(-2.f);
   static const char* const kTabs[3] = {"OSC", "ENV / LFO / MATRIX", "TABLES / IMPORT"};
@@ -839,7 +852,7 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
 
   if (st.tab == 0)
   {
-    /* ---- TAB 0: SHRUB main OSC / SUB / NOISE / FILTER view ---- */
+    /* ---- TAB 0: reference main OSC / SUB / NOISE / FILTER view ---- */
     const float W = main.W();
     const float subW = W * 0.145f;
     const float oscW = W * 0.295f;
@@ -1114,6 +1127,28 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
       pal::kCyan, []() { return false; },
       [&st](bool) { if (st.onLoadPatch) st.onLoadPatch(); }));
 
+    /* the ported table banks: LOAD .BIN (66-table or bank table set) and TBL < / > to pack + send */
+    const IRECT portRow = g.GetReducedFromTop(70.f).GetFromTop(24.f);
+    attach(new WtTogglePill(portRow.GetGridCell(0, 1, 4).GetPadded(-1.5f), "LOAD .BIN", pal::kLime,
+      []() { return false; }, [&st](bool) { if (st.onLoadPortTables) st.onLoadPortTables(); }));
+    attach(new WtTogglePill(portRow.GetGridCell(1, 1, 4).GetPadded(-1.5f), "TBL <", pal::kCyan,
+      []() { return false; }, [&st](bool) { if (st.onPortTable) st.onPortTable(-1); }));
+    attach(new WtTogglePill(portRow.GetGridCell(2, 1, 4).GetPadded(-1.5f), "TBL >", pal::kCyan,
+      []() { return false; }, [&st](bool) { if (st.onPortTable) st.onPortTable(1); }));
+    attach(new ITextControl(portRow.GetGridCell(3, 1, 4).GetPadded(-2.f), st.portName.c_str(),
+      IText(10.f, pal::kLabel, skmint::kFont, EAlign::Near, EVAlign::Middle)));
+
+    /* the ported bank presets: LOAD PRE .BIN (bank_patches.bin) and PRE < / > to apply one */
+    const IRECT preRow = g.GetReducedFromTop(98.f).GetFromTop(24.f);
+    attach(new WtTogglePill(preRow.GetGridCell(0, 1, 4).GetPadded(-1.5f), "LOAD PRE .BIN", pal::kLime,
+      []() { return false; }, [&st](bool) { if (st.onLoadPortPresets) st.onLoadPortPresets(); }));
+    attach(new WtTogglePill(preRow.GetGridCell(1, 1, 4).GetPadded(-1.5f), "PRE <", pal::kCyan,
+      []() { return false; }, [&st](bool) { if (st.onPortPreset) st.onPortPreset(-1); }));
+    attach(new WtTogglePill(preRow.GetGridCell(2, 1, 4).GetPadded(-1.5f), "PRE >", pal::kCyan,
+      []() { return false; }, [&st](bool) { if (st.onPortPreset) st.onPortPreset(1); }));
+    attach(new ITextControl(preRow.GetGridCell(3, 1, 4).GetPadded(-2.f), st.portPresetName.c_str(),
+      IText(10.f, pal::kLabel, skmint::kFont, EAlign::Near, EVAlign::Middle)));
+
     class WtAdditiveBars final : public IControl
     {
     public:
@@ -1159,7 +1194,7 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
       DeskState& mDs;
     };
 
-    const IRECT addArea = g.GetReducedFromTop(74.f).GetFromTop(std::max(56.f, g.H() - 96.f));
+    const IRECT addArea = g.GetReducedFromTop(126.f).GetFromTop(std::max(28.f, g.H() - 148.f));
     attach(new WtAdditiveBars(addArea, st));
 
     attach(new ITextControl(g.GetFromBottom(18.f), st.status.c_str(),

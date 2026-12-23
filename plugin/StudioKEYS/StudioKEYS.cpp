@@ -933,6 +933,108 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
         }
         mRebuildPending.store(true);
       };
+      mWtDesk.onLoadPortTables = [this]() {
+        IGraphics* gr = GetUI();
+        if (!gr) return;
+        WDL_String path, dir;
+        gr->PromptForFile(path, dir, EFileAction::Open, "bin");
+        if (!path.GetLength()) return;
+        std::vector<skwt::RefTable> ts;
+        if (!skwt::LoadRefBin(path.Get(), ts) || ts.empty())
+        {
+          mWtDesk.status = "Not a table bank (.bin: SHTB 66-table or SHSB bank set).";
+        }
+        else
+        {
+          mWtDesk.portTables = std::move(ts);
+          mWtDesk.portIdx = -1;
+          mWtDesk.portName = "-";
+          mWtDesk.status = "Loaded " + std::to_string(mWtDesk.portTables.size()) + " tables (TBL < / > sends one as FSWT v3).";
+        }
+        mRebuildPending.store(true);
+      };
+      mWtDesk.onPortTable = [this](int step) {
+        auto& ts = mWtDesk.portTables;
+        if (ts.empty())
+        {
+          mWtDesk.status = "Load tables.bin or bank_tables.bin first (LOAD .BIN).";
+          mRebuildPending.store(true);
+          return;
+        }
+        const int n = (int) ts.size();
+        mWtDesk.portIdx = ((mWtDesk.portIdx + step) % n + n) % n;
+        const skwt::RefTable& t = ts[(size_t) mWtDesk.portIdx];
+        std::vector<uint8_t> img;
+        if (skwt::PackRefTable(t, img) && sk_host_load_wt_fswt(img.data(), (uint32_t) img.size()) == 0)
+        {
+          mWtDesk.portName = t.name;
+          mWtDesk.tableName = t.bank + " / " + t.name;
+          skwt::Table prev;                     /* level-0 frames resampled for the 3D scope */
+          prev.frames.assign(t.frames, std::vector<float>(skwt::kFrame, 0.f));
+          for (uint32_t f = 0; f < t.frames; f++)
+            for (uint32_t i = 0; i < skwt::kFrame; i++)
+            {
+              const uint32_t x = i * 8u;        /* 2048 -> 256: 8 steps a frame sample */
+              const uint32_t i0 = (x >> 3) & 255u, i1 = (i0 + 1u) & 255u;
+              const float a = (float) (x & 7u) / 8.f;
+              const float s0 = t.data[(size_t) f * 256u + i0] / 128.f;
+              const float s1 = t.data[(size_t) f * 256u + i1] / 128.f;
+              prev.frames[f][i] = s0 + (s1 - s0) * a;
+            }
+          mWtDesk.table = std::move(prev);
+          mWtDesk.status = "Sent " + mWtDesk.tableName + " (" + std::to_string(t.frames) + "F FSWT v3) to slot 0.";
+        }
+        else
+        {
+          mWtDesk.status = "Failed to pack/send " + t.name + ".";
+        }
+        mRebuildPending.store(true);
+      };
+      mWtDesk.onLoadPortPresets = [this]() {
+        IGraphics* gr = GetUI();
+        if (!gr) return;
+        WDL_String path, dir;
+        gr->PromptForFile(path, dir, EFileAction::Open, "bin");
+        if (!path.GetLength()) return;
+        std::vector<skwt::RefPreset> ps;
+        if (!skwt::LoadRefPresetBin(path.Get(), ps) || ps.empty())
+        {
+          mWtDesk.status = "Not a preset bank (.bin: SHPB bank_patches).";
+        }
+        else
+        {
+          mWtDesk.portPresets = std::move(ps);
+          mWtDesk.portPresetIdx = -1;
+          mWtDesk.portPresetName = "-";
+          mWtDesk.status = "Loaded " + std::to_string(mWtDesk.portPresets.size()) + " presets (PRE < / > applies one).";
+        }
+        mRebuildPending.store(true);
+      };
+      mWtDesk.onPortPreset = [this](int step) {
+        auto& ps = mWtDesk.portPresets;
+        if (ps.empty())
+        {
+          mWtDesk.status = "Load bank_patches.bin first (LOAD PRE .BIN).";
+          mRebuildPending.store(true);
+          return;
+        }
+        const int n = (int) ps.size();
+        mWtDesk.portPresetIdx = ((mWtDesk.portPresetIdx + step) % n + n) % n;
+        const skwt::RefPreset& pr = ps[(size_t) mWtDesk.portPresetIdx];
+        if (sk_host_wt_patch_set(pr.patch.data(), 64u) == 0)
+        {
+          mWtDesk.patch = pr.patch;
+          mWtDesk.patchLoaded = true;
+          mWtDesk.portPresetName = pr.name;
+          mWtDesk.status = "Preset " + pr.bank + " / " + pr.name + " (" +
+                           std::to_string(mWtDesk.portPresetIdx + 1) + "/" + std::to_string(n) + ").";
+        }
+        else
+        {
+          mWtDesk.status = "Failed to apply " + pr.name + ".";
+        }
+        mRebuildPending.store(true);
+      };
       skwtable::AttachWavetableDesk(attach, heroBody.GetReducedFromTop(18.f).GetPadded(-1.f),
                                     mintStyle, mWtDesk, kParamAttack, kParamDecay, kParamSustain, kParamRelease);
     }
