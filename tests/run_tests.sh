@@ -370,7 +370,7 @@ if command -v c++ >/dev/null 2>&1; then
     run "P15: WAV drag & drop -> USR1..3 slots (formats, ADPCM, CRC, limits, SAMPLE playback)" "$OUT/sample_slot_test"
     c++ -O2 -std=c++17 -w -Ihost -Ibuild/gen -Ifirmware/src -Iplugin/StudioKEYS \
         -o "$OUT/motion_host_test" tests/motion_host_test.cpp "$OUT/sk_host_slots.o" -lm -lpthread
-    run "P16: companion automation API (flags, events, shared pool, remove, label/range)" "$OUT/motion_host_test"
+    run "P16: companion automation API is inert (empty pool, refused writes, no label/range)" "$OUT/motion_host_test"
     c++ -O2 -std=c++17 -w -Ihost -Ibuild/gen -Ifirmware/src -Iplugin/StudioKEYS \
         -o "$OUT/undo_test" tests/undo_test.cpp "$OUT/sk_host_slots.o" -lm -lpthread
     run "P18: companion undo/redo (loads, sweeps, mix kept, FM6, motion, track scope, bounded)" "$OUT/undo_test"

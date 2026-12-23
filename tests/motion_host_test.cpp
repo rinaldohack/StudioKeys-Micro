@@ -1,13 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion */
-/* P16: the host surface the companion's AUTOMATION window drives (sk_host_motion_*):
- *   - the per-track flags (playback ON, AUTO REC armed) and the empty pool at boot
- *   - a step event's write / overwrite / enumerate / remove / clear
- *   - the refusals (a step or a parameter outside the pool, the full pool)
- *   - the label and the range of an event's parameter
- * The recording itself (knob -> step while the transport plays) is firmware motion_test.c's;
- * this only checks the API the VST sees. Built by tests/run_tests.sh. */
+/* P16: the host surface the companion's AUTOMATION window drives (sk_host_motion_*), in the state the
+ * single-patch firmware left it in: every query says empty / off and every mutation is refused, because
+ * the step grid that played an event back is gone. The API is kept so the plug-in links until the
+ * window itself is removed (Commit 3C); this guards the contract it can still promise —
+ *   - the pool reads as empty, unarmed and off for every track index the header mentions
+ *   - a write, an overwrite, a removal and a clear report refusal and change nothing about the patch
+ *   - a knob move still reaches the patch, so the stubs are inert rather than broken
+ * The recording itself was firmware-side and went with the sequencer (tests/motion_test.c keeps the
+ * stored-project half). Built by tests/run_tests.sh. */
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -35,66 +37,49 @@ int main()
   for (uint32_t tr = 0; tr < 4u; ++tr)
     sk_host_motion_clear(tr);
 
-  check("a fresh pool is empty and unarmed",
+  check("the pool reads empty, off and unarmed",
         sk_host_motion_count(0) == 0u && !sk_host_motion_on(0) && !sk_host_motion_armed(0));
-  check("every track has its own flags", !sk_host_motion_on(1) && !sk_host_motion_armed(1));
+  check("  for every track index the header still mentions",
+        sk_host_motion_count(1) == 0u && !sk_host_motion_on(2) && !sk_host_motion_armed(3));
 
   sk_host_motion_set_armed(0, 1);
-  check("AUTO REC arms one track only", sk_host_motion_armed(0) && !sk_host_motion_armed(1));
-  sk_host_motion_set_armed(0, 0);
+  check("arming does nothing", !sk_host_motion_armed(0) && !sk_host_motion_armed(1));
   sk_host_motion_set_on(1, 1);
-  check("playback follows its track", sk_host_motion_on(1) && !sk_host_motion_on(0));
+  check("playback switch does nothing", !sk_host_motion_on(0) && !sk_host_motion_on(1));
 
-  /* a knob move without REC / AUTO writes no event */
   int lo = 0, hi = 0;
-  check("the parameter's range", sk_host_motion_range(0, pe0, &lo, &hi) && lo <= hi);
-  const int32_t v1 = lo + (hi - lo) / 3;
-  sk_host_set_param(pe0, sk_host_trk_param(0, pe0) + 1);
-  check("an ordinary knob move records nothing", sk_host_motion_count(0) == 0u);
+  check("the range of a parameter is not offered", !sk_host_motion_range(0, pe0, &lo, &hi));
+  char label[16] = {};
+  check("nor its label", !sk_host_motion_label(0, pe0, label, sizeof label) && !label[0]);
 
-  check("write an event", sk_host_motion_set_event(0, 3, pe0, v1) == 0 && sk_host_motion_count(0) == 1u);
+  struct sk_host_param_info inf = {};
+  if (!sk_host_get_param_info(pe0, &inf) || inf.min >= inf.max) {
+    std::printf("motion host: SKIP the knob move (no in-range value for P_E0)\n");
+    ++fails;
+  }
+  const int32_t before = sk_host_get_param(pe0);
+  const int32_t target = before > inf.min ? before - 1 : inf.min + (inf.max - inf.min) / 2;
+  sk_host_set_param(pe0, target);
+  check("an ordinary knob move still reaches the patch", sk_host_get_param(pe0) == target);
+  check("  and records nothing", sk_host_motion_count(0) == 0u);
+
+  check("a write is refused", sk_host_motion_set_event(0, 3, pe0, target) == 1 &&
+        sk_host_motion_count(0) == 0u);
   uint32_t step = 0, param = 0;
   int32_t value = 0;
-  check("read it back at its step and value",
-        sk_host_motion_event(0, 0, &step, &param, &value) && step == 3u && param == pe0 && value == v1);
+  check("nothing to read back", !sk_host_motion_event(0, 0, &step, &param, &value));
+  check("so neither is an overwrite of the same cell",
+        sk_host_motion_set_event(0, 3, pe0, target + 1) == 1 && sk_host_motion_count(0) == 0u);
+  check("nor one on another track", sk_host_motion_set_event(3, 0, pe0, target) == 1 &&
+        sk_host_motion_count(3) == 0u);
 
-  const int32_t v2 = lo + 2 * (hi - lo) / 3;
-  check("the same step/param overwrites", sk_host_motion_set_event(0, 3, pe0, v2) == 0 &&
-        sk_host_motion_count(0) == 1u && sk_host_motion_event(0, 0, &step, &param, &value) && value == v2);
-  check("another step is another event", sk_host_motion_set_event(0, 9, pe0, 1) == 0 &&
-        sk_host_motion_count(0) == 2u);
-
-  check("track 1 sees none of track 0's events", sk_host_motion_count(1) == 0u);
-  /* The same parameter id has the *track's engine's* range: P_E0 is 0..3 on PHYS and 0..32 on
-   * FM6, so a hard-coded value here would encode the default kit's engine rather than the rule.
-   * Ask track 1 for its own low bound. */
-  int lo1 = 0, hi1 = 0;
-  const bool hasT1 = sk_host_motion_range(1, pe0, &lo1, &hi1) != 0;
-  check("an event on track 1 stays there", hasT1 && sk_host_motion_set_event(1, 0, pe0, lo1) == 0 &&
-        sk_host_motion_count(1) == 1u && sk_host_motion_count(0) == 2u);
-
-  check("step 64 is refused", sk_host_motion_set_event(0, 64, pe0, v1) == 1);
-
-  char label[16] = {};
-  check("the parameter's label", sk_host_motion_label(0, pe0, label, sizeof label) && label[0]);
-
-  check("remove one event", sk_host_motion_remove_event(0, 9, pe0) == 0 && sk_host_motion_count(0) == 1u);
-  check("removing it again reports none", sk_host_motion_remove_event(0, 9, pe0) == 1);
-  check("removing the last one", sk_host_motion_remove_event(0, 3, pe0) == 0 && sk_host_motion_count(0) == 0u);
-
-  sk_host_motion_clear(1);                         /* the pool is shared by the four tracks */
-  for (uint32_t i = 0; i < 64u; ++i)
-    sk_host_motion_set_event(0, i, pe0, (i & 1u) ? lo : hi);
-  check("the pool holds 64 events", sk_host_motion_count(0) == 64u);
-  check("a 65th is refused as full", sk_host_motion_set_event(0, 0, pe0 + 1u, lo) == 2);
-  check("but an existing cell still overwrites", sk_host_motion_set_event(0, 5, pe0, v1) == 0);
-
-  sk_host_motion_remove_event(0, 0, pe0);
-  sk_host_motion_set_event(1, 0, pe0, lo);
+  check("a removal reports none", sk_host_motion_remove_event(0, 9, pe0) == 1);
   sk_host_motion_clear(0);
-  check("clear empties the track and disarms it",
-        sk_host_motion_count(0) == 0u && !sk_host_motion_on(0) && !sk_host_motion_armed(0));
-  check("clear keeps the other track's events", sk_host_motion_count(1) == 1u);
+  check("clearing is inert and leaves the patch alone",
+        sk_host_motion_count(0) == 0u &&
+        sk_host_get_param(pe0) == target);
+
+  check("no event survives any of that", sk_host_motion_count(0) == 0u && !sk_host_motion_event(0, 0, &step, &param, &value));
 
   std::printf("%s\n", fails ? "MOTION HOST TEST FAILED" : "motion host API tests passed");
   return fails != 0;

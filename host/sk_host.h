@@ -303,9 +303,10 @@ int sk_host_param_name_count(uint32_t id, int global);
 int sk_host_param_name_value(uint32_t id, int global, int nameIdx);
 uint32_t sk_host_pe0_id(void);
 
-/* P16: per-step automation (firmware motion.c). track 0..3, independent of the selection.
- * Events are (step 0..NSTEP-1, param P_*, value); on 1 = the step playback is enabled,
- * armed 1 = AUTO REC (knob moves become events while the transport plays). */
+/* P16: per-step automation — inert. The step grid that played these events back went with the
+ * sequencer, so every query reports an empty / off / unarmed pool and every write is refused. The
+ * entry points stay only so the plug-in links until its AUTOMATION window is removed (Commit 3C).
+ * The track argument is ignored; guard any caller against a non-zero return. */
 uint32_t sk_host_motion_count(uint32_t track);
 int sk_host_motion_on(uint32_t track);
 void sk_host_motion_set_on(uint32_t track, int on);
