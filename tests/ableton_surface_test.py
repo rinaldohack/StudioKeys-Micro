@@ -76,11 +76,13 @@ class SessionComponent:
         self.track_bank = None
         self.clip_launch = "unset"
         self.stop_all = None
+        self.mixer = None
 
     def name_set(self, n): pass
 
     def set_scene_bank_buttons(self, a, b): self.scene_bank = (a, b)
     def set_track_bank_buttons(self, a, b): self.track_bank = (a, b)
+    def set_mixer(self, m): self.mixer = m
     def set_stop_all_clips_button(self, b): self.stop_all = b
     def set_clip_launch_buttons(self, m): self.clip_launch = m
     def track_offset(self): return self.offset
@@ -259,6 +261,8 @@ def main():
           (cs._session.scene_bank[0].args[3], cs._session.scene_bank[1].args[3]) == (86, 85))
     check("track bank (right, left) = (BANK_P 47, BANK_M 46)",
           (cs._session.track_bank[0].args[3], cs._session.track_bank[1].args[3]) == (47, 46))
+    check("session is linked to the mixer so the bank buttons move the strips",
+          cs._session.mixer is cs._mixer)
     check("initial face: device macros bound (8 encoders CC 21..28), pads = clips",
           cs._device.calls["set_parameter_controls"][0] == tuple(cs._macros) and
           cs._session.clip_launch is cs._clip_matrix and cs._drums.calls.get("set_matrix") == (None,))

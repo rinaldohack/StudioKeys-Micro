@@ -46,6 +46,7 @@ class StudioKEYS(ControlSurface):
             self._drums.name = "Drums"
 
             self._build_controls()
+            self._session.set_mixer(self._mixer)   # bank buttons move the mixer strips too
             self.set_highlighting_session_component(self._session)
             self._apply_face()
             self._apply_pads()
