@@ -95,6 +95,15 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    {   /* the patch read-back of an instance the engine has not started yet: it holds INIT (not 256
+         * zeros, which is silence), because va_get lazy-starts and copies INIT_PATCH in. With one patch
+         * this is only true before the first note, so it is checked here rather than at the end. */
+        uint8_t p[256];
+        int ok = infekt_patch_get(&trk[0], p) && memcmp(p, INIT_PATCH, 256) == 0;
+        fprintf(stderr, "unstarted patch reads INIT %s\n", ok ? "ok" : "WRONG");
+        if (!ok) fail = 1;
+    }
+
     trk_note_on(&trk[0], 60, 100);
     for (half = 0; half < 8; half++)
         for (c = 0; c < 4; c++) {
@@ -124,11 +133,11 @@ int main(int argc, char **argv)
         fprintf(stderr, "released after %u halves, second note %s\n", half, voiced ? "sounds" : "SILENT");
         if (half >= 700 || !voiced) fail = 1;
     }
-    {   /* the patch read-back: a never-started instance reads INIT (not 256 zeros, which is
-         * silence), and a playing one its window over it (up_store stores what this returns) */
+    {   /* the read-back of a playing instance: the window the firmware params own (up_store stores what
+         * this returns), which is what the unstarted read above must have moved on from */
         uint8_t p[256];
-        int ok = infekt_patch_get(&trk[1], p) && memcmp(p, INIT_PATCH, 256) == 0;
-        ok = ok && infekt_patch_get(&trk[0], p) && p[va_map[0]] == (uint8_t) va_value(&trk[0], 0);
+        int ok = infekt_patch_get(&trk[0], p) && p[va_map[0]] == (uint8_t) va_value(&trk[0], 0);
+        ok = ok && memcmp(p, INIT_PATCH, 256) != 0;
         fprintf(stderr, "patch read-back %s\n", ok ? "ok" : "WRONG");
         if (!ok) fail = 1;
     }
@@ -143,8 +152,10 @@ int main(int argc, char **argv)
         if (!ok) fail = 1;
     }
     {   /* va_value's last four (EDIT 2's FATK/FDEC/FSUS/FREL) are P_E8..P_E11, not P_ED_FLT..
-         * (the envelope-to-target amounts, default 0): they were read as those and always gave 0 */
-        track_t *t = &trk[2];
+         * (the envelope-to-target amounts, default 0): they were read as those and always gave 0.
+         * A track of its own: va_value only reads p[], and there is no second track to borrow. */
+        static track_t other;
+        track_t *t = &other;
         int ok;
         for (k = 0; k < P_COUNT; k++) t->p[k] = TP[k].def;
         t->p[P_E8] = 37; t->p[P_E9] = 46; t->p[P_E10] = 0; t->p[P_E11] = 127;

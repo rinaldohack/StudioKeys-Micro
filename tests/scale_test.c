@@ -105,13 +105,11 @@ static void key_events_test(void)
     t->p[P_ROOT] = 6;
     t->p[P_TRANS] = 12;
     song.octave = 1;
-    song.sel = 1;                          /* key-up follows the original note/part */
     fm1_in.notes = 0;
     keyboard_block();
     assert(t->arp_phys == 0 && t->nheld == 0);
     assert(mo_w == 2 && ((midi_out_q[1] >> 16) & 127u) == 63);
     assert(((midi_out_q[1] >> 8) & 255u) == 0x80u);
-    song.sel = 0;
     t->p[P_QUANT] = 0;
     fm1_in.notes = 1u << 8;                /* held black key must release after enabling mode */
     keyboard_block();
