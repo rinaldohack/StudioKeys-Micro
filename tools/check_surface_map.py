@@ -22,6 +22,10 @@ SK_LIVE_C = ROOT / "firmware" / "src" / "sk_live.c"
 # midi.py NAME → SurfaceCard.h kName (Live)
 PAIRS = (
     ("PAD0", "kPad0"),
+    ("MUTE0", "kMute0"),
+    ("SOLO0", "kSolo0"),
+    ("ARM0", "kArm0"),
+    ("SEL0", "kSel0"),
     ("STOP_ALL", "kStopAll"),
     ("BANK_M", "kBankM"),
     ("BANK_P", "kBankP"),
