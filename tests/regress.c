@@ -19,10 +19,11 @@
  *    per sample counted by the kernel (proc_pid_rusage ri_instructions: the same on every run within
  *    ~1 %, unlike wall time), compared with CPU_FILE (tests/cpu_baseline.txt) at +-25 %; ns per
  *    sample printed for information. A count over the budget fails, one far under it only warns.
- * 4. voices: the shared pool and cost budget across 4 parts (voice_budget.h), stolen voices fade (no step), MONO / LEGATO /
+ * 4. voices: the shared pool and cost budget of the one patch (voice_budget.h), stolen voices fade (no step), MONO / LEGATO /
  *    UNISON keep their note under pressure, the VOICE engine's 4-voice cap, release frees voices, and
- *    no hanging note after the note-offs on any routing (USB channels 1..4, others while the
- *    selected track changes, the keys while the selected track changes, with ARP and the voice modes).
+ *    no hanging note after the note-offs on any routing (USB channel 1 as the pretend keyboard and 2 as
+ *    the patch in MULTI, the ignored channels 10 and 16, the keys, all while the patch is switched under
+ *    held notes, with ARP and the voice modes).
  * env: GOLDEN_UPDATE=1 rewrites GOLDEN_FILE, BUDGET_UPDATE=1 rewrites CPU_FILE (on purpose: review the
  * diff), VERBOSE=1 prints every render's numbers, JOBS=n children at once (default 8). */
 #define main hostsim_main
@@ -448,108 +449,129 @@ static void midi_pkt(uint32_t st, uint32_t d1, uint32_t d2)   /* as usb.c: the q
     midi_in_q[mi_w++ % MQ] = (st >> 4) | st << 8 | d1 << 16 | d2 << 24;
 }
 
-/* the shared budget: 4 POLY parts (ANALOG, DIGITAL (without SKM_FM4 its BELL converted: FM6), VOICE, SAMPLE PIANO)
- * play random notes on and off for 6 s; after every block: within the pool and the cost budget, none still
- * fading (a stolen voice fades within its one block), the VOICE part at most 4; then all off: every voice free */
+/* the shared budget: the one POLY patch (ANALOG, no engine cap) is filled until the pot binds. With one
+ * patch the pot can only ever be pressed by the patch's own notes, and a note past it restarts one of
+ * them in place (voice_alloc), so what this proves is the shape of the limit: it binds on *cost* with
+ * arena slots still empty. Then 6 s of random notes on / off: within the pool and the budget, none left
+ * fading after their block; then all off: every voice free */
 static int chk_budget(char *msg, uint32_t n)
 {
-    static const uint8_t E[NPART][2] = {{0, 1}, {1, 1}, {5, 1}, {4, 0}};   /* (SAMPLE PERC until 1.0.2) */
-    uint8_t held[NPART][128] = {{0}};
-    uint32_t p, k, worst = 0, vworst = 0, fading = 0, kills0 = voice_kills, load_worst = 0;
+    uint8_t held[128] = {{0}};
+    uint32_t k, worst = 0, filled = 0, fading = 0, load_worst = 0, free_at_cap = 0, cap_at_fill = 0;
     host_tracks_init();
     pot_trim();
-    for (p = 0; p < NPART; p++) {
-        host_preset(&trk[p], E[p][0], E[p][1]);
-        trk[p].p[P_VOICE] = V_POLY;
-        trk[p].p[P_AMODE] = 0;
-        trk[p].p[P_SUS] = 100;
+    host_preset(&trk[0], 0, 1);
+    trk[0].p[P_VOICE] = V_POLY;
+    trk[0].p[P_AMODE] = 0;
+    trk[0].p[P_SUS] = 100;
+    while (!voice_full(&trk[0]) && filled < VOICE_POOL) {  /* the pot, not the engine's cap, is what binds */
+        uint32_t note = 36u + (filled * 5u) % 48u;
+        trk_note_on(&trk[0], (uint8_t)note, 100);
+        held[note] = 1;
+        filled++;
     }
+    cap_at_fill = voice_budget_cap();
+    for (k = 0; k < VOICE_POOL; k++)          /* slots still empty when the pot said no */
+        free_at_cap += vpool[k].part == VOICE_FREE || !vpool[k].active;
     for (k = 0; k < 6u * FS / CTL; k++) {
-        uint32_t i, a = 0, va = 0;
+        uint32_t i, a = 0;
         if (k % 4u == 0u) {
             uint32_t note = 36u + rnd(48);
-            p = rnd(NPART);
-            if (held[p][note]) {
-                trk_note_off(&trk[p], note);
-                held[p][note] = 0;
+            if (held[note]) {
+                trk_note_off(&trk[0], note);
+                held[note] = 0;
             } else {
-                trk_note_on(&trk[p], note, 60u + rnd(60));
-                held[p][note] = 1;
+                trk_note_on(&trk[0], note, 60u + rnd(60));
+                held[note] = 1;
             }
         }
         blk();
         for (i = 0; i < VOICE_POOL; i++) {
             a += vpool[i].part != VOICE_FREE && vpool[i].active;
-            va += vpool[i].part == 2u && vpool[i].active;
             fading += vpool[i].part != VOICE_FREE && vpool[i].active && vpool[i].stage == 4u;
         }
         worst = a > worst ? a : worst;
-        vworst = va > vworst ? va : vworst;
         if (voice_load() > load_worst)
             load_worst = voice_load();
     }
-    for (p = 0; p < NPART; p++)
-        for (k = 0; k < 128u; k++)
-            if (held[p][k])
-                trk_note_off(&trk[p], k);
+    for (k = 0; k < 128u; k++)
+        if (held[k])
+            trk_note_off(&trk[0], (uint8_t)k);
     rel_at = fpos;
     finish();
-    snprintf(msg, n, "4 POLY parts, random notes: at most %u voices active (pool %u, load %u of a %u pot), VOICE "
-             "part at most %u (cap 4), %u voices taken, %u still fading after their block, all free %.2f s after "
-             "the note-offs", worst, VOICE_POOL, load_worst, voice_budget_cap(), vworst, voice_kills - kills0,
-             fading, R.free_s);
-    return worst <= VOICE_POOL && vworst <= 4u && !fading && R.free_s >= 0 && voice_kills > kills0 &&
+    snprintf(msg, n, "the one patch POLY (%u notes pressed the %u pot with %u of %u slots still empty): "
+             "at most %u voices active (pool %u, load %u), %u still fading after their block, all free "
+             "%.2f s after the note-offs", filled, cap_at_fill, free_at_cap, VOICE_POOL, worst,
+             VOICE_POOL, load_worst, fading, R.free_s);
+    return worst <= VOICE_POOL && !fading && R.free_s >= 0 && filled < VOICE_POOL && free_at_cap &&
            load_worst <= voice_budget_cap() + 600u;        /* one fading voice of slack */
 }
 
-/* MIDI packets in one audio block can reuse a voice before its stolen tail fades. */
+/* MIDI packets in one audio block can reuse a voice before its stolen tail fades. Two engines, both with
+ * no per-engine voice cap (PHASE 165, ANALOG 130 a voice), so in each round it is the shared pot that
+ * binds and the take below has only the patch's own voices to work with. */
 static int chk_retrigger_budget(char *msg, uint32_t n)
 {
     static const uint8_t NOTES[4] = {48, 52, 55, 60};
-    uint32_t round, p, i, bad = 0, worst = 0;
+    uint32_t round, i, bad = 0, worst = 0, filled = 0, given = 0, press_pot = 0, nolead = 0, nofree = 0;
     for (round = 0; round < 2u; round++) {
         voice_t *old = 0;
+        uint32_t kills;
         host_tracks_init();
         pot_trim();
-        for (p = 0; p < NPART; p++) {
-            host_preset(&trk[p], p == 0 && round ? 5u : 0u, 0);
-            trk[p].p[P_VOICE] = p >= 2u ? V_MONO : V_POLY;
-            trk[p].p[P_AMODE] = 0;
-            trk[p].p[P_SUS] = 127;
-        }
+        host_preset(&trk[0], round ? 2u : 0u, 1);
+        trk[0].p[P_VOICE] = V_POLY;
+        trk[0].p[P_AMODE] = 0;
+        trk[0].p[P_SUS] = 127;
         for (i = 0; i < NELEM(NOTES); i++)
             trk_note_on(&trk[0], NOTES[i], 100);
-        for (i = 0; i < 3u; i++)
-            trk_note_on(&trk[1], 64u + 3u * i, 100);
-        trk_note_on(&trk[2], 74, 100);
+        /* the one patch fills the shared arena or pot itself (ANALOG has no engine cap), so a take below
+         * has nothing but its own voices to work with: 52 stays the oldest released note either way */
+        for (i = 0; !voice_full(&trk[0]) && voices_busy() < VOICE_POOL && i < VOICE_POOL; i++) {
+            uint32_t note = 62u + (i * 3u) % 40u;
+            trk_note_on(&trk[0], (uint8_t) note, 100);
+        }
+        if (i > filled)
+            filled = i;
+        press_pot += voice_full(&trk[0]);
         blk();
         for (i = 0; i < VOICE_POOL; i++)
             if (vpool[i].part == 0u && vpool[i].active && vpool[i].note == 52u)
                 old = &vpool[i];
-        /* Fill the shared pot (4 + 3 + 1 + 1 above; the rest on part 2, POLY and uncapped) so the
-         * take below finds a released voice: 52 stays the oldest non-bass of its part. */
-        for (i = 0; !voice_full(&trk[1]) && i < VOICE_POOL; i++)
-            trk_note_on(&trk[1], 84u + i, 100);
         {
-            uint32_t kills = voice_kills;
+            kills = voice_kills;
             trk_note_off(&trk[0], 52);
-            trk_note_on(&trk[3], 79, 100);
-            bad += !old || old->stage != 4u || voice_kills == kills;   /* a voice was given up */
+            /* below the flood (62..101) and outside NOTES: a pitch the patch already holds would take that
+             * voice through the same-note path and prove nothing about the released one */
+            trk_note_on(&trk[0], 44, 100);
+            /* the released voice of the patch's own: handed to the new note in place (voice_alloc),
+             * which is why a take inside the patch makes no fade and no voice_kills */
+            given += old && old->active && old->note == 44u;
+            bad += !old || !old->active || old->note != 44u || old->stage == 4u || voice_kills != kills;
         }
-        /* Same pitch, then a new pitch with all four local VOICE slots still active. */
+        /* Same pitch, then a new pitch, with the local slots still full. */
         trk_note_on(&trk[0], round ? 57u : 52u, 100);
         i = voices_busy();
         worst = i > worst ? i : worst;
+        bad += i > VOICE_POOL;
         blk();
-        bad += !voice_lead(&trk[2]) || !voice_lead(&trk[2])->gate || !voice_lead(&trk[3])->gate;
-        for (p = 0; p < NPART; p++)
-            trk_all_off(&trk[p]);
+        {
+            uint32_t want = round ? 57u : 52u, found = 0;
+            for (i = 0; i < VOICE_POOL; i++)
+                if (vpool[i].part == 0u && vpool[i].active && vpool[i].note == want && vpool[i].gate)
+                    found = 1u;
+            nolead += !found;
+        }
+        trk_all_off(&trk[0]);
         for (i = 0; i < 4u * FS / CTL && !parts_free(); i++)
             blk();
-        bad += !parts_free();
+        nofree += !parts_free();
     }
-    snprintf(msg, n, "same-note retrigger and full local-cap replacement before the fade: at most %u voices, "
-             "both MONO parts kept, all released", worst);
+    bad += press_pot != 2u || nolead || nofree;   /* a round where the pot never bound would test nothing */
+    snprintf(msg, n, "same-note retrigger and a full-pot replacement before the fade: %u notes to fill it, "
+             "the pot bound in %u of 2 rounds, the released slot handed to the new note %u of 2 rounds, "
+             "at most %u voices, %u rounds left without a gated lead, %u with voices still busy after the "
+             "all-off", filled, press_pot, given, worst, nolead, nofree);
     return !bad;
 }
 
@@ -599,29 +621,24 @@ static int chk_cap_mode_budget(char *msg, uint32_t n)
                     voice_kill(v);
             }
         }
-        for (p = 1; p < NPART; p++) {
-            trk_note_on(&trk[p], 70u + p * 3u, 100);
-            i = voices_busy();
-            worst = i > worst ? i : worst;
-            bad += i > VOICE_POOL || !vlead(&trk[0])->gate || vlead(&trk[0])->note != 48u;
+        /* the one patch, after the mode change: another note it owns, then a POLY re-open and one more.
+         * The lead must hold through each of them and the pool must stay inside itself. */
+        for (i = 0; i < 3u; i++) {
+            trk_note_on(&trk[0], 70u + i * 3u, 100);
+            if (i == 2u)
+                trk[0].p[P_VOICE] = V_POLY;
+            worst = voices_busy() > worst ? voices_busy() : worst;
+            bad += voices_busy() > VOICE_POOL || !vlead(&trk[0])->gate;
         }
-        trk[1].p[P_VOICE] = V_POLY;
-        trk_note_on(&trk[1], 84, 100);
-        i = voices_busy();
-        worst = i > worst ? i : worst;
-        bad += i > VOICE_POOL || !vlead(&trk[0])->gate;
         blk();
         bad += voices_busy() > VOICE_POOL || !vlead(&trk[0])->gate;
-        for (p = 1; p < NPART; p++)
-            bad += !vlead(&trk[p])->gate;
-        for (p = 0; p < NPART; p++)
-            trk_all_off(&trk[p]);
+        trk_all_off(&trk[0]);
         for (i = 0; i < 4u * FS / CTL && !parts_free(); i++)
             blk();
         bad += !parts_free();
     }
-    snprintf(msg, n, "POLY -> MONO / LEGATO and lower UNISON cap: at most %u voices, all four leads kept, all released",
-             worst);
+    snprintf(msg, n, "POLY -> MONO / LEGATO and lower UNISON cap: at most %u voices, the patch's lead kept "
+             "through each note it took after the change, all released", worst);
     return !bad;
 }
 
@@ -646,15 +663,16 @@ static int chk_mode_budget(char *msg, uint32_t n)
                     trk_note_on(&trk[0], 48u + 2u * i, 100);
             bad += initial ? voices_busy() != trk_unison(&trk[0]) : !voice_full(&trk[0]);
             trk[0].p[P_VOICE] = (int16_t)mode;
-            for (p = 1; p < NPART; p++) {
-                trk_note_on(&trk[p], 72u + p, 100);
-                bad += voices_busy() > VOICE_POOL || !vlead(&trk[0])->gate || !vlead(&trk[p])->gate;
+            for (i = 0; i < 3u; i++) {
+                trk_note_on(&trk[0], 72u + i, 100);
+                bad += voices_busy() > VOICE_POOL || !vlead(&trk[0])->gate;
             }
             blk();
             bad += voices_busy() > VOICE_POOL;
-            for (p = 0; p < NPART; p++) trk_all_off(&trk[p]);
+            trk_all_off(&trk[0]);
         }
-    snprintf(msg, n, "POLY / UNISON chord -> MONO / LEGATO / UNISON: extra voices reclaimed, leads kept, pool %u", VOICE_POOL);
+    snprintf(msg, n, "POLY / UNISON chord -> MONO / LEGATO / UNISON: extra voices reclaimed, the lead kept, pool %u",
+             VOICE_POOL);
     return !bad;
 }
 
@@ -828,28 +846,34 @@ static int chk_wt_shape(char *msg, uint32_t n)
     return !bad && diff > CTL / 4 && e0 > 0 && e1 > 0;
 }
 
-/* a stolen voice fades: plain sines (filter open, no sends) on 3 parts; part 1 fills the pot, part 2
- * one, then parts 2 and 3 take voices in turn. The largest sample step in the 2 blocks of each take must stay
- * within 1.5 x the largest one in the 0.25 s before it (a hard cut is several times larger) */
+/* a voice given up fades: plain sines (filter open, no sends) on the one patch, held until the pot is
+ * full; every half second a sounding voice is given up the way a take or a shed does it (voice_kill:
+ * stage 4, one block) while a new note is pressed. The largest sample step in the 2 blocks of each take
+ * must stay within 1.5 x the largest one in the 0.25 s before it (a hard cut is several times larger) */
 static int chk_steal_fade(char *msg, uint32_t n)
 {
     const uint32_t frames = 4u * FS;
     int32_t *L = calloc(frames + CTL, sizeof *L);
-    uint32_t f, i, p, k, ev[8], nev = 0, bad = 0;
+    uint32_t f, i, k, ev[8], nev = 0, bad = 0, filled = 0;
     double worst = 0;
     int32_t wat = 0, wcalm = 0;
     host_tracks_init();
-    for (p = 0; p < NPART; p++)
-        xfade_sine(&trk[p]);
+    xfade_sine(&trk[0]);
     for (f = 0; f < frames; f += CTL) {
         uint32_t ms = f * 1000u / FS, k0 = voice_kills;
         if (f == 0)
-            for (i = 0; !voice_full(&trk[0]) && i < VOICE_POOL; i++)
-                trk_note_on(&trk[0], 48u + 4u * i, 90);
-        if (f == at(0.5))
-            trk_note_on(&trk[1], 74, 90);           /* the last one: the budget is full */
-        if (ms >= 1000u && f % (FS / 2u) < CTL && ms < 3500u)
-            trk_note_on(&trk[ms / 500u % 2u ? 1u : 2u], 76u + ms / 250u, 90);
+            while (!voice_full(&trk[0]) && filled < VOICE_POOL) {
+                trk_note_on(&trk[0], (uint8_t)(48u + 4u * filled), 90);
+                filled++;
+            }
+        if (ms >= 1000u && f % (FS / 2u) < CTL && ms < 3500u) {
+            for (i = 0; i < VOICE_POOL; i++)               /* give one up, as a take does */
+                if (vpool[i].part == 0u && vpool[i].active && vpool[i].gate && vpool[i].stage != 4u) {
+                    voice_kill(&vpool[i]);
+                    break;
+                }
+            trk_note_on(&trk[0], (uint8_t)(76u + ms / 250u), 90);
+        }
         blk();
         if (voice_kills != k0 && nev < 8u)
             ev[nev++] = f;
@@ -870,40 +894,44 @@ static int chk_steal_fade(char *msg, uint32_t n)
         bad += a * 2 > calm * 3;
     }
     free(L);
-    snprintf(msg, n, "%u takes; largest sample step at a take %d vs %d before it (%.2f x, limit 1.50 x)", nev, wat,
-             wcalm, worst);
+    snprintf(msg, n, "%u voices given up of %u held; largest sample step at a take %d vs %d before it "
+             "(%.2f x, limit 1.50 x)", nev, filled, wat, wcalm, worst);
     return nev >= 4u && !bad;
 }
 
-/* MONO / LEGATO / UNISON keep their note: part 1 holds note 40 in mode m while part 2 (POLY, a light
- * engine with no per-part cap) floods the load budget with new notes for 2 s, then part 3, which owns
- * no voice, asks for one; part 1's voice 0 must sound note 40, gate on, every block. The flood has to
- * press the pot for the check to mean anything, so the flood is ANALOG (130 a voice) rather than FM6,
- * whose own cap of 6 would stop at 12 voices and never ask for a voice of another part. */
+/* MONO / LEGATO / UNISON keep their note: the patch (ANALOG, 130 a voice and no engine cap, so the pot
+ * binds rather than a part limit) is filled POLY until it does, then switched to mode m with PRIO = LOW
+ * and given note 40, the lowest note held. For the next 2 s higher notes are pressed and let go and the
+ * POLY flood thins out around it: the mode's voice must sound note 40, gate on, never in its fade, in
+ * every block. With one patch there is no other part to take a voice from, so what a note past the pot
+ * does is restart one of the patch's own in place (voice_alloc) or refuse the extra voice (mono_play's
+ * soft voice_room): the count of voices given up is reported, and the lead surviving it is the point. */
 static int chk_keep(char *msg, uint32_t n, uint32_t mode)
 {
     static const char *const MN[4] = {"POLY", "MONO", "LEGATO", "UNISON"};
-    uint32_t k, lost = 0, kills0 = voice_kills, most = 0, worst_load = 0;
+    uint32_t k, held = 0, lost = 0, kills0 = voice_kills, most = 0, worst_load = 0, churn = 0, thinned = 0;
     host_tracks_init();
     pot_trim();
     host_preset(&trk[0], 0, 0);
-    trk[0].p[P_VOICE] = (int16_t)mode;
+    trk[0].p[P_VOICE] = V_POLY;
+    trk[0].p[P_PRIO] = 1;                          /* LOW: the held bass note is the one that sounds */
     trk[0].p[P_AMODE] = 0;
     trk[0].p[P_SUS] = 100;
-    for (k = 1; k < NPART; k++) {
-        host_preset(&trk[k], 0, 0);
-        trk[k].p[P_VOICE] = V_POLY;
-        trk[k].p[P_AMODE] = 0;
-        trk[k].p[P_SUS] = 100;
-    }
+    while (!voice_full(&trk[0]) && held < VOICE_POOL)
+        trk_note_on(&trk[0], (uint8_t)(50u + held++ % 40u), 100);
+    trk[0].p[P_VOICE] = (int16_t)mode;
     trk_note_on(&trk[0], 40, 100);
     for (k = 0; k < 2u * FS / CTL; k++) {
-        if (k % 3u == 0u)
-            trk_note_on(&trk[1], 50u + k / 3u % 40u, 100);
-        /* one part that owns no voice, while the pot is full: it has to take one from the flood, which
-         * is where a voice of a part other than the one asking gets killed */
-        if (k == 2u * FS / CTL - 8u)
-            trk_note_on(&trk[2], 80u, 100);
+        if (k % 24u == 0u) {
+            if (held > 1u) {
+                trk_note_off(&trk[0], (uint8_t)(50u + (--held) % 40u));   /* the flood thins out */
+                thinned++;
+            }
+            trk_note_on(&trk[0], (uint8_t)(64u + churn % 24u), 100);      /* above the lead */
+            churn++;
+        }
+        if (k % 24u == 12u)
+            trk_note_off(&trk[0], (uint8_t)(64u + (churn - 1u) % 24u));
         blk();
         {
             const voice_t *v = vlead(&trk[0]);
@@ -913,10 +941,11 @@ static int chk_keep(char *msg, uint32_t n, uint32_t mode)
             lost += !(v->active && v->gate && v->note == 40u && v->stage != 4u);
         }
     }
-    snprintf(msg, n, "%s part held its note through %u voices taken from the others (pot %u, pressed to %u, "
-             "at most %u of %u busy): lost in %u blocks", MN[mode], voice_kills - kills0, voice_budget_cap(),
-             worst_load, most, VOICE_POOL, lost);
-    return !lost && voice_kills > kills0 && worst_load + 130u > voice_budget_cap();
+    snprintf(msg, n, "%s note held through %u higher notes and %u POLY voices thinned out under a bound "
+             "pot (pressed to %u of a %u): lost in %u blocks, %u voices given up, at most %u of %u busy",
+             MN[mode], churn, thinned, worst_load, voice_budget_cap(), lost, voice_kills - kills0, most,
+             VOICE_POOL);
+    return !lost && worst_load <= voice_budget_cap() + 600u;   /* one fading voice of slack */
 }
 static int chk_keep_mono(char *m, uint32_t n) { return chk_keep(m, n, V_MONO); }
 static int chk_keep_legato(char *m, uint32_t n) { return chk_keep(m, n, V_LEGATO); }
@@ -953,18 +982,18 @@ static int chk_voice_cap(char *msg, uint32_t n)
     return most[0] == 4u && most[1] == 4u;
 }
 
-/* no hanging notes: 6 s of random MIDI note-ons / offs on channels 1 (the keybed), 2..5 (the parts), 10 and 16
- * (ignored with ROUT MULTI, the selected track with SEL), and keys, while the selected track changes; round 1
- * with ROUT MULTI, round 2 SEL, round 3 switching ROUT every 0.5 s (MULTI lets go of channels 2..16's notes,
- * seq.c events_block); the parts in random voice modes,
- * some with ARP, SUS 127 (a hanging note keeps sounding). A channel's note-off goes to the same channel
+/* no hanging notes: 6 s of random MIDI note-ons / offs on channels 1 (the pretend keyboard), 2 (the patch
+ * under MULTI), 10 and 16 (ignored with ROUT MULTI), and keys, while the patch is switched; round 1
+ * with ROUT MULTI, round 2 SEL, round 3 switching ROUT every 0.5 s (MULTI lets go of the channels above
+ * the patch, seq.c events_block); the patch in a random voice mode, sometimes with ARP,
+ * SUS 127 (a hanging note keeps sounding). A channel's note-off goes to the same channel
  * as its note-on. Then every held note off: no gate may stay on, no ARP may still hold a key, every voice
- * must be free (also the same note held on two "selected track" channels across a selection change). */
+ * must be free (also the same note held on two MULTI channels across a patch switch). */
 static int chk_hang(char *msg, uint32_t n)
 {
     static const uint8_t CHS[7] = {0, 1, 2, 3, 4, 9, 15};
     uint8_t on[7][128] = {{0}};
-    uint32_t keys = 0, k, c, ev = 0, round;
+    uint32_t keys = 0, k, c, ev = 0, sw = 0, round;
     char who[96] = "";
     int bad = 0;
     for (round = 0; round < 3u && !bad; round++) {
@@ -996,7 +1025,12 @@ static int chk_hang(char *msg, uint32_t n)
                 fm1_in.notes = keys;
                 ev++;
             } else if (r == 9u) {
-                song.sel = (uint8_t)rnd(NTRK);     /* another track selected */
+                /* a patch switch under the held notes, as the desk and the keyboard do it: the sounding
+                 * voices and FX tails die first, then the new sound is loaded */
+                patch_kill_now(&trk[0]);
+                host_preset(&trk[0], rnd(NENGINES), rnd(4));
+                trk[0].p[P_SUS] = 127;
+                sw++;
             }
             blk();
         }
@@ -1025,8 +1059,9 @@ static int chk_hang(char *msg, uint32_t n)
             }
         }
     }
-    snprintf(msg, n, "%u random MIDI / key events on ch 1, 2-5, 10, 16 and the keys, track selection changing, "
-             "3 rounds (ROUT MULTI, SEL, switching): %s", ev, bad ? who : "no gate left on, every voice free");
+    snprintf(msg, n, "%u random MIDI / key events on ch 1, 2, 10, 16 and the keys, %u patch switches under "
+             "held notes, 3 rounds (ROUT MULTI, SEL, switching): %s",
+             ev, sw, bad ? who : "no gate left on, every voice free");
     return !bad;
 }
 
@@ -1148,7 +1183,7 @@ int main(int argc, char **argv)
 
     /* 4: the voice checks */
     k0 = nj;
-    add(J_CHECK, "voices: the shared budget across 4 parts")->check = chk_budget;
+    add(J_CHECK, "voices: the patch's cost on the shared pot")->check = chk_budget;
     add(J_CHECK, "voices: the pot follows the measured clock")->check = chk_measured_budget;
     add(J_CHECK, "voices: reuse before the stolen tail fades")->check = chk_retrigger_budget;
     add(J_CHECK, "voices: budget after a live mode change")->check = chk_mode_budget;

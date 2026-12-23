@@ -61,13 +61,13 @@ preset/GRAIN/02_FROZEN fd66de57cc1aebcd
 preset/GRAIN/03_SHIMMER 7075825b163b764f
 preset/PHYS/00_BELL_TREE 30eed087ef24c5aa
 preset/PHYS/01_MARIMBA 4c48ee8c5087e6fa
-preset/PHYS/02_PLUCK 9b288f5673f41463
+preset/PHYS/02_PLUCK cb248a520dfc3467
 preset/PHYS/03_BOWED_METAL c8b4650a1b342005
 preset/PHYS/04_KALIMBA e799a8db42e09ce0
 preset/PHYS/05_HAND_DRUM 6ecb8f8cafc1f9cc
 preset/PHYS/06_TOMS 6cc25c7bdd69b4e9
 preset/PHYS/07_DRONE_STRING bddc682d44e6832b
-preset/PHYS/08_HARP 0e7a1e6741198697
+preset/PHYS/08_HARP f4c1ccd4ea2a63f0
 preset/NOISE/00_WIND a16553c0053093e1
 preset/NOISE/01_RAIN 1d735472ad517dfd
 preset/NOISE/02_ARCADE 00d78c0a94b5dc06
@@ -129,6 +129,8 @@ preset/WTABLE/07_WT_PEAK e6fe1a8083f66485
 preset/WTABLE/08_WT_SYNC efafb0ebc7fa6a83
 preset/WTABLE/09_WT_BEND- efafb0ebc7fa6a83
 preset/WTABLE/10_WT_FOLD efafb0ebc7fa6a83
+preset/WTABLE/11_WT_PWM efafb0ebc7fa6a83
+preset/WTABLE/12_WT_PD_FM efafb0ebc7fa6a83
 drums/drum_gm_kit 083cefd1a79c37de
 mode/ANALOG/POLY 7365bae4ef9bd15b
 mode/ANALOG/MONO da81366759deb983
@@ -144,6 +146,6 @@ sends/ANALOG/delay a402a2254e8a0a84
 sends/ANALOG/reverb 8fb7b368dec5f0b4
 sends/ANALOG/all 54769690bfc683cd
 sends/ANALOG/dist c8d23ea4dfe734f3
-song/4track_mix 0d4f06a6f5f622f9
+song/4track_mix 7dfe9e5805d51f90
 slicer/gate/ANALOG_ACID a8a08ef77e5ccc1b
-slicer/song_gate_stut 490f3226b62aa2b1
+slicer/song_gate_stut 66d99892678eb9de
