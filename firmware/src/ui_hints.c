@@ -155,7 +155,7 @@ static void ui_hints(ui_hint_t h[NB])
         h[b].hold = "DONE";
     }
     if (acts) {                                      /* an action page: OCT+ / OCT- are the footer's words */
-        char fa[16], fb[16];
+        static char fa[16], fb[16];                   /* the caller keeps these pointers past the return */
         foot_hint(fa, fb);                           /* "OCT+ LOAD", "OCT- BACK" */
         h[B_OCTUP].act = fa + 5;
         h[B_OCTDN].act = fb + 5;
