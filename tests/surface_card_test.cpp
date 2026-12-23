@@ -127,6 +127,49 @@ int main()
   g_pushed.clear();
   check("Macro(8) and PadClip(-1) refused, nothing sent",
         !b.Macro(8, 10, midi, refuse) && !b.PadClip(-1, 10, midi, refuse) && g_pushed.empty());
+  check("SendPad(-1) and SendPad(16) refused, nothing sent",
+        !b.SendPad(-1, 100, midi, refuse) && !b.SendPad(16, 100, midi, refuse) && g_pushed.empty());
+
+  /* SendPad: the panel's 16 pads in the surface's own map (sk_live_poll / sk_hui_poll) */
+  {
+    /* Live Session: both rows repeat the 8 clip pads */
+    enter_mode(b, Mode::Live);
+    b.SendPad(0, 100, midi, refuse);
+    check("SendPad Live Session: pad 0 -> note 36, pad 11 -> note 39",
+          g_pushed[5] == SK_SKS_LIVE_NOTE && g_pushed[6] == kPad0 &&
+              (b.SendPad(11, 100, midi, refuse), g_pushed[6] == kPad0 + 3));
+    b.SendPad(15, 0, midi, refuse);
+    check("SendPad Live Session: pad 15 release -> note 43 vel 0",
+          g_pushed[5] == SK_SKS_LIVE_NOTE && g_pushed[6] == kPad0 + 7 && g_pushed[7] == 0);
+
+    /* Live Mixer: 0-3 mute, 4-7 solo, 8-11 arm, 12-15 sel */
+    b.ToggleFace(midi, refuse);
+    b.SendPad(0, 127, midi, refuse);
+    const bool m0 = g_pushed[6] == kMute0;
+    b.SendPad(4, 127, midi, refuse);
+    const bool s1 = g_pushed[6] == kSolo0;
+    b.SendPad(8, 127, midi, refuse);
+    const bool a2 = g_pushed[6] == kArm0;
+    b.SendPad(15, 127, midi, refuse);
+    check("SendPad Live Mixer: p0 mute 48, p4 solo 52, p8 arm 56, p15 sel 63",
+          m0 && s1 && a2 && g_pushed[6] == kSel0 + 3);
+    b.ToggleFace(midi, refuse);                /* back to Session */
+
+    /* MCU: 0-3 sel, 4-7 mute, 8-11 solo, 12-15 rec on the current 4-strip window */
+    enter_mode(b, Mode::Hui);
+    b.BankRight(midi, refuse);
+    const int base = (b.Bank() * 4) & 7;
+    b.SendPad(0, 127, midi, refuse);
+    const bool ms0 = g_pushed[5] == SK_SKS_HUI_NOTE && g_pushed[6] == kHuiSel0 + base;
+    b.SendPad(4, 127, midi, refuse);
+    const bool mm1 = g_pushed[6] == kHuiMute0 + base;
+    b.SendPad(8, 127, midi, refuse);
+    const bool mo2 = g_pushed[6] == kHuiSolo0 + base;
+    b.SendPad(15, 127, midi, refuse);
+    check("SendPad MCU: p0 sel base, p4 mute base, p8 solo base, p15 rec base+3",
+          ms0 && mm1 && mo2 && g_pushed[6] == kHuiRec0 + base + 3);
+    b.BankLeft(midi, refuse);
+  }
 
   /* PulseHold: drives the > extra bit for the hold length, then flips the mode */
   const uint32_t before = g_extra_seen;
