@@ -28,6 +28,7 @@ static uint8_t stored[256];
 static int have_patch = 1;
 static int infekt_patch_get(uint32_t part, uint8_t* p) { (void) part; if (!have_patch) return 0; memcpy(p, stored, 256); return 1; }
 static void infekt_patch_load(uint32_t part, const uint8_t* p) { (void) part; memcpy(stored, p, 256); }
+static void patch_kill_now(uint32_t part) { (void) part; }
 #endif
 
 #include "editor_va.c"

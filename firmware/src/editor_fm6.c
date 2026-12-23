@@ -50,6 +50,7 @@ static int ed_fm6_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         if (!rc && a[0] == ED_FM6_TRACK && a[1] < NTRK) {
             uint8_t v[FP_SIZE + 1u];
             fm6_unpack(a + 2, v);                          /* (every value into its range) */
+            patch_kill_now(&trk[a[1]]);                    /* kill sounding voices & FX before loading */
             fm6_set_patch(a[1], v);
             fm6_adopt(a[1]);                               /* the track's own patch now: SLOT OWN (F n if it is that
                                                             * factory patch unchanged); fm6_poll keeps it */
