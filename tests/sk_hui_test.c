@@ -135,6 +135,12 @@ int main(void)
     frame(0);
     bad += (uint32_t)check("DAW in: the pitch bends set faders 0 / 5 (64, 127)",
         h->fader[0] == 64u && h->fader[5] == 127u);
+    sk_hui_ack_dirty();
+    put(pkt2(14u, 0xE8u, 0x7Fu, 0x10u));      /* master fader (ch 8): must not touch strip 0 */
+    put(pkt2(14u, 0xEFu, 0x00u, 0x20u));      /* ch 15: ignored */
+    frame(0);
+    bad += (uint32_t)check("DAW in: master fader 0xE8 (and ch >= 8) does not overwrite strip 0",
+        h->fader[0] == 64u && h->fader[7] == 100u && !h->dirty);
     bad += (uint32_t)check("DAW in: rec / solo / mute / sel 0, play and record armed",
         h->rec[0] && h->solo[0] && h->mute[0] && h->sel[0] && h->playing && h->recording);
     put(pkt2(8u, 0x80u, 0x5Eu, 0u));          /* play released */

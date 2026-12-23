@@ -282,9 +282,11 @@ static void sk_hui_usb_msg(uint32_t pkt)
         return;
     }
     if ((st & 0xF0u) == 0xE0u) {
-        uint32_t ch = st & 7u;
-        sk_hui.fader[ch] = (uint8_t)((d1 | (d2 << 7)) >> 7);
-        sk_hui.dirty = 1;
+        uint32_t ch = st & 0x0Fu;
+        if (ch < 8u) {                                /* ignore master fader (0xE8) and ch >= 8 */
+            sk_hui.fader[ch] = (uint8_t)d2;
+            sk_hui.dirty = 1;
+        }
         return;
     }
     if ((st & 0xF0u) == 0xD0u) {                      /* channel pressure ch 0: (strip << 4) | level */
