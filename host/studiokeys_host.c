@@ -156,6 +156,8 @@ static void sk_hui_enter(void)
 }
 static void sk_live_poll(uint32_t p) { (void)p; }
 static void sk_hui_poll(uint32_t p) { (void)p; }
+static void sk_live_leave(void) {}
+static void sk_hui_leave(void) {}
 static const sk_live_t *sk_live_state(void) { return &sk_live_host; }
 static const sk_hui_t *sk_hui_state(void) { return &sk_hui_host; }
 static void sk_live_ack_dirty(void) { sk_live_host.dirty = 0; }

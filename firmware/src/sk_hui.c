@@ -45,6 +45,10 @@ typedef struct {
 static sk_hui_t sk_hui;
 static uint8_t skh_tc_digit[8];
 static uint8_t skh_fader_was[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+/* held-note trackers, file scope so leaving the surface releases what is still down */
+static int skh_was_play, skh_was_stop, skh_was_rec, skh_was_rew, skh_was_ff;
+static int skh_was_bank_l, skh_was_bank_r;
+static int skh_was_mute[4], skh_was_solo[4], skh_was_recb[4], skh_was_sel[4];
 
 static uint32_t skh_pkt(uint32_t st, uint32_t d1, uint32_t d2)
 {
@@ -158,6 +162,40 @@ static void sk_hui_enter(void)
 {
     sk_hui_reset();
     skh_conn_query();                            /* the MCU announces itself when the surface opens */
+}
+
+/* leaving MCU with a key or pad still down: release what the surface would have sent on key-up */
+static void sk_hui_leave(void)
+{
+    uint32_t i;
+    static const uint32_t notes[7] = {MCU_N_PLAY, MCU_N_STOP, MCU_N_RECORD, MCU_N_REW, MCU_N_FF,
+                                      MCU_N_BANK_L, MCU_N_BANK_R};
+    int *trackers[7] = {&skh_was_play, &skh_was_stop, &skh_was_rec, &skh_was_rew, &skh_was_ff,
+                        &skh_was_bank_l, &skh_was_bank_r};
+    for (i = 0; i < 7u; i++) {
+        if (*trackers[i]) {
+            skh_note(notes[i], 0);
+            *trackers[i] = 0;
+        }
+    }
+    for (i = 0; i < 4u; i++) {
+        if (skh_was_sel[i]) {
+            skh_note(MCU_N_SEL0 + i, 0);
+            skh_was_sel[i] = 0;
+        }
+        if (skh_was_mute[i]) {
+            skh_note(MCU_N_MUTE0 + i, 0);
+            skh_was_mute[i] = 0;
+        }
+        if (skh_was_solo[i]) {
+            skh_note(MCU_N_SOLO0 + i, 0);
+            skh_was_solo[i] = 0;
+        }
+        if (skh_was_recb[i]) {
+            skh_note(MCU_N_REC0 + i, 0);
+            skh_was_recb[i] = 0;
+        }
+    }
 }
 
 /* the LCD: command 0x12, an offset then up to 112 chars, 55 per line (0x00-0x37 upper, 0x38-0x6F lower) */
@@ -310,25 +348,22 @@ static void sk_hui_usb_msg(uint32_t pkt)
 
 static void sk_hui_poll(uint32_t pressed)
 {
-    static int was_play, was_stop, was_rec, was_rew, was_ff;
-    static int was_bank_l, was_bank_r;
-    static int was_mute[4], was_solo[4], was_recb[4], was_sel[4];
     static const uint8_t faddr[4] = {3, 0, 1, 2};
     uint32_t i, e, base, down, xe;
 
     sk_surf_dispatch();
     base = sk_hui.nibble ? 4u : 0u;
 
-    skh_hold(MCU_N_PLAY, (fm1_in.buttons >> panel.btn[B_PLAY]) & 1u, &was_play);
-    skh_hold(MCU_N_STOP, (fm1_in.buttons >> panel.btn[B_SAVE]) & 1u, &was_stop);
-    skh_hold(MCU_N_RECORD, (fm1_in.buttons >> panel.btn[B_REC]) & 1u, &was_rec);
-    skh_hold(MCU_N_REW, (fm1_in.buttons >> panel.btn[B_OCTDN]) & 1u, &was_rew);
-    skh_hold(MCU_N_FF, (fm1_in.buttons >> panel.btn[B_OCTUP]) & 1u, &was_ff);
+    skh_hold(MCU_N_PLAY, (fm1_in.buttons >> panel.btn[B_PLAY]) & 1u, &skh_was_play);
+    skh_hold(MCU_N_STOP, (fm1_in.buttons >> panel.btn[B_SAVE]) & 1u, &skh_was_stop);
+    skh_hold(MCU_N_RECORD, (fm1_in.buttons >> panel.btn[B_REC]) & 1u, &skh_was_rec);
+    skh_hold(MCU_N_REW, (fm1_in.buttons >> panel.btn[B_OCTDN]) & 1u, &skh_was_rew);
+    skh_hold(MCU_N_FF, (fm1_in.buttons >> panel.btn[B_OCTUP]) & 1u, &skh_was_ff);
 
     down = smk_extra_down();
     xe = smk_extra_edges();
-    skh_hold(MCU_N_BANK_L, (down & (1u << MCU_X_LEFT)) != 0, &was_bank_l);
-    skh_hold(MCU_N_BANK_R, (down & (1u << MCU_X_RIGHT)) != 0, &was_bank_r);
+    skh_hold(MCU_N_BANK_L, (down & (1u << MCU_X_LEFT)) != 0, &skh_was_bank_l);
+    skh_hold(MCU_N_BANK_R, (down & (1u << MCU_X_RIGHT)) != 0, &skh_was_bank_r);
 
     if (xe & (1u << MCU_X_FADER)) {
         sk_hui.nibble ^= 1u;
@@ -348,10 +383,10 @@ static void sk_hui_poll(uint32_t pressed)
 
     for (i = 0; i < 4u; i++) {
         uint32_t s = base + i;
-        skh_hold(MCU_N_SEL0 + s, smk_pad_down[i], &was_sel[i]);
-        skh_hold(MCU_N_MUTE0 + s, smk_pad_down[i + 4u], &was_mute[i]);
-        skh_hold(MCU_N_SOLO0 + s, smk_pad_down[i + 8u], &was_solo[i]);
-        skh_hold(MCU_N_REC0 + s, smk_pad_down[i + 12u], &was_recb[i]);
+        skh_hold(MCU_N_SEL0 + s, smk_pad_down[i], &skh_was_sel[i]);
+        skh_hold(MCU_N_MUTE0 + s, smk_pad_down[i + 4u], &skh_was_mute[i]);
+        skh_hold(MCU_N_SOLO0 + s, smk_pad_down[i + 8u], &skh_was_solo[i]);
+        skh_hold(MCU_N_REC0 + s, smk_pad_down[i + 12u], &skh_was_recb[i]);
     }
 
     for (e = 0; e < 8u; e++) {

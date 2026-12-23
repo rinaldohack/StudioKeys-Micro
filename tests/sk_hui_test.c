@@ -326,6 +326,27 @@ int main(void)
             !strcmp(h->tc, "00:00:00:02"));
     }
 
+    /* ---- leaving the surface releases held notes --------------------------- */
+    {
+        clear();
+        skl_pad_down[0] = 1;                    /* sel 0 (strips 5-8 window) */
+        frame(0);
+        clear();
+        sk_hui_leave();
+        bad += (uint32_t)check("leave: a held sel pad sends its note-off (nibble 0: note 0x18)",
+            host_out_n == 1u && host_out[0] == um(8u, 0x80u, 0x18u, 0u));
+        skl_pad_down[0] = 0;
+        clear();
+        sk_hui_leave();
+        bad += (uint32_t)check("leave: a second leave sends nothing", host_out_n == 0u);
+        frame(1u << panel.btn[B_PLAY]);
+        clear();
+        sk_hui_leave();
+        bad += (uint32_t)check("leave: a held PLAY sends its note-off",
+            host_out_n == 1u && host_out[0] == um(8u, 0x80u, MCU_N_PLAY, 0u));
+        frame(0);
+    }
+
     printf("%s\n", bad ? "MCU SURFACE TEST FAILED" : "mcu surface test passed");
     return (int)bad;
 }

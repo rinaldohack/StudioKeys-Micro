@@ -298,6 +298,35 @@ int main(void)
         smk_remote = 0u;
     }
 
+    /* ---- leaving the surface releases held notes --------------------------- */
+    {
+        frame(1u << panel.btn[B_EDIT]);         /* back to Session face: clips */
+        frame(0);
+        clear();
+        skl_pad_down[2] = 1;
+        frame(0);
+        skl_pad_down[2] = 0;
+        host_out_n = 0;                          /* the pad's off is already sent; press another */
+        skl_pad_down[3] = 1;
+        frame(0);
+        clear();
+        sk_live_leave();
+        bad += (uint32_t)check("leave: a held clip pad's note-off is sent on leaving Live",
+            host_out_n == 1u && host_out[0] == skl_pkt(0x80u, SKL_N_PAD0 + 3u, 0u));
+        skl_pad_down[3] = 0;
+        clear();
+        sk_live_leave();
+        bad += (uint32_t)check("leave: a second leave sends nothing (trackers cleared)", host_out_n == 0u);
+        /* a held transport button too */
+        skl_pad_down[3] = 0;
+        frame(1u << panel.btn[B_PLAY]);
+        clear();
+        sk_live_leave();
+        bad += (uint32_t)check("leave: a held PLAY sends its note-off",
+            host_out_n == 1u && host_out[0] == skl_pkt(0x80u, SKL_N_PLAY, 0u));
+        frame(0);                               /* release the button */
+    }
+
     printf("%s\n", bad ? "LIVE SURFACE TEST FAILED" : "live surface test passed");
     return (int)bad;
 }
