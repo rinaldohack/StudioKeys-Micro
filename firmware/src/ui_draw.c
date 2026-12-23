@@ -4,8 +4,8 @@
 /* StudioKEYS Micro UI drawing: the header, the four knob cards, the footer (steps + engine / preset / page)
  * and the frame; the panel between the cards and the footer is ui_graph.c. The layout:
  * flat SURF cards and panels on BG,
- * rounded corners, no rules (MENU > STYLE LINE: no SURF, 1 px rules between the areas instead: draw_rules), colours from the theme tokens only (gfx.c T_*). Type: S (12 px) labels,
- * M (15 px) values and the header, L (28 px) big numerals. A card value too wide for M is set in S;
+ * rounded corners, no rules (MENU > STYLE LINE: no SURF, 1 px rules between the areas instead: draw_rules), colours from the theme tokens only (gfx.c T_*). Type: Plus Jakarta Sans — XS (9 px) compact cards, S (11 px) labels,
+ * M (14 px) values and the header, L (27 px) big numerals. A card value too wide for M is set in S;
  * free text (names, messages) is ellipsised at its size. */
 static void draw_menu(void);
 static int name_on(void);                              /* NAME (ui_name.c) */
