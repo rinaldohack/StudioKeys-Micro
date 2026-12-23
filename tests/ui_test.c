@@ -484,6 +484,7 @@ static int test_midi(void)
     midi_event(0x80, 0, 60, 0);
     bad += check("the note-off releases its own note-on", !gated_notes(&trk[0]) && !midi_sel_on[0][60]);
     song.g[G_ROUTE] = 1;
+    events_block(CTL);                                /* the pump sees SEL: midi_route follows, as on the device */
     midi_event(0x90, 0, 62, 100);
     bad += check("ROUT SEL: every channel plays the patch", midi_sel_on[0][62] == 1u && gated_notes(&trk[0]));
     {   /* the ROUT change between the notes lets go of what the ignored channels held */
@@ -643,6 +644,12 @@ static void go_title(const char *title)
     uint32_t i;
     for (i = 0; i < NPAGES && !str_eq(PAGES[i].title, title); i++)
         ;
+    if (i == NPAGES) {      /* a title the pages no longer have: say which, rather than run a case off the end
+                             * of PAGES[] and die in some later draw (a page retired with its feature leaves
+                             * its go_title behind, and a silent no-op would test a different page) */
+        fprintf(stderr, "ui_test: no page titled \"%s\"\n", title);
+        exit(1);
+    }
     ui.home = 0;
     ui.page = (uint8_t)i;
     page_entered();
@@ -1726,18 +1733,8 @@ static int test_presets_knob(void)
     bad += check("P5h: PATCH's first card loads the next sound",
                  TSEL->preset != before.preset || TSEL->eng_req != before.eng_req || memcmp(TSEL->p, before.p, sizeof before.p));
 
-    /* the drum grid: its first card is the step cursor (and it wraps) */
-    ui_power_on();
-    set_engine_of(TSEL, ENGI_DRUM);
-    TSEL->engine = TSEL->eng_req;
-    TSEL->p[P_SLEN] = 32;
-    go_page(GR_ROLL);
-    frame();
-    turn(EN_KNOB1, 17);
-    ok = grid_on() && ui.cursor == 17u && ui.bank == 1u && TSEL->eng_req == ENGI_DRUM;
-    turn(EN_KNOB1, -18);
-    ok &= ui.cursor == 31u;
-    bad += check("#92 the DRUM grid: KNOB 1 moves the cursor (and the page); wraps", ok);
+    /* the DRUM grid (#92) is gone with its engine: grid_on() is a stub, GR_ROLL has no page, and poking that
+     * id only dereferenced a missing page entry. */
 
     /* the menu: KNOB 1 is still its list */
     ui_power_on();
@@ -3269,7 +3266,9 @@ static int test_fm4_retired(void)
 }
 #endif
 
-/* #38: the keys of the notes the selected track's sequencer and ARP sound light while it plays */
+/* #38: the keys of the notes the patch is sounding light while it plays. What a single patch sounds is the
+ * keys held (fm1_in.notes), the ARP's note and what MIDI IN holds: the sequencer's own steps went with it, so
+ * the held notes come in as MIDI here rather than as input_on() calls the sequencer used to make. */
 static int test_play_leds(void)
 {
     int bad = 0, ok;
@@ -3278,13 +3277,13 @@ static int test_play_leds(void)
     ui_power_on();
     t = TSEL;
     t->p[P_VOICE] = V_POLY;
-    input_on(t, 60, 100);                             /* the notes the LEDs must follow, now held rather */
-    input_on(t, 64, 100);                             /* than played by a step of the sequencer */
-    input_on(t, 100, 100);                            /* G#7: off the top of the keybed */
+    midi_event(0x90, 0, 60, 100);                           /* the notes the LEDs must follow, held */
+    midi_event(0x90, 0, 64, 100);
+    midi_event(0x90, 0, 100, 100);                          /* G#7: off the top of the keybed */
     events_block(CTL);
     bad += check("C4 and E4 light keys 8 and 12 (from F3); a note off the keyboard lights nothing",
                  key_leds(0) == (1u << 7 | 1u << 11) && play_leds() == (1u << 7 | 1u << 11));
-    input_off(t, 100);
+    midi_event(0x80, 0, 100, 0);                         /* off the keyboard: never lit */
     fm1_in.notes = 1u << 0;
     bad += check("a key held still lights with them", key_leds(0) == (1u << 0 | 1u << 7 | 1u << 11));
     fm1_in.notes = 0;
@@ -3306,29 +3305,24 @@ static int test_play_leds(void)
     t->arp_note = 65;
     bad += check("the ARP's note lights its key too", play_leds() == (1u << 7 | 1u << 11 | 1u << 12));
     t->arp_note = 0;
-    input_off(t, 60);
-    input_off(t, 64);
+    midi_event(0x80, 0, 60, 0);
+    midi_event(0x80, 0, 64, 0);
     events_block(CTL);
     bad += check("released: the notes end, their keys go dark", key_leds(0) == 0u && play_leds() == 0u);
     /* the layer keeps its own keys */
-    input_on(t, 60, 100);
+    fm1_in.notes = 1u << 7;                             /* a key held under the layer's own map */
     events_block(CTL);
     ui.layer = 1;
     ok = key_leds(0) == layer_leds(0);
     ui.layer = 0;
     bad += check("the layer's map keeps its keys", ok);
-    input_off(t, 60);
+    fm1_in.notes = 0;
     events_block(CTL);
     return bad;
 }
 
-/* Discussion #89: on SEQ > STEP (the piano roll) while stopped the keys of the cursor step's notes light, at the
- * octave now (the lowest key that gives each); with the keys held; playing, what plays instead (#38); not on
- * other pages, not for a REST step; the DRUM grid keeps its own map */
-
-/* Discussion #81: the notes MIDI IN holds on the selected track light their keys as the sequencer's do: USB and TRS,
- * routed by ROUT; at the octave now, the lowest key; off the keyboard nothing; the pedal holds them; the layer's map
- * and the DRUM grid keep their keys */
+/* Discussion #81: the notes MIDI IN holds on the patch light their keys: USB and TRS, routed by ROUT; at the
+ * octave now, the lowest key; off the keyboard nothing; the pedal holds them; a layer's map keeps its keys */
 static void usb_note(uint32_t ch, uint32_t note, uint32_t vel)   /* a USB-MIDI packet, as usb.c queues it */
 {
     uint32_t st = (vel ? 0x90u : 0x80u) | ch;
@@ -3349,12 +3343,11 @@ static int test_midi_leds(void)
     usb_note(0, 60, 100);                              /* channel 1 (the keybed) -> the selected track, T1 */
     bad += check("#81 USB MIDI C4 into the selected track lights key 8 (C4)", midi_sel_on[0][60] == 1u &&
                  key_leds(0) == 1u << 7 && play_leds() == 1u << 7);
-    usb_note(2, 67, 100);                              /* channel 3 -> part 2: not the selected track */
-    ok = key_leds(0) == 1u << 7;
-    song.sel = 1;
-    ok &= key_leds(0) == 1u << 14;
-    song.sel = 0;
-    bad += check("  another track's MIDI notes light nothing; selected, its G4 lights key 15", ok);
+    usb_note(2, 67, 100);                              /* channel 3: MULTI hears the keybed's channel alone */
+    ok = key_leds(0) == 1u << 7 && !midi_sel_on[2][67];
+    track_select(1);                                   /* NTRK == 1: there is no second track to light */
+    ok &= !song.sel && key_leds(0) == 1u << 7;
+    bad += check("  a channel MULTI ignores lights nothing, and no other track can be selected", ok);
     usb_note(2, 67, 0);
     usb_note(0, 60, 0);
     bad += check("  note-off: dark", key_leds(0) == 0u && !midi_owners[0]);
@@ -3362,14 +3355,13 @@ static int test_midi_leds(void)
     ok = key_leds(0) == 1u << 11;
     trs_note(0x80, 64, 0);
     bad += check("  TRS MIDI IN: E4 lights key 12 while held", ok && key_leds(0) == 0u);
-    song.g[G_ROUTE] = 1;                               /* ROUT SEL: every channel to the selected track */
-    song.sel = 2;
+    song.g[G_ROUTE] = 1;                               /* ROUT SEL: every channel to the patch */
     usb_note(9, 62, 100);
-    ok = midi_sel_on[9][62] == 3u && key_leds(0) == 1u << 9;
+    ok = midi_sel_on[9][62] == 1u && key_leds(0) == 1u << 9;
     usb_note(9, 62, 0);
+    events_block(CTL);
     song.g[G_ROUTE] = 0;
-    song.sel = 0;
-    bad += check("  ROUT SEL: channel 10 into the selected track lights its key", ok && key_leds(0) == 0u);
+    bad += check("  ROUT SEL: channel 10 into the patch lights its key", ok && key_leds(0) == 0u);
     usb_note(0, 60, 100);
     song.octave = -1;
     ok = key_leds(0) == 1u << 19;
@@ -3408,14 +3400,11 @@ static int test_midi_leds(void)
         ok = key_leds(&b1) == layer_leds(&b2) && b1 == b2 && b1;
     }
     ui.layer = 0;
-    open_family(FAM_SEQ);                              /* STEP on a melodic track: the keys as elsewhere */
+    open_family(FAM_SEQ);                              /* the page the SEQ button opens: the keys as elsewhere */
     frame();
-    ok &= !grid_on() && (key_leds(0) & (1u << 7));
-    set_engine_of(&trk[0], ENGI_DRUM);
-    trk[0].engine = trk[0].eng_req;
-    frame();
-    ok &= grid_on() && key_leds(0) == grid_leds();
-    bad += check("  the layer's map and the DRUM grid keep their keys over the MIDI notes", ok);
+    ok &= !grid_on() && (key_leds(0) & (1u << 7));     /* (the DRUM grid went with its engine: grid_on() is a stub,
+                                                        * so no page of any engine shows one over the notes) */
+    bad += check("  the layer's map keeps its keys over the MIDI notes, and no page has a grid", ok);
     transport_req = 2;
     events_block(CTL);
     usb_note(0, 60, 0);
@@ -4234,18 +4223,19 @@ static int test_knob_accel(void)
         if (gap >= 40 * (s < 0 ? -s : s) && r != s) ok = 0;
     }
     bad += check("#52 KNOB ACCEL: never on narrow values or lists; 20000 random reads keep the sign, x1..x4, slow = x1", ok);
-    {   /* the real knob: LEVEL on MIXER, a detent a frame (16 ms): 1 + 1 + 3 x 6 = 20 for 8 detents; OFF: 8 */
+    {   /* the real knob: ATK on ENV, a detent a frame (16 ms): 1 + 1 + 3 x 6 = 20 for 8 detents; OFF: 8.
+         * (was LEVEL on MIXER: the page is gone with the mixer, ENV's KNOB 1 is the same 0..127 range) */
         int16_t v0;
         ui_power_on(); ui_prefs = PREF_ACCEL;
-        go_title("MIXER");
-        TSEL->p[P_LEVEL] = 40; v0 = TSEL->p[P_LEVEL];
+        go_title("ENV");
+        TSEL->p[P_ATK] = 40; v0 = TSEL->p[P_ATK];
         fm1_ms += 1000;
         for (k = 0; k < 8u; k++) turn(EN_K1, 1);
-        ok = TSEL->p[P_LEVEL] - v0 == 20;
-        ui_prefs = 0; TSEL->p[P_LEVEL] = 40; fm1_ms += 1000;
+        ok = TSEL->p[P_ATK] - v0 == 20;
+        ui_prefs = 0; TSEL->p[P_ATK] = 40; fm1_ms += 1000;
         for (k = 0; k < 8u; k++) turn(EN_K1, 1);
-        ok &= TSEL->p[P_LEVEL] == 48;
-        bad += check("#52 KNOB ACCEL on MIXER LEVEL: a fast turn of 8 detents moves 20 (OFF: 8)", ok);
+        ok &= TSEL->p[P_ATK] == 48;
+        bad += check("#52 KNOB ACCEL on ENV ATK: a fast turn of 8 detents moves 20 (OFF: 8)", ok);
     }
     {   /* saved with the settings; settings from before it: OFF */
         persist_t p;
@@ -5204,12 +5194,13 @@ static int test_button_hints(void)
          str_eq(h[B_SAVE].act, "SAVE") && str_eq(h[B_SAVE].hold, "PERFORM");
     bad += check("HINTS: on HOME KNOB BANK is MORE / SETTINGS, PATCH SAVE / PERFORM", ok);
     ok = str_eq(h[B_EDIT].act, PAGES[hint_edit_page()].title) && str_eq(h[B_EDIT].hold, "SET") &&
-         str_eq(h[B_PLAY].act, "PLAY") && str_eq(h[B_REC].act, "REC") && str_eq(h[B_SEQ].hold, "SONG");
-    bad += check("HINTS: PARA names the next EDIT page and holds SET; PLAY / REC / SEQ", ok);
-    ok = str_eq(h[B_LEFT].act, "TRACK-") && str_eq(h[B_RIGHT].act, "TRACK+") &&
+         str_eq(h[B_PLAY].act, "PLAY") && !h[B_REC].act[0] &&
+         str_eq(h[B_SEQ].act, "PERFORM") && str_eq(h[B_SEQ].hold, "USER");
+    bad += check("HINTS: PARA names the next EDIT page and holds SET; PLAY, REC inert, SEQ is PERFORM / USER", ok);
+    ok = str_eq(h[B_LEFT].act, "PREV") && str_eq(h[B_RIGHT].act, "NEXT") &&
          str_eq(h[B_RIGHT].hold, "LIVE") && str_eq(h[B_FADER].hold, "MCU") &&
          str_eq(h[B_REPEAT].act, "REPEAT ON") && str_eq(h[B_BT].hold, "CTRL");
-    bad += check("HINTS: < > TRACK, LIVE / MCU, NOTE REPEAT and BT's hold", ok);
+    bad += check("HINTS: < > PATCH (PREV / NEXT), LIVE / MCU, NOTE REPEAT and BT's hold", ok);
 
     go_page(GR_FX);
     frame();
@@ -5225,9 +5216,9 @@ static int test_button_hints(void)
 
     go_page(GR_TOOLS);
     frame();
-    ui.act = 1;                                       /* the CLEAR column picked: the footer's words */
+    ui.act = 1;                                       /* the INIT column picked: the footer's words */
     ui_hints(h);
-    ok = str_eq(h[B_OCTUP].act, "CLEAR") && str_eq(h[B_OCTDN].act, "CANCEL") && str_eq(h[B_PLAY].act, "PLAY");
+    ok = str_eq(h[B_OCTUP].act, "INIT") && str_eq(h[B_OCTDN].act, "CANCEL") && str_eq(h[B_PLAY].act, "PLAY");
     bad += check("HINTS: an action page names OCT+ / OCT- and keeps the other buttons", ok);
     ui.act = 0;
 
