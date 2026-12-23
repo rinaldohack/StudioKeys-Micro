@@ -168,25 +168,28 @@ int main()
     chk("rolling the fader back restores it", sk_host_state_sig() == s0);
   }
 
-  /* 2d2. the four caps map to T1..T4 and are independent: moving T4 must leave T1's cap alone.
-   * This is what used to go stale when a preset load or the CFW's fader scan moved the level. */
+  /* 2d2. the desk still has four cap positions, but one patch has one level: every cap follows it,
+   * and an edit moves all four together. This is what used to go stale when a preset load or the
+   * CFW's fader scan moved the level. */
   {
-    sk_host_select_track(3);
+    sk_host_select_track(3);                    /* (a selection cannot leave the one patch) */
     sk_host_param_info info{};
     float b0 = -1.f, b3 = -1.f;
-    const int old = sk_host_trk_param(3, skdesk::kP_LEVEL);
+    const int old = sk_host_trk_param(0, skdesk::kP_LEVEL);
     if (sk_host_get_param_info(skdesk::kP_LEVEL, &info) && info.max > info.min &&
         sk_host_fader_norm(0, &b0) == 1 && sk_host_fader_norm(3, &b3) == 1) {
       const int target = old > (info.min + info.max) / 2 ? info.min : info.max;
-      sk_host_set_trk_param(3, skdesk::kP_LEVEL, target);
+      chk("every cap reads the patch's level", std::fabs(b0 - b3) < 1e-6f &&
+            sk_host_selected_track() == 0u);
+      sk_host_set_trk_param(0, skdesk::kP_LEVEL, target);
       float a0 = -1.f, a3 = -1.f;
-      chk("each fader cap follows its own track",
+      chk("an edit moves all four caps at once",
           sk_host_fader_norm(3, &a3) == 1 && sk_host_fader_norm(0, &a0) == 1 &&
               std::fabs(a3 - (target == info.min ? 0.f : 1.f)) < 0.01f &&
-              std::fabs(a0 - b0) < 1e-6f);
-      sk_host_set_trk_param(3, skdesk::kP_LEVEL, old);
+              std::fabs(a0 - a3) < 1e-6f);
+      sk_host_set_trk_param(0, skdesk::kP_LEVEL, old);
       sk_host_select_track(0);
-      chk("restoring T4 leaves the signature alone", sk_host_state_sig() == s0);
+      chk("restoring the level leaves the signature alone", sk_host_state_sig() == s0);
     } else
       chk("the LEVEL descriptors resolve", 0);
   }
@@ -257,22 +260,18 @@ int main()
     chk("rolling the settings back restores it", sk_host_state_sig() == s0);
   }
 
-  /* 2h. the split (a hold-button edit, not a track param). The split needs two different parts,
-   * so arm it on T1/T2 first. */
+  /* 2h. the split: retired with the second part a key range would need, so it reads as off, refuses
+   * a write, and the signature — which still hashes it — must not twitch. */
   {
-    int32_t note = 0, lo = 0, hi = 0;
+    int32_t note = 7, lo = 7, hi = 7;
     sk_host_split_get(&note, &lo, &hi);
+    chk("the split reads off", !note && !lo && !hi);
     sk_host_split_set(60, 0, 1);
-    const uint32_t armed = sk_host_state_sig();
-    chk("arming the split moves it", armed != s0);
-    sk_host_split_set(59, 0, 1);
-    chk("the split note moves it", sk_host_state_sig() != armed);
-    sk_host_split_set(0, lo, hi);
-    chk("disarming the split restores it", sk_host_state_sig() == s0);
-    sk_host_split_set(0, 1, 0);
-    chk("the split floor moves it", sk_host_state_sig() != s0);
-    sk_host_split_set(note, lo, hi);
-    chk("rolling the floor back restores it", sk_host_state_sig() == s0);
+    chk("arming a split does nothing", sk_host_state_sig() == s0);
+    sk_host_split_set(59, 1, 0);
+    chk("  nor does a note or floor edit", sk_host_state_sig() == s0);
+    sk_host_split_get(&note, &lo, &hi);
+    chk("  and it still reads off", !note && !lo && !hi);
   }
 
   /* 2i. an FM6 voice byte (the preset page writes these behind the param array's back). adopt()
