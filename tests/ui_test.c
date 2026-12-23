@@ -165,7 +165,6 @@ static void ui_power_on(void)
     perf_kill = 0;
     perf_mask = 1u << panel.btn[B_FX];                  /* (ui_input sets them every frame) */
     kb_mask = layer_bits();
-    perf_solo = 0;
     memset(&lys, 0, sizeof lys);
     perf_k[0] = perf_k[1] = perf_k[2] = perf_k[3] = 0;
     settings_hold = HOLD_DEF;
@@ -2093,8 +2092,8 @@ static int test_layer(void)
     }
     ui_power_on(); hold(B_HOME);
     ok = ui.menu == 1; hold(B_HOME); ok &= !ui.menu;
-    go_home(); hold(B_SEQ); ok &= cur_page()->graph == GR_SONG;
-    bad += check("HOME (menu) and SEQ (SONG) holds of 0.7 s unchanged", ok);
+    go_home(); hold(B_SEQ); ok &= cur_page()->graph == GR_USER;   /* (SONG went with the sequencer: USER) */
+    bad += check("HOME (menu) and SEQ (the user presets) holds of 0.7 s unchanged", ok);
     /* no layer in the menu or a dialog: FX + a key is a note */
     ui_power_on(); hold(B_HOME);
     btn_down(B_FX); frame(); key_down(white(3)); frame();
@@ -2412,8 +2411,7 @@ static int test_sample_alert(void)
     char b[48];
     ui_power_on();
     frames(100);
-    bad += check("missing sample: the power-on sounds have their samples (no alert)", !snd_missing(&trk[0], &i) &&
-                 !snd_missing(&trk[1], &i) && !snd_missing(&trk[2], &i) && !snd_missing(&trk[3], &i) &&
+    bad += check("missing sample: the power-on patch has its samples (no alert)", !snd_missing(&trk[0], &i) &&
                  !str_eq(ui.msg, nf));
     set_engine_of(TSEL, ENGI_SAMPLE);
     TSEL->p[P_E0] = (int16_t)(SMP_NSETS + 1u);      /* SET USR2: empty */
@@ -2512,34 +2510,28 @@ static int test_quick_layers(void)
                      settings_import(&p, sizeof p) && layer_seen == 0x1Cu);
     }
 
-    /* GLO: mutes latch (lit = sounding), SOLO while held, UNMUTE ALL, TAP, levels, OCT- */
+    /* GLO: TAP, levels, OCT-. Its mutes and its solo went with the mixer (only the FX layer's black key 1 mutes the
+     * patch, held only, never P_MUTE): its map is TAP alone, so every other key of it is inert and dark. */
     ui_power_on();
     usb.config = 1; mo = mo_w;
     lay_combo(B_GLO, black(1));
-    ok = trk[1].p[P_MUTE] == 1 && ui.layer == LAYER_GLO && !gates() && mo_w == mo;
+    ok = !trk[0].p[P_MUTE] && ui.layer == LAYER_GLO && !gates() && mo_w == mo;
     a = leds_at(0); b2 = leds_at(250);
-    ok &= ((a & b2) >> black(0)) & 1u && !(((a | b2) >> black(1)) & 1u);           /* T1 sounding lit, T2 muted dark */
-    ok &= ((a ^ b2) >> white(0)) & 1u && ((a ^ b2) >> white(7)) & 1u && !(((a | b2) >> white(5)) & 1u);
+    ok &= !(((a | b2) >> black(0)) & 1u) && !(((a | b2) >> black(1)) & 1u);       /* no mute lamps left */
+    ok &= !(((a | b2) >> white(0)) & 1u) && ((a ^ b2) >> white(7)) & 1u && !(((a | b2) >> white(5)) & 1u);
     key_up(black(1)); btn_up(B_GLO); frame();
-    bad += check("GLO + black key 2: T2 MUTE latched (SET), silent, no MIDI; LEDs: sounding lit, muted dark", ok &&
-                 trk[1].p[P_MUTE] == 1 && !ui.layer);
-    lay_combo(B_GLO, black(1)); key_up(black(1)); frame();
-    key_down(white(4)); key_up(white(4)); frame();
-    lay_combo(B_GLO, black(2)); key_up(black(2)); frame();
-    ok = trk[1].p[P_MUTE] == 0 && trk[2].p[P_MUTE] == 1;
-    key_down(white(4)); frame(); key_up(white(4)); frame();
-    btn_up(B_GLO); frame();
-    bad += check("  again: unmuted; C4: UNMUTE ALL", ok && !trk[2].p[P_MUTE] && !trk[1].p[P_MUTE]);
+    bad += check("GLO + a black key: dark, silent, nothing to mute; LEDs: only F4's TAP breathes", ok &&
+                 !trk[0].p[P_MUTE] && !ui.layer);
     lay_combo(B_GLO, white(2));
     perf_begin(CTL);
-    ok = perf_solo == 4u && ((perf_act >> PF_M1) & 15u) == 0xBu;   /* T3 solo: T1 T2 T4 muted */
+    ok = !gates() && !((perf_act >> PF_M1) & ((1u << NTRK) - 1u));
     btn_up(B_GLO); frame();
     perf_begin(CTL);
-    ok &= perf_solo == 4u && ui.layer == LAYER_GLO;                 /* GLO let go first: the solo stays with its key */
+    ok &= ui.layer == LAYER_GLO && !gates();                                      /* let go of GLO first */
     key_up(white(2)); frame();
     perf_begin(CTL);
-    bad += check("GLO + A3 held: SOLO T3 (the others muted), lasts while the key is held, not P_MUTE",
-                 ok && !perf_solo && !((perf_act >> PF_M1) & 15u) && !trk[0].p[P_MUTE] && !ui.layer);
+    bad += check("GLO + A3 held: no note and no mute of the patch, and none after the layer closes",
+                 ok && !((perf_act >> PF_M1) & ((1u << NTRK) - 1u)) && !trk[0].p[P_MUTE] && !ui.layer);
     song.g[G_BPM] = 100;
     btn_down(B_GLO); frame();
     for (i = 0; i < 3u; i++) { key_down(white(7)); frame(); key_up(white(7)); frames(480); }
@@ -2551,17 +2543,21 @@ static int test_quick_layers(void)
     btn_up(B_GLO); frame(); song.g[G_CLOCK] = 0;
     bad += check("GLO + F4 x3 at 0.5 s: TAP 120 BPM; with CLK EXT: dimmed, it says why", ok);
     {
-        int16_t l2 = trk[2].p[P_LEVEL], atk = TSEL->p[P_ATK];
+        int16_t dly = 40, atk = TSEL->p[P_ATK];
         go_title("ENV");
+        TSEL->p[P_DLY] = dly;
+        int16_t bpm = song.g[G_BPM];
         btn_down(B_GLO); frame();
         turn(EN_K3, -10);
-        ok = trk[2].p[P_LEVEL] == l2 - 10 && TSEL->p[P_ATK] == atk && ui.layer == LAYER_GLO;
+        ok = TSEL->p[P_DLY] == dly - 10 && TSEL->p[P_ATK] == atk && ui.layer == LAYER_GLO;
+        song.g[G_BPM] = bpm + 7;
         key_down(black(0)); frame(); key_up(black(0)); frame();
-        ok &= trk[0].p[P_MUTE] == 1 && song.octave == 0;
+        ok &= !trk[0].p[P_MUTE] && song.octave == 0;                 /* no mute, no octave in a SET layer's keys */
         oct_back();
-        ok &= trk[2].p[P_LEVEL] == l2 && !trk[0].p[P_MUTE] && song.octave == 0 && ui.layer == LAYER_GLO;
+        ok &= TSEL->p[P_DLY] == dly && song.g[G_BPM] == bpm && !trk[0].p[P_MUTE] && song.octave == 0 &&
+              ui.layer == LAYER_GLO;
         btn_up(B_GLO); frame();
-        bad += check("GLO KNOB 3: T3 LEVEL from any page; OCT-: mutes and levels as it opened, no octave", ok &&
+        bad += check("GLO KNOB 3: the patch's DLY from any page; OCT-: tone and BPM as it opened, no octave", ok &&
                      str_eq(cur_page()->title, "ENV"));
     }
     song.playing = 1; transport_req = 0;
@@ -2706,7 +2702,7 @@ static int test_quick_layers(void)
     /* one layer at a time: a second layer button is ignored, its keys stay notes after */
     ui_power_on();
     btn_down(B_GLO); frame(); btn_down(B_EDIT); frame(); key_down(white(1)); frame();
-    ok = ui.layer == LAYER_GLO && TSEL->eng_req == trk[0].eng_req && perf_solo == 2u;
+    ok = ui.layer == LAYER_GLO && TSEL->eng_req == trk[0].eng_req && !gates();   /* the map owns the key: no note */
     key_up(white(1)); btn_up(B_GLO); frame();
     key_down(white(1)); frame();
     ok &= gates() > 0 && !ui.layer;
@@ -2735,57 +2731,55 @@ static int test_bughunt_ui(void)
     ok = ui.confirm == CF_OVR_USER && !transport_req;
     press(B_OCTUP);
     bad += check("REC in the OVERWRITE? dialog does nothing; OCT+ then opens NAME", ok && name_on());
-    {   /* 2: UNDO of a sound load on an FM6 track: the track's own (edited) patch, not PTCH's factory one */
+    {   /* 2: UNDO of a sound load on the FM6 patch: its own (edited) patch, not PTCH's factory one */
         uint8_t mine[FP_SIZE + 1u], next[FP_SIZE + 1u];
         ui_power_on();
-        track_select(1); frame();
         undo_depth++; set_engine_of(TSEL, ENGI_FM6); undo_depth--;   /* (no undo copy of this) */
         frame();
-        memcpy(mine, fm6_patch[1], sizeof mine);
+        memcpy(mine, fm6_patch[0], sizeof mine);
         mine[0] ^= 0x15; mine[5] ^= 0x22; mine[40] ^= 0x07;   /* an edited patch (the editor, a project) */
-        fm6_set_patch(1, mine);
-        memcpy(mine, fm6_patch[1], FP_SIZE);
+        fm6_set_patch(0, mine);
+        memcpy(mine, fm6_patch[0], FP_SIZE);
         ui.home = 0;                                    /* PRESETS browses off HOME */
-        preset_turn( 1);
-        memcpy(next, fm6_patch[1], FP_SIZE);
+        preset_turn(1);
+        memcpy(next, fm6_patch[0], FP_SIZE);
         hold_save_undo();                                   /* UNDO */
         frame();
-        ok = TSEL->eng_req == ENGI_FM6 && !memcmp(mine, fm6_patch[1], FP_SIZE);
+        ok = TSEL->eng_req == ENGI_FM6 && !memcmp(mine, fm6_patch[0], FP_SIZE);
         hold_save_undo();                                   /* REDO */
         frame();
-        bad += check("UNDO of a sound load on FM6: the track's edited patch back; REDO: the load's",
-                     ok && memcmp(mine, next, FP_SIZE) && !memcmp(next, fm6_patch[1], FP_SIZE));
+        bad += check("UNDO of a sound load on FM6: the patch's edited values back; REDO: the load's",
+                     ok && memcmp(mine, next, FP_SIZE) && !memcmp(next, fm6_patch[0], FP_SIZE));
         hold_save_undo(); frame();                          /* (the edited patch again) */
         btn_down(B_EDIT); frames(500);                  /* EDIT layer: another engine, then OCT- */
         turn(EN_K1, 1);
         ok = ui.layer == LAYER_EDIT && TSEL->eng_req != ENGI_FM6;
         oct_back();
         btn_up(B_EDIT); frame();
-        bad += check("  the EDIT layer's OCT- after an engine pick: FM6 with the track's edited patch",
-                     ok && TSEL->eng_req == ENGI_FM6 && !memcmp(mine, fm6_patch[1], FP_SIZE));
+        bad += check("  the EDIT layer's OCT- after an engine pick: FM6 with the patch's edited values",
+                     ok && TSEL->eng_req == ENGI_FM6 && !memcmp(mine, fm6_patch[0], FP_SIZE));
     }
     {   /* 2b: a patch the editor sends between two preset loads is a new starting point: UNDO brings it back */
         uint8_t ed[FP_SIZE + 1u];
         ui_power_on();
-        track_select(1); frame();
         undo_depth++; set_engine_of(TSEL, ENGI_FM6); undo_depth--;
         frame();
-        preset_turn( 1); frame();                    /* load 1 */
-        memcpy(ed, fm6_patch[1], sizeof ed);
+        preset_turn(1); frame();                        /* load 1 */
+        memcpy(ed, fm6_patch[0], sizeof ed);
         ed[0] ^= 0x15; ed[40] ^= 0x07;
-        fm6_set_patch(1, ed);                           /* the editor's FM6_PUT */
-        memcpy(ed, fm6_patch[1], FP_SIZE);
-        preset_turn( 1); frame();                    /* load 2 */
+        fm6_set_patch(0, ed);                           /* the editor's FM6_PUT */
+        memcpy(ed, fm6_patch[0], FP_SIZE);
+        preset_turn(1); frame();                        /* load 2 */
         hold_save_undo(); frame();                          /* UNDO */
         bad += check("UNDO after load, editor patch, load: the editor's patch back",
-                     !memcmp(ed, fm6_patch[1], FP_SIZE));
+                     !memcmp(ed, fm6_patch[0], FP_SIZE));
     }
     {   /* the ARP button flashes on the beat while an ARP plays (the bar's first beat longer); dark otherwise */
         uint32_t q, b, r[5];
         ui_power_on(); frame();
         b = beat_samples();
         r[0] = arp_led();                               /* no ARP playing */
-        trk[2].p[P_AMODE] = 1; trk[2].nheld = 1; trk[2].held[0] = 60;
+        TSEL->p[P_AMODE] = 1; TSEL->nheld = 1; TSEL->held[0] = 60;
         beat_n = 1; beat_pos = 0; r[1] = arp_led();
         beat_pos = b / 3u; r[2] = arp_led();
         beat_n = 0; r[3] = arp_led();
@@ -2794,7 +2788,7 @@ static int test_bughunt_ui(void)
                      r[0] == 2u && r[1] == 1u && r[2] == 0u && r[3] == 1u && r[4] == 0u);
         for (q = 0; q < 4u * b / 128u + 4u; q++) events_block(128);
         bad += check("  the beat counter runs (a bar of blocks wraps the beat of the bar)", beat_n < 4u && beat_pos < b);
-        trk[2].p[P_AMODE] = 0; trk[2].nheld = 0;
+        TSEL->p[P_AMODE] = 0; TSEL->nheld = 0;
     }
     /* 3: USER ERASE asks first (ERASE U02?): OCT- keeps the preset, OCT+ erases it */
     ui_power_on();
@@ -2815,25 +2809,25 @@ static int test_bughunt_ui(void)
                  ok && !ui.confirm && !up_used(1));
     turn(EN_K1 + 2, 1); press(B_OCTUP);
     bad += check("  an empty slot: no dialog, EMPTY SLOT", !ui.confirm && msg_is("EMPTY SLOT"));
-    {   /* 5: the > key does nothing while a layer's button is held; after it, the track again */
+    {   /* 5: the > key does nothing while a layer's button is held, and there is no second patch to select after it */
         int16_t r0;
         ui_power_on();
         r0 = trk[0].p[P_ROOT];
         btn_down(B_SCL); frames(500);
         tap_extra(SMK_X_RIGHT);
-        ok = ui.layer == LAYER_SCL && song.sel == 0u;
-        key_down(white(1)); frame(); key_up(white(1)); frame();   /* ROOT on T1 */
+        ok = ui.layer == LAYER_SCL && !song.sel;
+        key_down(white(1)); frame(); key_up(white(1)); frame();   /* ROOT on the patch */
         ok &= trk[0].p[P_ROOT] != r0;
         oct_back();
         ok &= trk[0].p[P_ROOT] == r0;
         btn_up(B_SCL); frame();
         btn_down(B_EDIT); tap_extra(SMK_X_RIGHT);        /* armed, not open yet: ignored too */
-        ok &= song.sel == 0u;
+        ok &= !song.sel;
         btn_up(B_EDIT); frame();
-        ui.home = 0;                                    /* HOME's encoders are the sound, not the track */
+        ui.home = 0;                                    /* off HOME, the layer closed: still the one patch */
         tap_extra(SMK_X_RIGHT);
-        bad += check("the > key ignored with a layer's button held (OCT- puts back all); then T2",
-                     ok && song.sel == 1u);
+        bad += check("the > key ignored with a layer's button held (OCT- puts the root back); one patch to select",
+                     ok && !song.sel);
     }
     /* 6: TOOLS: each column its own ready check; nothing to do says so (not STOP TO EDIT) */
     /* 7: REC in a layer: it arms nothing and starts no transport, and it neither closes the
@@ -3149,9 +3143,9 @@ static int test_fm6_charts(void)
 }
 
 #if !SKM_FM4
-/* DIGITAL retired (src/fm4_convert.c): engine 1 is on no track and in no list; its sounds arrive as FM6 with a patch
- * of their own: a user preset of it, its preset numbers (set_engine_of / apply_preset_to), a track that got engine 1
- * any other way (the main loop's net); the favourites of its presets move to FM6's; the power-on pad is FM6 PAD */
+/* DIGITAL retired (src/fm4_convert.c): engine 1 is on no patch and in no list; its sounds arrive as FM6 with a patch
+ * of their own: a user preset of it, its preset numbers (set_engine_of / apply_preset_to), a patch that got engine 1
+ * any other way (the main loop's net); the favourites of its presets move to FM6's; the power-on patch is ANALOG ACID */
 static int test_fm4_retired(void)
 {
     int bad = 0, ok = 1;
@@ -3159,8 +3153,9 @@ static int test_fm4_retired(void)
     int16_t p[P_COUNT];
     uint8_t v[FP_SIZE + 1u];
     ui_power_on();
-    bad += check("power-on: track 2 is FM6 PAD (TRK_DEF, was DIGITAL PAD)", trk[1].eng_req == ENGI_FM6 &&
-                 str_eq(ENGINES[ENGI_FM6]->presets[trk[1].preset].name, "PAD"));
+    bad += check("power-on: the one patch is ANALOG ACID (TRK_DEF's only row), never DIGITAL",
+                 trk[0].eng_req == 0u && trk[0].preset == 4u &&
+                 str_eq(ENGINES[0]->presets[trk[0].preset].name, "ACID"));
     preset_all_pos(&total);
     for (i = 0; i < total; i++) {
         e = preset_all_at(i, &k);
@@ -3245,12 +3240,12 @@ static int test_fm4_retired(void)
     bad += check("a DIGITAL preset number (apply_preset_to): its sound converted (BELL)",
                  TSEL->eng_req == ENGI_FM6 && TSEL->preset == 1u && !memcmp(fm6_patch[song.sel] + FP_NAME, "BELL", 4));
     for (i = 0; i < P_COUNT; i++)
-        trk[2].p[i] = param_desc_of(ENGI_DIGITAL, i)->def;
-    fm4_preset_values(trk[2].p, 2);
-    trk[2].eng_req = ENGI_DIGITAL;
+        trk[0].p[i] = param_desc_of(ENGI_DIGITAL, i)->def;
+    fm4_preset_values(trk[0].p, 2);
+    trk[0].eng_req = ENGI_DIGITAL;                      /* (the one patch, left there by no converting path) */
     frame();
-    bad += check("a track left on engine 1 any other way: the main loop converts it (BASS -> FM BASS)",
-                 trk[2].eng_req == ENGI_FM6 && trk[2].preset == 2u);
+    bad += check("a patch left on engine 1 any other way: the main loop converts it (BASS -> FM BASS)",
+                 trk[0].eng_req == ENGI_FM6 && trk[0].preset == 2u);
     {   /* favourites of DIGITAL presets (settings PER4) -> the FM6 presets that cover them */
         persist_t pe;
         memset(&pe, 0, sizeof pe);
@@ -3466,7 +3461,7 @@ static int test_breath(void)
                 key_down(hk); frame();
                 okl &= ui.layer == LL[i];
                 want_lit = layer_leds(&want_br);
-                held = LL[i] == LAYER_FX || LL[i] == LAYER_GLO;  /* (HOLD keys: lit while held) */
+                held = LL[i] == LAYER_FX;               /* (only FX's keys are lit while held: GLO's are inert now) */
                 for (t = 0; t < 8u; t++) {                  /* 0 .. 1.75 s: the same picture */
                     fm1_ms += 250u;
                     ui_leds();
@@ -3606,7 +3601,8 @@ static int lk_same(uint32_t l)                      /* nothing changed but the l
     uint32_t i, j;
     for (i = 0; i < NTRK; i++)
         for (j = 0; j < P_COUNT; j++) {
-            int own = (l == LAYER_GLO && j == P_LEVEL) ||
+            int own = (l == LAYER_GLO && i == 0u &&
+                       (j == P_LEVEL || j == P_PAN || j == P_DLY || j == P_REV)) ||  /* (the patch's tone, not the mixer's strips) */
                       (l == LAYER_SCL && i == 0u && (j == P_ROOT || j == P_SCALE || j == P_CHRD || j == P_VOIC)) ||
                       (l == LAYER_EDIT && i == 0u && (j < P_AMODE || j > P_AORDER));   /* (a load keeps the ARP) */
             if (lk_p[i][j] != trk[i].p[j] && !own)
@@ -3691,6 +3687,8 @@ typedef struct {
 } rc_state_t;
 static uint32_t rc_snd(const track_t *t) { return t->eng_req | (uint32_t)t->preset << 8 | (uint32_t)t->user << 16; }
 static uint32_t rc_snd0;
+static uint8_t rc_pid;                        /* rc_run: GLO's tone param (ui_layer.c GLO_P) .. */
+static int32_t rc_d;                          /* .. and the direction with room to turn in */
 static void rc_take(rc_state_t *st)
 {
     uint32_t i;
@@ -3716,10 +3714,18 @@ static void rc_enc(uint32_t role, int32_t s, int late)
  * the detents come after the reads. a: the state with the layer open, b: after it closed */
 static void rc_run(uint32_t lb, uint32_t mode, uint32_t k, uint32_t pg, int late, rc_state_t *a, rc_state_t *b)
 {
-    int32_t d = (lb == B_GLO || (lb == B_FX && k == 3u)) ? -1 : 1;   /* (GLO LEVEL, FX DEPTH: room to move) */
+    int32_t d;
     uint32_t i;
     ui_power_on();
     if (pg < NPAGES) { ui.home = 0; ui.page = (uint8_t)pg; page_entered(); }
+    if (lb == B_GLO) {                            /* KNOB 1..4: the patch's LEVEL / PAN / DLY / REV (ui_layer.c) */
+        static const uint8_t GLO_P[4] = {P_LEVEL, P_PAN, P_DLY, P_REV};
+        rc_pid = GLO_P[k];
+        d = rc_d = TSEL->p[rc_pid] > TP[rc_pid].min ? -1 : 1;    /* (DLY / REV start at 0: turn up instead) */
+    } else {
+        rc_pid = 0;
+        d = rc_d = (lb == B_FX && k == 3u) ? -1 : 1;   /* (FX DEPTH: its sign flips, so room is to the left) */
+    }
     frames(64);
     lk_snap();
     rc_snd0 = rc_snd(TSEL);
@@ -3777,8 +3783,8 @@ static int test_layer_knob_race(void)
                          !perf_k[0] && !perf_k[1] && !perf_k[2] && !perf_k[3];
                     if (LL[l] == LAYER_FX)                  /* the layer's own control moved */
                         ok &= a1.k[k] == 3;
-                    else if (LL[l] == LAYER_GLO)
-                        ok &= a1.p[k][P_LEVEL] == lk_p[k][P_LEVEL] - 3;
+                    else if (LL[l] == LAYER_GLO)          /* (ui_layer.c GLO_P: one patch's tone, not a track's level) */
+                        ok &= a1.p[0][rc_pid] == lk_p[0][rc_pid] + 3 * rc_d;
                     else if (LL[l] == LAYER_SCL)
                         ok &= a1.p[0][LY_SCL.id[k]] != lk_p[0][LY_SCL.id[k]];
                     else if (k < 2u)                        /* (EDIT KNOB 3 FAV: a mark, KNOB 4 nothing) */
@@ -3793,7 +3799,7 @@ static int test_layer_knob_race(void)
                 }
     bad += check("#102 FX GLO SCL EDIT (held, combo, locked) x KNOB 1..4, detents counted mid-pass: the layer's only",
                  !fails && runs > 400u);
-    /* HOME, REC armed and playing: FX's macros and GLO's T2..T4 levels record nothing into T1's automation */
+    /* HOME, REC armed and playing: FX's macros and GLO's PAN / DLY / REV record nothing into HOME's automation */
     ok = 1;
     for (l = 0; l < 2u; l++)
         for (k = l; k < 4u; k++) {
@@ -3878,19 +3884,20 @@ static int test_layer_lock(void)
     /* the keys and KNOB 1..4 act as held */
     ui_power_on();
     go_title("ENV"); frame();
+    TSEL->p[P_LEVEL] = 90; frame();                     /* (before the lock: SET snapshots what it opens with) */
     press(B_GLO); press(B_GLO); frames(100);
     usb.config = 1;
     {
         uint32_t mo = mo_w;
-        int16_t l0 = trk[0].p[P_LEVEL];
+        int16_t l0 = 90;
         key_down(black(1)); frame(); key_up(black(1)); frame();
-        ok = trk[1].p[P_MUTE] == 1 && !gates() && mo_w == mo;
+        ok = !trk[0].p[P_MUTE] && !gates() && mo_w == mo;   /* its mutes went with the mixer: the key is inert */
         turn(EN_K1, 3);
-        ok &= trk[0].p[P_LEVEL] == l0 + 3 && str_eq(cur_page()->title, "ENV");
-        press(B_OCTDN);                                 /* OCT-: the mix put back, still locked */
-        ok &= !trk[1].p[P_MUTE] && trk[0].p[P_LEVEL] == l0 && msg_is("MIX PUT BACK") && ui.lock == LAYER_GLO;
+        ok &= TSEL->p[P_LEVEL] == l0 + 3 && str_eq(cur_page()->title, "ENV");
+        press(B_OCTDN);                                 /* OCT-: the tone put back, still locked */
+        ok &= TSEL->p[P_LEVEL] == l0 && msg_is("TONE PUT BACK") && ui.lock == LAYER_GLO;
     }
-    bad += check("  GLO locked: a black key mutes (silent, no MIDI), KNOB 1 T1 LEVEL, OCT- puts back, still locked", ok);
+    bad += check("  GLO locked: a black key plays nothing, KNOB 1 LEVEL, OCT- puts the tone back, still locked", ok);
     ui_power_on();
     go_title("ENV"); frame();
     press(B_FX); press(B_FX); frames(100);
@@ -3915,7 +3922,7 @@ static int test_layer_lock(void)
     go_title("ENV"); frame();
     press(B_EDIT); press(B_EDIT); frames(100);
     turn(EN_K1, 1);
-    ok = TSEL->eng_req != trk[1].eng_req || TSEL->eng_req != TRK_DEF[0][0];
+    ok = TSEL->eng_req != (uint32_t)TRK_DEF[0][0];      /* off the power-on ANALOG: KNOB 1's engine step */
     ok &= str_eq(cur_page()->title, "ENV") && ui.lock == LAYER_EDIT;
     key_down(white(LY_INIT)); frame(); key_up(white(LY_INIT)); frame();   /* INIT: the dialog closes it */
     ok &= ui.confirm == CF_INIT_SOUND && !ui.lock && !ui.layer;
@@ -3965,7 +3972,7 @@ static int test_layer_lock(void)
     btn_down(B_GLO); frames(500);
     ok &= ui.layer == LAYER_GLO && !ui.lock;
     btn_up(B_GLO); frame();
-    ok &= !ui.layer && !ui.lock && str_eq(cur_page()->title, "SYSTEM");
+    ok &= !ui.layer && !ui.lock && str_eq(cur_page()->title, "GLOBAL");   /* the third tap: back to GLOBAL */
     press(B_SCL);
     lay_combo(B_SCL, white(2));
     key_up(white(2)); btn_up(B_SCL); frame(); frames(400);
@@ -4085,7 +4092,7 @@ static int test_fx_latch(void)
     btn_down(B_GLO); frame(); btn_down(B_OCTDN); frame();          /* a SET layer the same: GLO + OCT- quick */
     ok &= ui.layer == LAYER_GLO;
     btn_up(B_OCTDN); frame();
-    ok &= song.octave == 0 && msg_is("MIX PUT BACK");
+    ok &= song.octave == 0 && msg_is("TONE PUT BACK");
     btn_up(B_GLO); frame();
     ok &= ui.home && !ui.layer;
     bad += check("  FX LATCH OFF: FX + OCT- quick / held shifts the octave (no page); FX tap: the FX page; "
@@ -4166,7 +4173,7 @@ static int test_div_order(void)
             turn(EN_K1 + c, -2);
             ok &= *vp == (d->names == N_DIV ? 4 : 3);  /* 8T */
         }
-    bad += check("#48 the pages' knobs step the divisions by length (SEQ, ARP, DLY, SLICER)", ok && found >= 4u);
+    bad += check("#48 the pages' knobs step the divisions by length (ARP, DLY, SLICER)", ok && found == 3u);
     return bad;
 }
 

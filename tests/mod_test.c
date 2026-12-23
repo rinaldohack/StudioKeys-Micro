@@ -8,12 +8,12 @@
  * 2. the math: every source on each kind of destination (per voice: PITCH CUT SHP AMP; per block: PAN, the
  *    sends, RATE, VIB, an engine parameter), bipolar sources and amounts, sums, clamping to the ranges,
  *    per-voice sources on per-block destinations (the latest note-on), RAND without the shared rng.
- * 3. MIDI: CC1 / CC11 / CC121 and channel aftertouch over USB (packets) and TRS (bytes, running status) reach
- *    the matrix of the channel's track (ch 2..5 the parts, 1 the keybed and others ignored with ROUT MULTI; with
- *    ROUT SEL every
- *    channel the selected track).
- * 4. cost: instructions per sample (kernel-counted) of the heaviest PHYS preset and of a 4-part mix with every
- *    slot of every part active, against the same with the matrix off; fails above MOD_COST_MAX.
+ * 3. MIDI: CC1 / CC11 / CC121 and channel aftertouch over USB (packets) and TRS (bytes, running status) reach the
+ *    patch's matrix (one patch: ROUT MULTI is channel 1, the keybed, and every other channel stays free; with
+ *    ROUT SEL every channel is the patch).
+ * 4. cost: instructions per sample (kernel-counted) of the heaviest PHYS preset and of the engines the retired
+ *    4-part mix used to run together, each alone with its four slots, against the same with the matrix off;
+ *    fails above MOD_COST_MAX.
  * 5. demos: LFO -> CUT, VEL -> AMP, MODW -> VIB, LFO -> TRIO PW, AT -> WHEEL DRV as WAVs in DEMO_DIR. */
 #define main hostsim_main
 #include "hostsim.c"
@@ -399,44 +399,42 @@ static int pan_e2e(void)                       /* MODW -> PAN moves the pan the 
 
 static void test_midi(void)
 {
-    static const uint8_t TRS[] = {0xB0, 1, 0x40, 1, 0x7F, 0xF8, 11, 0x20, 0xD2, 0x33, 0x34, 0x90, 60, 0, 0xB4, 1, 9};
+    /* ch 1 the keybed's CC1 twice (running status) with a clock between, its CC11, its aftertouch twice,
+     * a note-off, then ch 5 CC1 — the channel ROUT MULTI has no part for. */
+    static const uint8_t TRS[] = {0xB0, 1, 0x40, 1, 0x7F, 0xF8, 11, 0x20, 0xD0, 0x33, 0x34, 0x90, 60, 0, 0xB4, 1, 9};
     uint32_t i;
     fresh(0, 0);
-    song.sel = 1;
-    pkt(0xB1, 1, 100);                           /* ch 2 CC1: part 1 */
-    pkt(0xB3, 11, 40);                           /* ch 4 CC11: part 3 */
-    pkt(0xD4, 77, 0);                            /* ch 5 aftertouch: part 4 */
-    pkt(0xB6, 1, 55);                            /* ch 7: ignored with ROUT MULTI (#68) */
+    pkt(0xB0, 1, 100);                           /* ch 1, the keybed: the one patch */
+    pkt(0xB3, 11, 40);                           /* ch 4: no part 3, ROUT MULTI ignores it (#68) */
+    pkt(0xD4, 77, 0);                            /* ch 5 aftertouch: ignored too */
+    pkt(0xB6, 1, 55);                            /* ch 7: ignored */
     pkt(0xB0, 7, 10);                            /* other CCs: ignored */
     blocks(1);
-    check("USB: CC1 ch 2 -> part 1, CC11 ch 4 -> part 3, AT ch 5 -> part 4",
-          trk[0].mw == 100 && trk[2].ex_off == 127 - 40 && trk[3].at == 77 && trk[0].at == 0 && trk[0].ex_off == 0);
-    check("USB: ROUT MULTI: CC1 on ch 7 reaches no track", trk[1].mw == 0 && trk[2].mw == 0);
+    check("USB: ROUT MULTI: CC1 ch 1 is the patch, CC11 ch 4 / AT ch 5 / CC1 ch 7 have no part to reach",
+          trk[0].mw == 100 && trk[0].ex_off == 0 && trk[0].at == 0);
     song.g[G_ROUTE] = 1;
-    pkt(0xB6, 1, 55);                            /* ROUT SEL: ch 7 -> the selected track (2) */
+    pkt(0xB6, 1, 55);                            /* ROUT SEL: every channel is the patch */
     blocks(1);
-    check("USB: ROUT SEL: CC1 on ch 7 -> the selected track (2)", trk[1].mw == 55 && trk[2].mw == 0);
+    check("USB: ROUT SEL: CC1 on ch 7 -> the patch", trk[0].mw == 55);
     song.g[G_ROUTE] = 0;
-    pkt(0xB1, 121, 0);                           /* reset all controllers */
+    pkt(0xB0, 121, 0);                           /* reset all controllers, ch 1 */
     blocks(1);
-    check("CC121 resets MODW / AT / EXPR of the channel's track", trk[0].mw == 0 && trk[1].mw == 55);
+    check("CC121 resets MODW / AT / EXPR of the patch it reaches", !trk[0].mw && !trk[0].at && !trk[0].ex_off);
     fresh(0, 0);
-    song.sel = 1;
     for (i = 0; i < sizeof TRS; i++)
         um_byte(TRS[i]);
     blocks(1);
-    /* ch 1 is the keybed: its CC1 / CC11 go to the selected track (trk 2); ch 3 is part 2 (trk 2 too);
-     * ch 5 is part 4 (trk 4) */
-    check("TRS: CC1 / CC11 / AT (running status, realtime between) -> the channel's track",
-          trk[1].mw == 0x7F && trk[1].ex_off == 127 - 0x20 && trk[1].at == 0x34 && trk[3].mw == 9 &&
-          trk[0].mw == 0 && trk[0].at == 0 && trk[2].mw == 0);
-    check("TRS: ROUT MULTI: ch 6 is ignored", trk[2].mw == 0 && trk[0].at == 0);
+    /* ch 1 is the keybed: its CC1 / CC11 / AT are the patch's (running status, a clock in between);
+     * ch 5 is a channel ROUT MULTI leaves free */
+    check("TRS: CC1 / CC11 / AT (running status, realtime between) -> the patch",
+          trk[0].mw == 0x7F && trk[0].ex_off == 127 - 0x20 && trk[0].at == 0x34);
+    check("TRS: ROUT MULTI: ch 5 is ignored", trk[0].mw == 0x7F);
     song.g[G_ROUTE] = 1;
     for (i = 14; i < sizeof TRS; i++)           /* the ch 5 CC1 again with ROUT SEL */
         um_byte(TRS[i]);
     blocks(1);
     song.g[G_ROUTE] = 0;
-    check("TRS: ROUT SEL: ch 5 -> the selected track (2)", trk[1].mw == 9);
+    check("TRS: ROUT SEL: ch 5 -> the patch", trk[0].mw == 9);
     check("MODW -> PAN +63 through MIDI: the part is on the right (fresh FX)", in_child(pan_e2e));
 }
 /* ------------------------------------------------------------------ 4 --- */
@@ -450,30 +448,28 @@ static uint64_t instr_now(void)
     return 0;
 }
 
-/* instructions per sample: parts[k] = {engine, preset, notes}; on: every slot of every sounding part active
+/* instructions per sample of the one patch: part = {engine, preset, notes}; on: its four slots active
  * (LFO -> CUT, VEL -> AMP, MODW -> VIB, LFO -> E3: per voice and per block) */
-static double cost(const uint8_t parts[NPART][3], int on)
+static double cost(const uint8_t part[3], int on)
 {
     static const uint8_t NOTES[8] = {48, 52, 55, 59, 60, 64, 67, 71};
-    uint32_t p, i, rep;
+    uint32_t i, rep;
     double best = 1e30;
+    track_t *t = &trk[0];
     fresh(0, 0);
-    for (p = 0; p < NPART; p++) {
-        track_t *t = &trk[p];
-        host_preset(t, parts[p][0], parts[p][1]);
-        t->p[P_VOICE] = V_POLY;
-        t->p[P_SUS] = 127;
-        t->p[P_AMODE] = 0;
-        t->mw = 90;
-        if (on && parts[p][2]) {
-            slot(t, 0, MS_LFO, MD_CUT, 30);
-            slot(t, 1, MS_VEL, MD_AMP, 40);
-            slot(t, 2, MS_MODW, MD_VIB, 8);
-            slot(t, 3, MS_LFO, MD_E1 + 2, 20);
-        }
-        for (i = 0; i < parts[p][2]; i++)
-            trk_note_on(t, NOTES[i] + 12u * p, 100);
+    host_preset(t, part[0], part[1]);
+    t->p[P_VOICE] = V_POLY;
+    t->p[P_SUS] = 127;
+    t->p[P_AMODE] = 0;
+    t->mw = 90;
+    if (on && part[2]) {
+        slot(t, 0, MS_LFO, MD_CUT, 30);
+        slot(t, 1, MS_VEL, MD_AMP, 40);
+        slot(t, 2, MS_MODW, MD_VIB, 8);
+        slot(t, 3, MS_LFO, MD_E1 + 2, 20);
     }
+    for (i = 0; i < part[2]; i++)
+        trk_note_on(t, NOTES[i], 100);
     blocks(FS / 2u / CTL);
     for (rep = 0; rep < 3u; rep++) {
         uint64_t i0 = instr_now();
@@ -487,26 +483,26 @@ static double cost(const uint8_t parts[NPART][3], int on)
 
 static void test_cost(void)
 {
-    uint32_t e_phys = eng_by_name("PHYS"), pp = preset_by_name(e_phys, "BOWED METAL");
-    uint8_t phys[NPART][3] = {{(uint8_t)e_phys, (uint8_t)pp, 8}}, idle[NPART][3] = {{0}};
-    uint8_t mix[NPART][3] = {{1, 0, 8}, {2, 0, 8}, {(uint8_t)e_phys, (uint8_t)pp, 4}, {6, 0, 4}};
-    double c_idle, c0, c1, m0, m1;
+    uint32_t e_phys = eng_by_name("PHYS"), pp = preset_by_name(e_phys, "BOWED METAL"), r;
+    uint32_t e_fm6 = eng_by_name("FM6"), e_phase = eng_by_name("PHASE"), e_trio = eng_by_name("TRIO");
+    uint8_t idle[3] = {0, 0, 0};                                    /* the silent patch: the mix's own cost */
+    uint8_t rows[4][3] = {{(uint8_t)e_phys, (uint8_t)pp, 8}, {(uint8_t)e_fm6, 0, 8},
+                          {(uint8_t)e_phase, 0, 8}, {(uint8_t)e_trio, 0, 4}};
+    double c_idle, worst = 0;
     if (!instr_now()) {
         printf("mod: cost: no instruction counter on this host (proc_pid_rusage), skipped\n");
         return;
     }
     c_idle = cost(idle, 0);
-    c0 = cost(phys, 0);
-    c1 = cost(phys, 1);
-    m0 = cost(mix, 0);
-    m1 = cost(mix, 1);
-    printf("mod: cost: PHYS %s (plays 4 voices): %.0f -> %.0f instructions / sample with 4 slots (+%.0f, +%.1f %% of "
-           "the part over the idle mix %.0f)\n", ENGINES[e_phys]->presets[pp].name, c0, c1, c1 - c0,
-           (c1 - c0) * 100 / (c0 - c_idle), c_idle);
-    printf("mod: cost: 4 parts (DIGITAL / its FM6 conversion 8 + PHASE 8 + PHYS 4 + TRIO 4 asked, the budget plays 8), every slot of "
-           "every part active: %.0f -> %.0f (+%.1f %%)\n", m0, m1, (m1 - m0) * 100 / m0);
-    check("cost: 4 active slots add at most a few percent (PHYS part, the 4-part mix)",
-          (c1 - c0) * 100 / (c0 - c_idle) <= MOD_COST_MAX && (m1 - m0) * 100 / m0 <= MOD_COST_MAX);
+    for (r = 0; r < 4u; r++) {                         /* one patch at a time: the mix's four engines, each alone */
+        double c0 = cost(rows[r], 0), c1 = cost(rows[r], 1), pc = (c1 - c0) * 100 / (c0 - c_idle);
+        printf("mod: cost: %s %u notes: %.0f -> %.0f instructions / sample with 4 slots (+%.0f, +%.1f %% of the "
+               "patch over the idle mix %.0f)\n", ENGINES[rows[r][0]]->name, rows[r][2], c0, c1, c1 - c0, pc, c_idle);
+        if (pc > worst)
+            worst = pc;
+    }
+    check("cost: 4 active slots add at most a few percent (PHYS / FM6 / PHASE / TRIO, one patch each)",
+          worst <= MOD_COST_MAX);
 }
 
 /* ------------------------------------------------------------------ 5 --- */

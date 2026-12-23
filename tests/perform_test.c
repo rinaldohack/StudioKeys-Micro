@@ -9,10 +9,10 @@
  *    silent; each side follows its own input).
  * 3. a REPEAT too long for the loop (1/8 and REVERSE below 81 BPM) does nothing at all.
  * 4. the SLICER: its recordings are not used meanwhile and are dropped afterwards.
- * 5. the keys: a layer key plays nothing and sends no MIDI; a key held before FX stays a note; the white
- *    keys past the first 10 are the layer's too but do nothing.
+ * 5. the keys: a layer key plays nothing and sends no MIDI; a key held before FX stays a note; the keys past the
+ *    map (the 6 white from B4, the 10 black but F#3's mute) are the layer's too but do nothing.
  * 6. idle: nothing held, nothing ramping, the mix is bit-identical (and the goldens of regress.c too).
- * 7. no clicks, no overflow; the filters, the CRUSH and THROW macros and the mutes do what they say.
+ * 7. no clicks, no overflow; the filters, the CRUSH and THROW macros and the patch mute do what they say.
  * 8. cost: instructions per sample of the song, idle and with every effect at once (proc_pid_rusage).
  * 9. OCT UP / OCT DN (the harmonizer): the pitch of the shifted part (the output less its 0.56 of the live
  *    input), each side its own: a sine whose period fits 1024 samples (the taps' distance) a whole number of
@@ -411,8 +411,8 @@ static int test_keys(void)
             ok &= !kb_layer && !perf_held && mo_w == mo0;
         }
         fm1_in.buttons = 0;
-        bad += check("the keys without an effect (6 white from B4, 7 black from D#4): silent, nothing held",
-                     ok && assigned == 0x15BFFu);   /* F3 .. A4 but D#4 F#4 G#4 */
+        bad += check("the keys without an effect (6 white from B4, 10 black but F#3): silent, nothing held",
+                     ok && assigned == 0x15AD7u);   /* F3 .. A4 and F#3, the one patch's mute */
         kb_mask = perf_mask = 0;
     }
     usb.config = 0;
@@ -462,6 +462,13 @@ static int test_idle(void)
         bad += check("  after an effect is let go and its ramp is over: skipped again", !pf.busy && !perf_begin(CTL));
     }
     return bad;
+}
+
+/* the patch mute (black key 1) held from this frame of the song on */
+static void mute_at(uint32_t t)
+{
+    if (t == 44096u)
+        perf_press(PF_M1, 1);
 }
 
 /* ----------------------------------------------- 7. clicks, the rest --- */
@@ -550,27 +557,18 @@ static int test_misc(void)
                      sd[CTL - 1] > 7900 && sr[CTL - 1] > 7900 && ml[CTL - 1] == 8000 && mr[CTL - 1] == 8000);
         perf_k[2] = 0;
     }
-    {
-        int32_t o[2 * CTL];
+    {   /* the ACID line sounds, black key 1 from 44096 on: the one patch ramps out, and P_MUTE stays as it was */
         uint32_t f;
         int32_t before = 0, during = 0;
         song_setup();
         trk[0].p[P_CHOR] = trk[0].p[P_DLY] = trk[0].p[P_REV] = 0;
-        transport_req = 1;
-        for (f = 0; f < 2u * FS; f += CTL) {
-            uint32_t i;
-            if (f == 44096u)
-                perf_press(PF_M1, 1);
-            mix_block(o, CTL);
-            for (i = 0; i < CTL; i++) {
-                if (f > FS / 2u && f < 44096u) before = abs(o[2 * i]) > before ? abs(o[2 * i]) : before;
-                if (f > FS + 512u) during = abs(o[2 * i]) > during ? abs(o[2 * i]) : during;
-            }
-        }
+        song_render(2u * FS, mute_at);
         perf_press(PF_M1, 0);
-        transport_req = 2;
-        mix_block(o, CTL);
-        snprintf(what, sizeof what, "black key 1: track 1 muted while held (peak %d -> %d), P_MUTE untouched", before, during);
+        for (f = FS / 2u + 1u; f < 44096u; f++)
+            if (abs(song_l[f]) > before) before = abs(song_l[f]);
+        for (f = FS + 512u; f < 2u * FS; f++)
+            if (abs(song_l[f]) > during) during = abs(song_l[f]);
+        snprintf(what, sizeof what, "black key 1: the patch muted while held (peak %d -> %d), P_MUTE untouched", before, during);
         bad += check(what, before > 1000 && during < 200 && !trk[0].p[P_MUTE]);
     }
     return bad;
@@ -793,7 +791,7 @@ static void demos(const char *dir)
     for (t = 0; t < NT - 4096u; t++)
         wav_put(f, song_l[t], song_r[t]);
     fclose(f);
-    printf("perform: demo %s (REPEAT 1/8, a 1/16 -> 1/32 roll, LPF, HPF, REVERSE, TAPE STOP, FREEZE, MUTE 1, KNOB 3 THROW)\n", path);
+    printf("perform: demo %s (REPEAT 1/8, a 1/16 -> 1/32 roll, LPF, HPF, REVERSE, TAPE STOP, FREEZE, the patch mute, KNOB 3 THROW)\n", path);
 }
 
 /* the harmonizer on a melody: plain, OCT UP (a bar), OCT DN (a bar), OCT UP with the shimmer (a bar) */
