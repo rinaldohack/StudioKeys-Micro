@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion */
-/* Chord keys (firmware/src/chord.c; SCL > CHORD: CHRD, VOIC) against the real keyboard, MIDI IN, arp, recording
- * and voice code: the diatonic triads and sevenths of several scales and roots as music theory has them, the
- * fixed shapes, the voicings, at most 4 notes, the names, MONO plays the root, a key's or a MIDI note's release
- * ends exactly the notes it started (CHRD / VOIC changed while held too), shared notes, live recording writes the
- * chord into one step, the ARP gets the chord as held notes, QNT WHITE maps the key first, a kit (the DRUM engine,
- * SAMPLE PERC) ignores CHRD, MIDI OUT of the keys, and OFF plays exactly as before.
+/* Chord keys (firmware/src/chord.c; SCL > CHORD: CHRD, VOIC) against the real keyboard, MIDI IN, the arp and the
+ * voice code of the one patch (trk[0]): the diatonic triads and sevenths of several scales and roots as music
+ * theory has them, the fixed shapes, the voicings, at most 4 notes, the names, MONO plays the root, a key's or a
+ * MIDI note's release ends exactly the notes it started (CHRD / VOIC changed while held too), shared notes, the
+ * ARP gets the chord as its held notes, QNT WHITE maps the key first, an engine that owns its keys or is a kit
+ * ignores CHRD (chord_kit: none is one since DRUM and SLICE were retired), MIDI OUT of the keys, and OFF plays
+ * exactly as before.
  * Run by tests/run_tests.sh (needs build/gen from one firmware build). */
 #define UI_TEST_NO_MAIN 1
 #include "ui_test.c"
@@ -225,11 +226,10 @@ static int keys(void)
     return bad;
 }
 
-static int arp_rec(void)
+static int arp_held(void)
 {
     int bad = 0;
     track_t *t = &trk[0];
-    uint32_t i;
     reset();
     t->p[P_CHRD] = CH_DIA7;
     t->p[P_AMODE] = 1;
@@ -238,27 +238,23 @@ static int arp_rec(void)
                  t->held[2] == 67 && t->held[3] == 71);
     key_up(K_C4);
     bad += check("  key up: nothing held", !t->nheld && !t->arp_phys);
-    t->p[P_AMODE] = 0;
-    for (i = 0; i < NSTEP; i++) t->step[i] = (step_t){{0}, 0, ST_REST, 0, 0};
+    /* What the chord feeds is the arp's held list: the step sequencer and its live recording are gone,
+     * so the chord's notes are asserted where the single patch still keeps them. */
     t->p[P_CHRD] = CH_DIA3;
-    song.rec = 1; song.playing = 1;
-    t->seq_idx = 0; t->seq_pos = 0;
     key_down(K_D4);
-    bad += check("live recording: the chord into one step (D F A)", t->step[0].n == 3u && t->step[0].time == ST_NOTE &&
-                 t->step[0].note[0] == 62 && t->step[0].note[1] == 65 && t->step[0].note[2] == 69);
+    bad += check("the chord's tones, in order, are the held list (D F A)", t->nheld == 3u && t->held[0] == 62 &&
+                 t->held[1] == 65 && t->held[2] == 69);
     key_up(K_D4);
     t->p[P_CHRD] = CH_MAJ7; t->p[P_VOIC] = VC_BASS;
-    t->seq_idx = 4;
     key_down(K_C4);
-    bad += check("  a 4-note voicing: 4 notes in the step (the most a step holds)", t->step[4].n == 4u && t->step[4].note[0] == 48);
+    bad += check("a 4-note voicing: all four held (the most a chord holds), the bass first",
+                 t->nheld == 4u && t->held[0] == 48);
     key_up(K_C4);
-    song.rec = 0; song.playing = 0;
     t->p[P_VOICE] = V_MONO; t->p[P_CHRD] = CH_DIA3; t->p[P_VOIC] = VC_CLOSE;
-    song.rec = 1; song.playing = 1; t->seq_idx = 8;
     key_down(K_E4);
-    bad += check("  MONO records its root alone", t->step[8].n == 1u && t->step[8].note[0] == 64);
+    bad += check("MONO hands the arp its root alone", t->nheld == 1u && t->held[0] == 64);
     key_up(K_E4);
-    song.rec = 0; song.playing = 0;
+    t->p[P_VOICE] = V_POLY;
     return bad;
 }
 
@@ -314,7 +310,7 @@ static int kits(void)
 
 int main(void)
 {
-    int bad = theory() + shapes_voicings() + keys() + arp_rec() + midi_in() + kits();
+    int bad = theory() + shapes_voicings() + keys() + arp_held() + midi_in() + kits();
     printf("%s\n", bad ? "CHORD TEST FAILED" : "chord keys test passed");
     return bad != 0;
 }

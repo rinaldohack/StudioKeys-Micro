@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion
- * P17: the SCL / CHORD / ARP pages' tailored pad maps (P5b), their direct picks and LED colours. */
+ * P17: the SCL / CHORD / ARP pages' tailored pad maps (P5b), their direct picks and LED colours, all on the
+ * one patch (trk[0]: NTRK is 1). P5e / P5f / P5g: the WHEEL page's pads, their colours and the Leslie fill,
+ * and the PERFORM recall surface with its paging. */
 #define UI_TEST_NO_MAIN 1
 #define SK_HOST_PADS 1              /* P5e: the ramp test needs the companion's press edges */
 
@@ -142,16 +144,16 @@ static int arp_page(void)
     bad += check("P17 ARP: OFF stops it", t->p[P_AMODE] == 0 && msg_is("OFF"));
     return bad;
 }
+/* The one patch: a pad's press writes the parameter of the single track. (Motion capture went with the
+ * sequencer's recording, so what is asserted here is the write itself landing on trk[0].) */
 static int pad_capture(void)
 {
     int bad = 0;
     ui_power_on(); go_page(GR_SCALE); track_t *t = &trk[0];
     song.sel = 0; t->p[P_DIST] = 0;
-    song.rec = 1; seq_start(); seq_tick(t, CTL);
     pad_do(pad_get(8));                              /* the DIST toggle on the SCL page */
-    bad += check("P17: a pad's parameter write is captured like the knob's", t->p[P_DIST] == 64 &&
-                 motion_count(t) == 1u && motion.event[0].param == P_DIST && motion.event[0].value == 64);
-    seq_stop(); song.rec = 0; motion_clear(t);
+    bad += check("P17: a pad's parameter write lands on the one track", t->p[P_DIST] == 64 &&
+                 cur_page()->graph == GR_SCALE);
     return bad;
 }
 /* P5g: the Leslie pad's fill, sampled while the rotor really turns. One mix_block is one block of the
@@ -440,7 +442,7 @@ static int any_voice(const track_t *t, int note)
             return 1;
     return 0;
 }
-static int drum_pads(void)
+static int pad_note_test(void)
 {
     int bad = 0, i;
     ui_power_on();
@@ -572,7 +574,7 @@ static int perf_page(void)
 
 int main(void)
 {
-    int bad = scl_page() + chord_page() + arp_page() + pad_capture() + wheel_page() + perf_page() + drum_pads();
-    printf("%s\n", bad ? "PAGES TEST FAILED" : "SCL / CHORD / ARP / WHEEL / PERFORM / DRUM page tests passed");
+    int bad = scl_page() + chord_page() + arp_page() + pad_capture() + wheel_page() + perf_page() + pad_note_test();
+    printf("%s\n", bad ? "PAGES TEST FAILED" : "SCL / CHORD / ARP / WHEEL / PERFORM page tests passed");
     return bad != 0;
 }
