@@ -211,6 +211,8 @@ private:
    * restore wins over the disk nor.bin whichever order the host calls setState / OnReset in. */
   std::vector<uint8_t> mPendingRestore;
   bool mRestoreArmed = false;
+  std::array<uint8_t, 64> mPendingWtPatch {};
+  bool mPendingWtPatchArmed = false;
   std::atomic<int> mDeskIndex {0};   /* written from OnParamChange (AUDIO thread), read by OnIdle */
   int mLastDeskBuilt = -1;
   int mLastHostDesk = -2;
@@ -272,6 +274,8 @@ private:
   /* Audio thread requests the desk follow the current engine; UI thread applies. */
   std::atomic<bool> mDeskDirty {false};
   std::atomic<bool> mVaPatchPending {false};   /* the Virus desk edited a page > 0: push the 256-byte patch */
+  std::atomic<bool> mWtPatchPending {false};   /* the WTABLE desk edited the 64-byte patch: push in OnIdle */
+  std::atomic<bool> mWtAdditivePending {false};/* additive drawbars dragged: push FSWT in OnIdle */
   /* The ANALOG desk's 256-byte Virus patch and page: owned here so a desk rebuild (page change,
    * engine switch) does not lose an edit. Only the UI thread touches it. */
   skvirus::DeskState mVirusDesk;

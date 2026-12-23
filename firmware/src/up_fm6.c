@@ -271,3 +271,68 @@ static int upf_store(uint32_t k, uint32_t tr)
     upf_set(k, pk);
     return upf_save();
 }
+
+/* ---- WTABLE 64-byte patch persistence reusing upf_ent_t.pk[112] (zero new flash sectors) ----
+ * Each slot has one engine (up_rec(k)->engine), so ENGI_FM6 and ENGI_WTABLE never collide.
+ * Bytes 0..63 hold raw wt_patch_t; bytes 64..67 hold UPW_MAGIC ("WTP1"). */
+#define UPW_MAGIC 0x31505457u                    /* "WTP1" */
+
+static int upw_wt(uint32_t k) { return up_used(k) && up_rec(k)->engine == ENGI_WTABLE; }
+
+static int upw_get(uint32_t k, uint8_t out[WT_PATCH_SIZE])
+{
+    const upf_t *u = k < UP_SLOTS ? upf_bk(k / UPF_PER) : 0;
+    const upf_ent_t *e = u ? &u->e[k % UPF_PER] : 0;
+    uint32_t magic = 0;
+    if (!u || !upf_valid(u) || !((u->used >> (k % UPF_PER)) & 1u) || !upw_wt(k) ||
+        e->tag != upf_tag(up_rec(k)))
+        return 1;
+    memcpy(&magic, e->pk + WT_PATCH_SIZE, 4u);
+    if (magic != UPW_MAGIC)
+        return 1;
+    memcpy(out, e->pk, WT_PATCH_SIZE);
+    return 0;
+}
+
+static void upw_set(uint32_t k, const uint8_t in[WT_PATCH_SIZE])
+{
+    uint32_t b = k / UPF_PER;
+    uint32_t magic = UPW_MAGIC;
+    upf_t *u;
+    upf_ent_t *e;
+    if (k >= UP_SLOTS)
+        return;
+    u = upf_bk(b);
+    e = &u->e[k % UPF_PER];
+    if (!upf_valid(u))
+        upf_empty_bank(b);
+    memset(e->pk, 0, UPF_PK);
+    memcpy(e->pk, in, WT_PATCH_SIZE);
+    memcpy(e->pk + WT_PATCH_SIZE, &magic, 4u);
+    e->tag = upf_tag(up_rec(k));
+    u->used |= 1u << (k % UPF_PER);
+    upf_dirty |= (uint8_t)(1u << b);
+}
+
+static void upw_track_load(track_t *t, uint32_t k)
+{
+    uint8_t wb[WT_PATCH_SIZE];
+    uint32_t tr = (uint32_t)(t - trk);
+    if (tr >= NTRK || (t->eng_req % NENGINES) != ENGI_WTABLE)
+        return;
+    if (upw_get(k, wb) == 0) {
+        wt_patch_load(t, wb, WT_PATCH_SIZE);
+    } else {
+        wt_patch_init_default(&wt_patch[tr % NPART]);
+        wt_e_valid[tr % NPART] = 0u;
+        wt_sync_from_e(t);
+    }
+}
+
+static int upw_store(uint32_t k, uint32_t tr)
+{
+    uint8_t wb[WT_PATCH_SIZE];
+    wt_patch_get(&trk[tr % NTRK], wb, WT_PATCH_SIZE);
+    upw_set(k, wb);
+    return upf_save();
+}

@@ -1,8 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) */
-/* Integration test for the Stage 6d VST -> firmware bridge:
- * synthetic 2-frame Serum-style WAV -> skwt::Load() -> skwtable::PackFswt() ->
- * sk_host_load_wt_fswt() -> eng_wt.c renders non-zero audio that moves when E3 sweeps. */
+/* Integration test for the WTABLE SHRUB-inspired engine & VST bridge:
+ * - synthetic Serum-style WAV -> skwt::Load() -> FSWT v1 (8-bit, 16F) & v2 (16-bit, 8F) -> eng_wt
+ * - all 26 warps bounded & key warps distinct from OFF
+ * - all 8 built-in multi-frame wavetables sweep audibly
+ * - simultaneous SUB + NOISE, flt_route (A/B/N/S), and sub_direct
+ * - all 9 filter types bounded and spectrally distinct
+ * - stereo render produces L != R with pan or unison width
+ * - sk_host_wt_patch_get/set roundtrip & sk_host_wt_eval_frame */
 
 #include "sk_host.h"
 #include "WavetableReader.h"
@@ -21,7 +26,6 @@ static void check(const char* what, bool ok)
   if (!ok) ++g_fails;
 }
 
-/* Minimal standalone FSWT v2 packer test matching WavetableDesk.h::PackFswt (without iPlug2). */
 static bool pack_fswt(const skwt::Table& tbl, std::vector<uint8_t>& out, bool bit16)
 {
   if (tbl.frames.empty()) return false;
@@ -60,9 +64,9 @@ static bool pack_fswt(const skwt::Table& tbl, std::vector<uint8_t>& out, bool bi
   return true;
 }
 
-static bool write_test_wav(const char* path)
+static bool write_test_wav(const char* path, uint32_t nframes)
 {
-  const uint32_t ns = 2u * skwt::kFrame;
+  const uint32_t ns = nframes * skwt::kFrame;
   const uint32_t dataBytes = ns * 2u;
   const uint32_t sr = 44100u;
   FILE* f = std::fopen(path, "wb");
@@ -73,44 +77,105 @@ static bool write_test_wav(const char* path)
   std::fwrite("WAVE", 1, 4, f);
   std::fwrite("fmt ", 1, 4, f); w32(16u); w16(1u); w16(1u); w32(sr); w32(sr * 2u); w16(2u); w16(16u);
   std::fwrite("data", 1, 4, f); w32(dataBytes);
-  for (uint32_t i = 0; i < skwt::kFrame; ++i) {
-    /* frame 0: sine */
-    int16_t s = (int16_t)std::lround(std::sin(2.0 * 3.14159265358979 * i / skwt::kFrame) * 28000.0);
-    std::fwrite(&s, 2, 1, f);
-  }
-  for (uint32_t i = 0; i < skwt::kFrame; ++i) {
-    /* frame 1: bright ramp (opposite energy profile from sine) */
-    int16_t s = (int16_t)std::lround(((double)i / skwt::kFrame * 2.0 - 1.0) * 28000.0);
-    std::fwrite(&s, 2, 1, f);
+  for (uint32_t fr = 0; fr < nframes; ++fr) {
+    float blend = nframes > 1u ? (float)fr / (float)(nframes - 1u) : 0.f;
+    for (uint32_t i = 0; i < skwt::kFrame; ++i) {
+      double sn = std::sin(2.0 * 3.14159265358979 * i / skwt::kFrame);
+      double sw = (double)i / skwt::kFrame * 2.0 - 1.0;
+      int16_t s = (int16_t)std::lround(((1.0 - blend) * sn + blend * sw) * 28000.0);
+      std::fwrite(&s, 2, 1, f);
+    }
   }
   std::fclose(f);
   return true;
 }
 
-static double render_rms(int32_t e3)
+static void render_block(std::vector<float>& L, std::vector<float>& R, int blocks = 4, uint8_t note = 60)
+{
+  L.assign(512u * (size_t)blocks, 0.f);
+  R.assign(512u * (size_t)blocks, 0.f);
+  sk_host_midi(0x90u, note, 110u);
+  for (int b = 0; b < blocks; ++b)
+    sk_host_render_f32(&L[(size_t)b * 512u], &R[(size_t)b * 512u], 512);
+  sk_host_midi(0x80u, note, 0u);
+  float fl[512], fr[512];
+  for (int b = 0; b < 4; ++b)
+    sk_host_render_f32(fl, fr, 512);
+}
+
+static double rms_of(const std::vector<float>& v)
+{
+  double acc = 0.0;
+  for (float x : v) acc += (double)x * (double)x;
+  return std::sqrt(acc / (double)(v.empty() ? 1 : v.size()));
+}
+
+static double diff_of(const std::vector<float>& a, const std::vector<float>& b)
+{
+  double acc = 0.0;
+  size_t n = a.size() < b.size() ? a.size() : b.size();
+  for (size_t i = 0; i < n; ++i) {
+    double d = (double)a[i] - (double)b[i];
+    acc += d * d;
+  }
+  return std::sqrt(acc / (double)(n ? n : 1));
+}
+
+static bool finite_and_bounded(const std::vector<float>& v)
+{
+  for (float x : v)
+    if (!std::isfinite(x) || std::fabs(x) > 4.0f) return false;
+  return true;
+}
+
+static void make_base_patch(uint8_t p[SK_WT_PATCH_BYTES])
+{
+  std::memset(p, 0, SK_WT_PATCH_BYTES);
+  p[0] = 1u;      /* ver */
+  p[1] = 0u;      /* flags */
+  p[2] = 1u;      /* a_table = BASIC */
+  p[3] = 64u;     /* a_pos = SAW */
+  p[4] = 0u;      /* a_warp = OFF */
+  p[5] = 110u;    /* a_warp_amt */
+  p[6] = 1u;      /* a_uni */
+  p[7] = 40u;     /* a_detune */
+  p[8] = 75u;     /* a_blend */
+  p[9] = 96u;     /* a_width */
+  p[14] = 127u;   /* a_level */
+  p[16] = 1u;     /* b_table = BASIC */
+  p[17] = 96u;    /* b_pos = SQR */
+  p[20] = 1u;     /* b_uni */
+  p[26] = 80u;    /* b_level */
+  p[27] = 0u;     /* sub_shape = SIN */
+  p[28] = (uint8_t)(int8_t)-1; /* sub_oct */
+  p[29] = 64u;    /* sub_level */
+  p[30] = 0u;     /* noise_color = WHITE */
+  p[31] = 96u;    /* noise_pitch */
+  p[32] = 48u;    /* noise_level */
+  p[33] = 0u;     /* flt_type = MG LP 12 */
+  p[34] = 45u;    /* flt_res */
+  p[37] = 127u;   /* flt_mix */
+  p[39] = 0x0Fu;  /* flt_route = A|B|N|S */
+  p[40] = 4u; p[41] = 50u; p[43] = 35u;
+}
+
+static double render_rms_e3(int32_t e3)
 {
   const uint32_t pe0 = sk_host_pe0_id();
   sk_host_set_param(pe0 + 3u, e3);
-  sk_host_midi(0x90u, 60u, 110u);
-  float bufL[512], bufR[512];
-  double acc = 0.0;
-  for (int b = 0; b < 4; ++b) {
-    sk_host_render_f32(bufL, bufR, 512);
-    for (int i = 0; i < 512; ++i)
-      acc += (double)bufL[i] * (double)bufL[i];
-  }
-  sk_host_midi(0x80u, 60u, 0u);
-  sk_host_render_f32(bufL, bufR, 512);
-  return std::sqrt(acc / (4.0 * 512.0));
+  std::vector<float> L, R;
+  render_block(L, R, 4, 60);
+  return rms_of(L);
 }
 
 int main()
 {
   sk_host_init();
   sk_host_boot();
-  const char* wavPath = "/tmp/sk_wt_bridge_test.wav";
-  check("write synthetic 2-frame Serum WAV", write_test_wav(wavPath));
 
+  /* 1. FSWT v2 (16-bit, 2F) + bridge test */
+  const char* wavPath = "/tmp/sk_wt_bridge_test.wav";
+  check("write synthetic 2-frame Serum WAV", write_test_wav(wavPath, 2));
   skwt::Table tbl;
   std::string err;
   int loaded = skwt::Load(wavPath, tbl, err);
@@ -120,23 +185,162 @@ int main()
   std::vector<uint8_t> fswt;
   check("pack FSWT v2 (16-bit LE, byte 6 = 2 frames)",
         pack_fswt(tbl, fswt, true) && fswt[0] == 'F' && fswt[4] == 2u && fswt[5] == 0u && fswt[6] == 2u);
-
   check("sk_host_load_wt_fswt rejects short/bad header",
         sk_host_load_wt_fswt(fswt.data(), 16u) < 0);
   check("sk_host_load_wt_fswt loads FSWT v2 into slot 0",
         sk_host_load_wt_fswt(fswt.data(), (uint32_t)fswt.size()) == 0);
 
   sk_host_select_track(0);
-  sk_host_set_desk(11); /* WTABLE = ENGINE_ORDER's 12th desk */
+  sk_host_set_desk(11); /* WTABLE */
   const uint32_t pe0 = sk_host_pe0_id();
-  sk_host_set_param(pe0 + 8u, 100); /* OSC B level */
-  double r0 = render_rms(0);
-  double r1 = render_rms(127);
-  check("eng_wt renders audible audio from FSWT v2 (E3=0 and E3=127)",
-        r0 > 1e-4 && r1 > 1e-4);
-  std::printf("  RMS E3=0: %.6f, E3=127: %.6f\n", r0, r1);
-  check("E3 sweep changes RMS between sine and saw frames",
-        std::fabs(r0 - r1) > 1e-5);
+  sk_host_set_param(pe0 + 8u, 100);
+  double r0 = render_rms_e3(0);
+  double r1 = render_rms_e3(127);
+  check("eng_wt renders audible audio from FSWT v2 (E3=0 and E3=127)", r0 > 1e-4 && r1 > 1e-4);
+  check("E3 sweep changes RMS between sine and saw frames", std::fabs(r0 - r1) > 1e-5);
+
+  /* 2. FSWT v1 (8-bit, 16 frames) */
+  const char* wav16 = "/tmp/sk_wt_v1_test.wav";
+  write_test_wav(wav16, 16);
+  skwt::Table tbl16;
+  skwt::Load(wav16, tbl16, err);
+  std::remove(wav16);
+  std::vector<uint8_t> fswt1;
+  check("pack FSWT v1 (8-bit, 16 frames)",
+        pack_fswt(tbl16, fswt1, false) && fswt1[4] == 1u && fswt1[6] == 16u);
+  check("sk_host_load_wt_fswt loads FSWT v1 (16F)",
+        sk_host_load_wt_fswt(fswt1.data(), (uint32_t)fswt1.size()) == 0);
+  double v1r0 = render_rms_e3(0), v1r1 = render_rms_e3(127);
+  check("FSWT v1 renders & sweeps audibly", v1r0 > 1e-4 && v1r1 > 1e-4 && std::fabs(v1r0 - v1r1) > 1e-5);
+
+  /* 3. sk_host_wt_patch_get / set roundtrip & P_E sync */
+  uint8_t p[SK_WT_PATCH_BYTES], back[SK_WT_PATCH_BYTES];
+  make_base_patch(p);
+  check("sk_host_wt_patch_set accepts 64-byte patch", sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES) == 0);
+  check("sk_host_wt_patch_get returns 64 bytes matching set",
+        sk_host_wt_patch_get(back, SK_WT_PATCH_BYTES) == (int)SK_WT_PATCH_BYTES &&
+        back[2] == 1u && back[3] == 64u && back[32] == 48u && back[39] == 0x0Fu);
+
+  /* 4. All 32 warps bounded & key warps distinct from OFF (incl. REMAP 26..31) */
+  std::vector<float> refL, refR, wL, wR;
+  p[29] = 64u; p[32] = 48u; /* SUB & NOISE active for cross-mod */
+  sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+  render_block(refL, refR, 3, 55);
+  bool allWarpsOk = finite_and_bounded(refL) && rms_of(refL) > 1e-4;
+  int remapDistinct = 0;
+  for (uint8_t w = 1; w < 32u; ++w) {
+    p[4] = w;
+    sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+    render_block(wL, wR, 3, 55);
+    allWarpsOk &= finite_and_bounded(wL) && finite_and_bounded(wR) && rms_of(wL) > 1e-5;
+    if (w >= 26u && diff_of(refL, wL) > 1e-4) remapDistinct++;
+    if (w == 1 || w == 3 || w == 5 || w == 7 || w == 15 || w == 19 || w == 20 || w == 24 || w == 26 || w == 30) {
+      double d = diff_of(refL, wL);
+      char msg[80];
+      std::snprintf(msg, sizeof msg, "warp %u differs from OFF (diff=%.5f)", (unsigned)w, d);
+      check(msg, d > 1e-4);
+    }
+  }
+  check("all 32 warps render finite, bounded, audible audio", allWarpsOk);
+  check("all 6 REMAP warps (26..31) differ from OFF", remapDistinct == 6);
+
+  /* 5. All 16 built-in wavetables sweep audibly */
+  make_base_patch(p);
+  p[26] = 0u; p[29] = 0u; p[32] = 0u; /* isolate OSC A */
+  bool allTablesOk = true;
+  for (uint8_t ti = 1; ti <= 16u; ++ti) {
+    std::vector<float> aL, aR, bL, bR;
+    p[2] = ti; p[3] = 0u;
+    sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+    render_block(aL, aR, 3, 57);
+    p[3] = 127u;
+    sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+    render_block(bL, bR, 3, 57);
+    allTablesOk &= finite_and_bounded(aL) && finite_and_bounded(bL) && diff_of(aL, bL) > 1e-4;
+  }
+  check("all 16 built-in wavetables sweep audibly (pos 0 vs 127)", allTablesOk);
+
+  /* 6. Simultaneous SUB + NOISE, flt_route & sub_direct */
+  make_base_patch(p);
+  p[14] = 0u; p[26] = 0u; p[29] = 100u; p[32] = 90u;
+  sk_host_set_param(5u, 20); /* closed cutoff so bypass shows clearly */
+  sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+  std::vector<float> routedL, routedR, dirL, dirR;
+  render_block(routedL, routedR, 3, 48);
+  p[1] = 2u; /* sub_direct */
+  p[39] = 0x00u; /* route all dry */
+  sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+  render_block(dirL, dirR, 3, 48);
+  check("SUB + NOISE run simultaneously; sub_direct/flt_route change output",
+        rms_of(routedL) > 1e-4 && rms_of(dirL) > 1e-4 && diff_of(routedL, dirL) > 1e-4);
+
+  /* 7. All 12 filter types bounded & distinct from LP12 (incl. LP 6, ALLPASS, FLANGE) */
+  make_base_patch(p);
+  sk_host_set_param(5u, 64);
+  p[34] = 85u; /* resonant */
+  p[33] = 0u;
+  sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+  std::vector<float> fRefL, fRefR, fL, fR;
+  render_block(fRefL, fRefR, 3, 55);
+  bool allFiltOk = finite_and_bounded(fRefL);
+  int distinctFilt = 0;
+  for (uint8_t ft = 1; ft < 12u; ++ft) {
+    p[33] = ft;
+    sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+    render_block(fL, fR, 3, 55);
+    allFiltOk &= finite_and_bounded(fL) && rms_of(fL) > 1e-5;
+    if (diff_of(fRefL, fL) > 1e-4) distinctFilt++;
+  }
+  check("all 12 filter types finite, bounded, distinct from MG LP 12", allFiltOk && distinctFilt == 11);
+
+  /* 7b. CHAOS mod source (8) -> WARP B (8) & PAN (9) destinations */
+  make_base_patch(p);
+  p[18] = 5u; /* OSC B FOLD */
+  p[19] = 40u;
+  p[56] = (uint8_t)(8u | (8u << 4)); /* CHAOS -> WARP B */
+  p[57] = (uint8_t)(8u | (9u << 4)); /* CHAOS -> PAN */
+  p[60] = 60;
+  p[61] = 60;
+  sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+  std::vector<float> cL, cR;
+  render_block(cL, cR, 4, 60);
+  check("CHAOS mod source -> WARP B & PAN renders bounded stereo",
+        finite_and_bounded(cL) && finite_and_bounded(cR) && rms_of(cL) > 1e-4 && diff_of(cL, cR) > 1e-4);
+
+  /* 7c. Verify all 19 new factory presets (13..31) load distinct 64-byte patches */
+  bool factoryOk = true;
+  uint32_t npres = sk_host_engine_factory_count(11u);
+  factoryOk &= (npres >= 32u);
+  for (uint32_t pr = 13u; pr < 32u; ++pr) {
+    int arc = sk_host_engine_factory_apply(11u, pr);
+    uint8_t fp[SK_WT_PATCH_BYTES] = {};
+    int gotp = sk_host_wt_patch_get(fp, SK_WT_PATCH_BYTES);
+    std::vector<float> pL, pR;
+    render_block(pL, pR, 4, 57);
+    factoryOk &= (arc != 0) && (gotp == (int)SK_WT_PATCH_BYTES) && fp[0] == 1u &&
+                 finite_and_bounded(pL) && rms_of(pL) > 1e-5;
+  }
+  check("factory presets 13..31 load 64-byte patches and render cleanly", factoryOk);
+
+  /* 8. Stereo spread (L != R with unison width / pan) */
+  make_base_patch(p);
+  p[6] = 4u; p[7] = 70u; p[9] = 127u; p[13] = (uint8_t)(int8_t)40;
+  sk_host_wt_patch_set(p, SK_WT_PATCH_BYTES);
+  std::vector<float> sL, sR;
+  render_block(sL, sR, 3, 60);
+  check("stereo render produces L != R with unison width and pan",
+        finite_and_bounded(sL) && finite_and_bounded(sR) && diff_of(sL, sR) > 1e-4);
+
+  /* 9. sk_host_wt_eval_frame returns bounded non-zero waveform points */
+  float frame[64] = {};
+  int got = sk_host_wt_eval_frame(1u, 64u, 1u, 96u, frame, 64u);
+  float fpk = 0.f;
+  bool fOk = (got == 64);
+  for (float x : frame) {
+    fOk &= std::isfinite(x) && std::fabs(x) <= 1.0f;
+    fpk = std::max(fpk, std::fabs(x));
+  }
+  check("sk_host_wt_eval_frame returns 64 bounded non-zero points", fOk && fpk > 0.1f);
 
   std::printf("%s\n", g_fails ? "WT FSWT BRIDGE TEST FAILED" : "wt fswt bridge test passed");
   return g_fails != 0;

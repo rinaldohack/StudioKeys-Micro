@@ -163,5 +163,49 @@ int main(int argc, char **argv)
         fprintf(stderr, "va_value reads E8..E11 %s\n", ok ? "ok" : "WRONG");
         if (!ok) fail = 1;
     }
+    {   /* trk_all_off -> infekt_panic: the engine's own voices go silent, and the part voice ends
+         * (infekt_done: nothing held, nothing sounding) so the slot is free */
+        track_t *t = &trk[0];
+        uint32_t silent = 1, h;
+        trk_note_on(t, 67, 100);
+        for (c = 0; c < 8; c++) track_render(t, buf, 0, CTL);
+        trk_all_off(t);                     /* sy_all_off releases: the voices ring out, then stop */
+        for (h = 0; h < 800u; h++) {
+            uint32_t any = 0;
+            for (c = 0; c < 4; c++) {
+                track_render(t, buf, 0, CTL);
+                for (i = 0; i < CTL; i++) any |= buf[i] != 0;
+            }
+            if (!any)
+                break;
+        }
+        silent = h < 800u;
+        for (h = 0; h < 400u && sy_voices_active(va_of(t)) > 0; h++)
+            for (c = 0; c < 4; c++) track_render(t, buf, 0, CTL);
+        for (i = 0; i < CTL; i++) silent &= buf[i] == 0;
+        {
+            const int done = ENGINES[t->engine]->done(t, voice_pi(t, 0));
+            fprintf(stderr, "panic silences %s, part voice ends %s\n", silent ? "ok" : "WRONG", done ? "ok" : "WRONG");
+            if (!silent || !done) fail = 1;
+        }
+    }
+    {   /* shed1 (audio.c's overrun path hands a voice to the engine): the render keeps working */
+        track_t *t = &trk[0];
+        int ok = 1;
+        trk_note_on(t, 60, 100);
+        for (c = 0; c < 8; c++) track_render(t, buf, 0, CTL);
+        ENGINES[t->engine]->shed1(t);
+        {
+            uint32_t voiced = 0;
+            for (c = 0; c < 32; c++) {
+                track_render(t, buf, 0, CTL);
+                for (i = 0; i < CTL; i++) voiced |= buf[i] != 0;
+            }
+            ok = voiced != 0;
+        }
+        trk_all_off(t);
+        fprintf(stderr, "shed1 then a note still sounds %s\n", ok ? "ok" : "WRONG");
+        if (!ok) fail = 1;
+    }
     return fail;
 }

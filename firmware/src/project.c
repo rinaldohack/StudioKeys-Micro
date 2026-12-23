@@ -794,7 +794,13 @@ static void project_capture(project_t *p)
             p->t[i].p[j] = trk[k].p[j];
         p->t[i].engine = trk[k].eng_req;
         p->t[i].preset = trk[k].preset;
-        fm6_pack(fm6_patch[k], p->fm6[i]);
+        if (trk[k].eng_req % NENGINES == ENGI_WTABLE) {
+            uint8_t wb[WT_PATCH_SIZE];
+            wt_patch_get(&trk[k], wb, sizeof wb);
+            wt_patch_pack7(wb, p->fm6[i]);
+        } else {
+            fm6_pack(fm6_patch[k], p->fm6[i]);
+        }
     }
     memcpy(p->name, proj_name, str_len(proj_name));
     p->sum = proj_sum(p);
@@ -913,11 +919,23 @@ static int project_restore_runtime(const project_t *input)
             t->p[i] = (int16_t)param_fit(d, s->p[i]);
         }
         t->preset = (uint8_t)(ENGINES[e]->npresets ? (s->preset >= PROJ_DEF_KEEP ? 0u : s->preset) % ENGINES[e]->npresets : 0u);
-        {
-            uint8_t v[FP_SIZE + 1u];
-            fm6_unpack(p->fm6[0], v);
-            fm6_set_patch(0, v);
-            fm6_adopt(0);
+        {   /* the project's own FM6 / WTABLE patch (128 7-bit bytes in FUN8 slot 0) */
+            if (e == ENGI_WTABLE) {
+                uint8_t wb[WT_PATCH_SIZE];
+                wt_patch_unpack7(p->fm6[0], wb);
+                if (wb[0] == 1u) {
+                    wt_patch_load(t, wb, sizeof wb);
+                } else {
+                    wt_patch_init_default(&wt_patch[0]);
+                    wt_e_valid[0] = 0u;
+                    wt_sync_from_e(t);
+                }
+            } else {
+                uint8_t v[FP_SIZE + 1u];
+                fm6_unpack(p->fm6[0], v);
+                fm6_set_patch(0, v);
+                fm6_adopt(0);
+            }
         }
     }
     song.sel = 0;

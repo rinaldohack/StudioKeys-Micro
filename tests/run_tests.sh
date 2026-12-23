@@ -549,6 +549,8 @@ cc -O1 -w -DSKM_INFECT=1 -Ifirmware/src -o "$OUT/editor_va_1" tests/editor_va_te
 run "VA editor: the patch round-trips over the link (GET / PUT, 7-bit)" "$OUT/editor_va_1"
 cc -O1 -w -DSKM_INFECT=0 -Ifirmware/src -o "$OUT/editor_va_0" tests/editor_va_test.c
 run "VA editor: no engine in the build answers rc 3" "$OUT/editor_va_0"
+cc -O1 -w -Ifirmware/src -o "$OUT/editor_wt" tests/editor_wt_test.c
+run "WT editor: 64-byte patch round-trips over the link (GET / PUT, 7-bit)" "$OUT/editor_wt"
 # the desk's path into the engine (host/sk_host.c with SKM_INFECT=1, as the VST builds it): the whole
 # 256-byte patch loads and reads back through sk_host_infekt_load_patch / _read_patch.
 cc -O1 -w -ffp-contract=off -DSKM_INFECT=1 -DSY_UNI_CAP -DVOICE_POOL=128 -Ibuild/gen -Ifirmware/src -Ihost -I"$VA" -Ivendor/infekt \

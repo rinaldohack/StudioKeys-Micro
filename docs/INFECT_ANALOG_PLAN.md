@@ -393,3 +393,13 @@ device loop with the owner (flash only on their explicit go-ahead, per the stand
   CMake pass `-DSY_UNI_CAP` so the engine TUs and the caller agree on `sy_synth`'s layout. The
   device build still compiles no engine TUs (that is the Gate D overlay work): defining it there
   would need the engine TUs built with the same flag.
+- **VA patch bank limit (2026-12-23)**: the InfeKt patch bank (`OBJ_UPVA`, up_va.c) is one sector,
+  `VA_SLOTS` 16 of the 90 user slots (16 x 228 + 12 = 3,660 B under one payload). Saving an ANALOG
+  preset beyond slot 15 has nowhere to put its 256-byte patch, so `up_store` refuses it ("NO ROOM")
+  rather than storing a record without one.
+- **The A/B gap explained (2026-12-23)**: the old engine's WAVE enum (SAW..HYPE, 0..8) is written into
+  the InfeKt patch's `O1_SHAPE` (A17), which there is the sine -> saw -> pulse morph (0 sine, 64 saw,
+  127 square); the engine's wave selector `O1_WAVE` (A19: 0 sine, 1 triangle, 2..63 wavetable, 64 narrow
+  pulse) is never written, so every old wave plays a saw-like shape (a probe: WAVE 0..8 rms 1011..1627)
+  and SAW is a sine. Stage 4c's `tools/gen_va_presets.py` is the fix: map WAVE to O1_SHAPE / O1_WAVE /
+  O2_SYNC / RING_VOL / UNISON+UNI_DET, DTN to the spread, and DTN cents to O2_DET.

@@ -220,6 +220,11 @@ int sk_host_load_fm6_packed(const uint8_t *packed, uint32_t n);
 int sk_host_load_analog_values(const int16_t *values, uint32_t n);
 int sk_host_user_save_sound(uint32_t slot, int kind, const uint8_t *packed, const int16_t *values,
                             uint32_t n, const char *name);
+#define SK_WT_PATCH_BYTES 64u
+int sk_host_wt_patch_get(uint8_t *out, uint32_t cap);
+int sk_host_wt_patch_set(const uint8_t *in, uint32_t len);
+int sk_host_wt_eval_frame(uint32_t table_id, uint32_t frame_pos, uint32_t warp, uint32_t warp_amt,
+                          float *out, uint32_t n);
 
 /* P18 undo/redo (thin build: no-op — the firmware model is not there to swap). */
 void sk_host_undo_mark(void);
