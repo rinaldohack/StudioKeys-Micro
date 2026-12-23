@@ -174,6 +174,7 @@ static void wheel_migrate(int16_t *p, uint32_t np);
 #define ENGI_WHEEL 7u
 #define ENGI_PHYS 9u
 #define ENGI_DRUM 10u
+#define ENGI_WTABLE 13u
 /* PHYS MODEL DRUM (MODEL 4, before 1.0) -> the DRUM engine, its E values in place: {MODEL, TUNE, TONE, DECY,
  * SNAP, ACC, KICK 0..127, PERC 0..127} -> {KIT, TUNE, TONE, DECY, SNAP, ACC, KICK 0..1, DRV 0}. 1 = it was one
  * (its engine is ENGI_DRUM now); projects (project.c) and user presets (upreset.c) */

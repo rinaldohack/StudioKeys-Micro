@@ -214,6 +214,11 @@ const char *sk_host_sample_slot_error(int rc);
  * matching smp_user_hdr_t with frame count at byte 6 and data at offset 512) into sample slot 0
  * and notify eng_wt.c (wt_scan). Returns 0 on success, negative on invalid image. */
 int sk_host_load_wt_fswt(const uint8_t *data, uint32_t len);
+#define SK_WT_PATCH_BYTES 64u
+int sk_host_wt_patch_get(uint8_t *out, uint32_t cap);
+int sk_host_wt_patch_set(const uint8_t *in, uint32_t len);
+int sk_host_wt_eval_frame(uint32_t table_id, uint32_t frame_pos, uint32_t warp, uint32_t warp_amt,
+                          float *out, uint32_t n);
 
 /* Firmware UI peek — desk follows page/engine (plan phase 4). */
 typedef struct {

@@ -597,6 +597,54 @@ static void sample_wave_tick(const track_t *t)
     sample_wave.ready = sample_wave.pos == z->n;
 }
 
+static void graph_wt(const track_t *t, uint16_t c)
+{
+    const uint32_t tr = wt_part(t);
+    const wt_patch_t *wp = &wt_patch[tr];
+    const uint32_t tbl = wp->ver == 1u ? wp->a_table : 0u;
+    const uint32_t pos = wp->ver == 1u ? wp->a_pos : (uint32_t)clamp(t->p[P_E0], 0, 127);
+    const uint32_t warp = wp->ver == 1u ? wp->a_warp : (uint32_t)(t->p[P_E10] < 0 ? 0 : t->p[P_E10]) % WT_NWARP;
+    const uint32_t wamt = wp->ver == 1u ? wp->a_warp_amt : 96u;
+    const uint32_t ftype = wp->ver == 1u ? wp->flt_type : wt_e11_to_flt(t->p[P_E11]);
+    const int32_t h = (int32_t)cv_h - GOY;
+    const int32_t x0 = 12, w = 192;
+    const int32_t base_cy = (h >= 84) ? (h / 2 + 12) : (h / 2 + 8);
+    const int32_t amp = (h >= 84) ? 20 : 12;
+    const int32_t dx = 7, dy = (h >= 84) ? -5 : -3;
+    int16_t pts[48];
+    int32_t s, i;
+    const char *tname = (tbl == 0u && wt_frames) ? "FSWT" : N_WT_TABLES[tbl % WT_NTABLE];
+    const char *wname = N_WT_WARP[warp % WT_NWARP];
+    const char *fname = N_WT_FILT[ftype % WT_NFILT];
+
+    /* Top badges strictly inside the 240 px canvas */
+    cv_free_text(8, 2, &AF_S, tname, T_THEME, T_SURF, 76);
+    cv_free_text(88, 2, &AF_S, wname, T_MID, T_SURF, 72);
+    cv_free_text(164, 2, &AF_S, fname, T_MID, T_SURF, 68);
+
+    /* Three receding wireframe slices + foreground active frame */
+    for (s = 3; s >= 0; s--) {
+        uint32_t fp = (pos + (uint32_t)s * 18u) & 127u;
+        int32_t ox = x0 + s * dx;
+        int32_t cy = base_cy + s * dy;
+        uint16_t col = s == 0 ? c : (s == 1 ? T_MID : T_DIM);
+        int32_t px = 0, py = 0;
+        wt_eval_display_frame(tbl, fp, warp, wamt, pts, 48u);
+        for (i = 0; i < 48; i++) {
+            int32_t x = ox + (i * w) / 47;
+            int32_t y = cy - (pts[i] * amp) / 32768;
+            if (y < 14) y = 14;
+            if (y >= h - 2) y = h - 3;
+            if (i > 0) {
+                if (s == 0) cv_line_t(px, py, x, y, col, 2);
+                else cv_line(px, py, x, y, col);
+            }
+            px = x;
+            py = y;
+        }
+    }
+}
+
 static void graph_sample(uint16_t c)
 {
     uint32_t i;
@@ -985,6 +1033,8 @@ static uint32_t graph_signature(void)
         h ^= (ui.hot_t ? ui.hot_col + 1u : 0u) * 65537u;
     if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_FM6)   /* the patch (PAT's algorithm, levels, FB) */
         h ^= (fm6_pgen[(t - trk) % NTRK] + 1u) * 2246822519u;
+    if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_WT)
+        h ^= (wt_pgen[(t - trk) % NTRK] + 1u) * 2246822519u ^ (wt_gen * 131u);
     if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_SAMPLE) h ^= sample_wave.pos * 13u + sample_wave.key;
     if (pg->graph == GR_STEPS || pg->graph == GR_ROLL || pg->graph == GR_CHANCE) {
         uint32_t ph = song.playing ? t->seq_idx : 0xFFFFu;
@@ -1671,6 +1721,7 @@ static void draw_graph(void)
             break;
         default:
             if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_WHEEL) graph_wheel(t, c);
+            else if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_WT) graph_wt(t, c);
             else if (pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_SAMPLE && sample_wave.ready) graph_sample(c);
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_FM6) graph_fm6(t, c);   /* EDIT 1 and 2 */
 #if SKM_FM4

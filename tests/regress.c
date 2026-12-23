@@ -830,7 +830,7 @@ static int chk_wt_shape(char *msg, uint32_t n)
     track_t *t = &trk[0];
     voice_t *v, s0;
     vmod_t m = {.inc = 20000, .pitch16 = 960, .amp0 = 32767, .amp1 = 32767, .cutoff = 64 << 8, .shape = 64 << 8};
-    int32_t o0[CTL], o1[CTL];
+    int32_t o0[CTL] = {0}, o1[CTL] = {0};
     uint32_t i, diff = 0, bad = 0;
     int64_t e0 = 0, e1 = 0;
     host_tracks_init();
