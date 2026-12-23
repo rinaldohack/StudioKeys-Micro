@@ -261,8 +261,6 @@ static void rec_tap(void)
     /* Finalized as Tap Tempo in Commit 3C. */
 }
 
-static int live_rec_sel(void) { return 0; }
-
 /* the OCT- / OCT+ dialog (ui_draw.c draws it); trk: the track or the slot it is about */
 static void confirm_open(uint32_t kind, uint32_t trk)
 {
@@ -274,10 +272,7 @@ static void confirm_open(uint32_t kind, uint32_t trk)
 
 static int rec_hold_page(void) { return 0; }
 static void rec_hold_clear(void) {}
-static void page_go(int32_t d) { (void)d; }
-static void grid_edit(uint32_t slot, int32_t steps) { (void)slot; (void)steps; }
 static void grid_keys(uint32_t pressed) { (void)pressed; }
-static void step_edit(uint32_t slot, int32_t steps) { (void)slot; (void)steps; }
 
 static int32_t smk_home_accel(uint32_t enc, int32_t s, int32_t range);   /* (below): per-knob accel, 0..7 */
 
@@ -406,8 +401,6 @@ static uint32_t oct_taps(uint32_t pressed, int here)
     }
     return tap;
 }
-
-static void seq_entry(uint32_t pressed) { (void)pressed; }
 
 static void presets_turn(int32_t s)
 {

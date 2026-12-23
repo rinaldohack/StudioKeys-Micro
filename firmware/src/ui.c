@@ -23,10 +23,7 @@ static void up_name(uint32_t k, char *b);
 static void up_slot_label(char *b, uint32_t k);
 static void up_ui(uint32_t op, uint32_t k);
 static int up_has_pat(uint32_t k);               /* user presets that hold a pattern */
-static uint32_t up_pat_count(void);
-static uint32_t up_pat_nth(uint32_t n);
 static uint32_t up_pat_rank(uint32_t slot);
-static void up_pat_load(track_t *t, uint32_t k);
 static void up_auto_name(char *b, uint32_t e, uint32_t k);   /* naming (ui_name.c) */
 static void up_ui_named(uint32_t op, uint32_t k, const char *name);
 static int project_save_as(uint32_t slot, const char *name);
@@ -474,15 +471,9 @@ static void undo_swap(void)
 }
 
 /* Sequencer/pattern loading retired in single-patch mode. */
-static void load_pat16(track_t *t, const uint8_t *note, const uint8_t *flags) { (void)t; (void)note; (void)flags; }
-static void load_grid16(track_t *t, const uint8_t *hit, const uint8_t *acc) { (void)t; (void)hit; (void)acc; }
 static void track_defaults_steps(track_t *t) { (void)t; }
-static uint32_t pat_count(void) { return 0u; }
 static void pat_label(uint32_t n, char *tag, char *name) { (void)n; tag[0] = 0; name[0] = 0; }
-static void pat_load(track_t *t, uint32_t n) { (void)t; (void)n; }
-static int pat_needs_confirm(const track_t *t) { (void)t; return 0; }
 static uint32_t pat_pick(void) { return 0u; }
-static void pat_load_ui(track_t *t, uint32_t n) { (void)t; (void)n; }
 
 /* the track's settings, not the sound's: what a sound load (factory or user preset, an engine jump,
  * TOOLS INIT) leaves alone. The mix (LEVEL, PAN, MUTE: the patch's own, LEVEL on fader 1), the arpeggiator,

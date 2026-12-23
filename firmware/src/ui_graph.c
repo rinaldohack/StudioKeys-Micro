@@ -959,18 +959,6 @@ static void graph_user(void)
         list_row(LIST_Y(row), k == ui.uslot, tag, T_MID, nm, used ? T_TEXT : T_DIM, 232);
     }
 }
-/* SEQ > PATTERNS: the pattern list around the one picked ("03  MELODY", "U07  MY BASS") */
-static void graph_pats(void)
-{
-    uint32_t n = pat_count(), cur = pat_pick();
-    int32_t row, first = clamp((int32_t)cur - 3, 0, (int32_t)n > 7 ? (int32_t)n - 7 : 0);
-    for (row = 0; row < 7 && (uint32_t)(first + row) < n; row++) {
-        uint32_t k = (uint32_t)(first + row);
-        char tag[4], nm[13];
-        pat_label(k, tag, nm);
-        list_row(LIST_Y(row), k == cur, tag, T_MID, nm, T_TEXT, 232);
-    }
-}
 /* project slots: the name (none: USED) / EMPTY, the selected one filled */
 static void graph_slots(void)
 {
@@ -1117,10 +1105,6 @@ static void draw_graph(void)
         case GR_USER:
             cv_oy = 0;
             graph_user();
-            break;
-        case GR_PATS:
-            cv_oy = 0;
-            graph_pats();
             break;
         case GR_TOOLS:
             cv_oy = 0;

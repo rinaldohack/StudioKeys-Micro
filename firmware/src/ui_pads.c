@@ -26,9 +26,7 @@ enum {
     PAD_WAVE0, PAD_WAVE1, PAD_PARAM0, PAD_PARAM1, PAD_PARAM2,
     PAD_TOGGLE,                  /* param: on / off enum, tap flips it */
     PAD_ARPMODE, PAD_OCTDN, PAD_OCTUP, PAD_FREEZE,
-    PAD_RECALL, PAD_EDITJUMP, PAD_SPLIT, PAD_PANIC,
-    PAD_SPL_LO, PAD_SPL_HI, PAD_SPL_NOTE,   /* P13: the SPLIT page's track and note picks */
-    PAD_MOTION_ON, PAD_AUTOREC, PAD_MOTION_CLR,   /* P16: AUTOMATION page */
+    PAD_RECALL, PAD_EDITJUMP, PAD_PANIC,
     PAD_QNT, PAD_CHRD, PAD_VOIC,  /* P17: the SCL / CHORD pages' direct picks */
     PAD_DBAR,                    /* P5: a drawbar pair: param = bar (0..8) | up (1) << 4 */
     PAD_LESLIE, PAD_PERC, PAD_PERCHAR, PAD_PDEC, PAD_CLICK   /* P5: WHEEL's switch half */
@@ -198,19 +196,6 @@ static const pad_action_t PAD_WHEEL[16] = {
     {PAD_CLICK, PC_RED, 0, "CLK", "KEY CLICK"},
 };
 
-/* DRUM (P5b): both rows are playable. Row 1 = the eight sequencer lanes (DRUM_LANE_NOTE), row 2 = eight
- * more GM voices. A tap strikes the selected track's kit and also picks the lane for the grid. */
-static const pad_action_t PAD_DRUM[16] = {
-    {PAD_LANE, PC_GRN, 0, "BD", "KICK"}, {PAD_LANE, PC_GRN, 1, "SD", "SNARE"},
-    {PAD_LANE, PC_GRN, 2, "CP", "CLAP"}, {PAD_LANE, PC_GRN, 3, "CH", "CLOSED HAT"},
-    {PAD_LANE, PC_GRN, 4, "OH", "OPEN HAT"}, {PAD_LANE, PC_GRN, 5, "TM", "TOM"},
-    {PAD_LANE, PC_GRN, 6, "RS", "RIM"}, {PAD_LANE, PC_GRN, 7, "CB", "BELL"},
-    {PAD_HIT, PC_GRN, 35, "PUN", "PUNCH"}, {PAD_HIT, PC_GRN, 41, "TML", "LOW TOM"},
-    {PAD_HIT, PC_GRN, 43, "TOM", "HIGH TOM"}, {PAD_HIT, PC_GRN, 49, "CRS", "CRASH"},
-    {PAD_HIT, PC_GRN, 51, "RID", "RIDE"}, {PAD_HIT, PC_GRN, 54, "TMB", "TAMB"},
-    {PAD_HIT, PC_GRN, 75, "CLV", "CLAVE"}, {PAD_HIT, PC_GRN, 53, "BEL", "BELL"},
-};
-
 /* P5d: Performance. Paginated recall surface covering all UP_SLOTS (90) user slots.
  * Each page shows 15 recall pads + 1 edit jump.  Page 0 = U01..U15, page 1 = U16..U30, ...
  * page 5 = U76..U90.  90 is exactly 6 pages of 15, so no page has dead pads (the PAD_NONE branch
@@ -238,37 +223,6 @@ static const pad_action_t *perf_pad(uint32_t pad)
     }
     return &perf_one;
 }
-
-/* P13: the SPLIT page. Pads 1-4 pick the LOW side's mixer track, 5-8 the HIGH side's, 9-12 a split
- * note around the keybed's middle and pad 16 arms / disarms the split. Tracks picked this way never
- * collide (the other side steps aside), so a pad press cannot switch the split off. */
-static const pad_action_t PAD_SPLIT_PAGE[16] = {
-    {PAD_SPL_LO, PC_GRN, 0, "L1", "LOW TRACK 1"}, {PAD_SPL_LO, PC_GRN, 1, "L2", "LOW TRACK 2"},
-    {PAD_SPL_LO, PC_GRN, 2, "L3", "LOW TRACK 3"}, {PAD_SPL_LO, PC_GRN, 3, "L4", "LOW TRACK 4"},
-    {PAD_SPL_HI, PC_GRN, 0, "H1", "HIGH TRACK 1"}, {PAD_SPL_HI, PC_GRN, 1, "H2", "HIGH TRACK 2"},
-    {PAD_SPL_HI, PC_GRN, 2, "H3", "HIGH TRACK 3"}, {PAD_SPL_HI, PC_GRN, 3, "H4", "HIGH TRACK 4"},
-    {PAD_SPL_NOTE, PC_AMB, 60, "C4", "SPLIT AT C4"}, {PAD_SPL_NOTE, PC_AMB, 65, "F4", "SPLIT AT F4"},
-    {PAD_SPL_NOTE, PC_AMB, 72, "C5", "SPLIT AT C5"}, {PAD_SPL_NOTE, PC_AMB, 79, "G5", "SPLIT AT G5"},
-    {PAD_OCTDN, PC_AMB, 0, "OCT-", "OCTAVE DOWN"}, {PAD_OCTUP, PC_AMB, 0, "OCT+", "OCTAVE UP"},
-    {PAD_PANIC, PC_RED, 0, "PNC", "PANIC"},
-    {PAD_SPLIT, PC_GRN, 0, "SPL", "SPLIT ON/OFF"},
-};
-
-/* P16: AUTOMATION. Pads 1..3 are the page's own verbs (playback, AUTO REC, clear); the rest
- * keep the familiar step / FX / octave surface so the page never goes dark. Pad 2 blinks red
- * while armed: that is the legend for "knob moves are being captured", and the cards carry
- * MOTION's icon on every parameter that has an event (ui_draw.c card_mot_of). */
-static const pad_action_t PAD_MOTION[16] = {
-    {PAD_MOTION_ON, PC_GRN, 0, "PLAY", "MOTION PLAY"},
-    {PAD_AUTOREC, PC_RED, 0, "AUTO", "AUTO REC"},
-    {PAD_MOTION_CLR, PC_RED, 0, "CLR", "CLEAR AUTOMATION"},
-    {PAD_STEP, PC_GRN, 0, "ST", "STEP"}, {PAD_STEP, PC_GRN, 1, "ST", "STEP"},
-    {PAD_STEP, PC_GRN, 2, "ST", "STEP"}, {PAD_STEP, PC_GRN, 3, "ST", "STEP"},
-    {PAD_STEP, PC_GRN, 4, "ST", "STEP"},
-    FX4,
-    {PAD_OCTDN, PC_AMB, 0, "OCT-", "OCTAVE DOWN"}, {PAD_OCTUP, PC_AMB, 0, "OCT+", "OCTAVE UP"},
-    {PAD_FREEZE, PC_BLU, 0, "FRZ", "FREEZE"}, {PAD_PANIC, PC_RED, 0, "PNC", "PANIC"},
-};
 
 /* P17: SCL — the scale page's four knobs (ROOT, SCL, QNT, TRN) cycled from the first four pads, then
  * the key lock picked outright: OFF / SNAP / WHITE / SEQ. WHITE and SEQ are the musical ones (the key
@@ -374,14 +328,6 @@ static int pad_active(const pad_action_t *a)
         return t->p[a->param] != 0;
     case PAD_FREEZE:
         return 0;
-    case PAD_SPLIT:
-    case PAD_SPL_LO:
-    case PAD_SPL_HI:
-    case PAD_SPL_NOTE:
-    case PAD_MOTION_ON:
-    case PAD_AUTOREC:
-    case PAD_MOTION_CLR:
-        return 0;
     case PAD_QNT:                                    /* P17: the key lock picked outright */
         return t->p[P_QUANT] == a->param;
     case PAD_CHRD:                                   /* P17: the chord type picked outright */
@@ -427,7 +373,7 @@ static int pad_is_switch(uint8_t act)
     switch (act) {
     case PAD_FX_DIST: case PAD_FX_CHOR: case PAD_FX_DLY: case PAD_FX_REV:
     case PAD_PERC: case PAD_CLICK:
-    case PAD_TOGGLE: case PAD_SPLIT:
+    case PAD_TOGGLE:
         return 1;
     default:
         return 0;
@@ -449,8 +395,6 @@ static uint32_t pad_colour(const pad_action_t *a)
     }
     if (a->act == PAD_EDITJUMP)
         return up_used(TSEL->user ? TSEL->user - 1u : 0u) ? PC_BLU : PC_DIM;
-    if (a->act == PAD_AUTOREC)
-        return PC_DIM;
     if (a->act == PAD_LESLIE) {                    /* P5: red off, amber chorale, green tremolo */
         int32_t r = TSEL->p[P_E11];
         return r == 1 ? PC_AMB : r ? PC_GRN : PC_RED;
@@ -788,14 +732,6 @@ static void pad_do(const pad_action_t *a)
         break;                                   /* (handled on release, in smk_pads_run) */
     case PAD_EDITJUMP:
         page_tap(B_EDIT);                        /* P5d: the selected sound's engine page (the PARA walk) */
-        break;
-    case PAD_SPLIT:
-    case PAD_SPL_LO:
-    case PAD_SPL_HI:
-    case PAD_SPL_NOTE:
-    case PAD_MOTION_ON:
-    case PAD_AUTOREC:
-    case PAD_MOTION_CLR:
         break;
     case PAD_FREEZE: case PAD_PGDN: case PAD_PGUP:
         break;

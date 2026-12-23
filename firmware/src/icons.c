@@ -265,19 +265,11 @@ static uint32_t engine_icon(const char *name)
     return ICON_GENERIC;
 }
 
-/* MOTION: the knob and its trace; recording into it (REC armed on the selected track, playing): its REC form */
-static uint32_t motion_icon(void) { return ICON_X_MOTION; }
-
-/* the icon beside a page's title in the footer (the pages that have one of their own; else ICON_NONE) */
+/* the icon beside a page's title in the footer (retired SEQ/SONG/CHANCE/MOTION pages removed) */
 static uint32_t page_icon(const page_t *pg)
 {
-    switch (pg->graph) {
-    case GR_PATS: return ICON_X_PATTERN;      /* SEQ > PHRASES: the pattern loader */
-    case GR_SONG: return ICON_X_SONG;         /* SONG: the disc */
-    case GR_CHANCE: return ICON_PROB;         /* CHANCE: the die */
-    case GR_MOTION: return motion_icon();
-    default: return ICON_NONE;
-    }
+    (void)pg;
+    return ICON_NONE;
 }
 
 #else
@@ -286,6 +278,5 @@ static uint32_t param_icon(const param_desc_t *d, int32_t v) { (void)d; (void)v;
 static uint32_t engine_icon(const char *name) { (void)name; return ICON_NONE; }
 static uint32_t mod_src_icon(int32_t s) { (void)s; return ICON_NONE; }
 static uint32_t mod_dst_icon(const track_t *t, int32_t d) { (void)t; (void)d; return ICON_NONE; }
-static uint32_t motion_icon(void) { return ICON_NONE; }
 static uint32_t page_icon(const page_t *pg) { (void)pg; return ICON_NONE; }
 #endif

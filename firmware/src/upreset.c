@@ -465,25 +465,8 @@ static int up_load(uint32_t k)
     return 0;
 }
 
-/* the patterns of the user presets (SEQ > PATTERNS lists them after the factory ones, ui.c pat_count) */
+/* the patterns of the user presets (legacy hint lookup in preset_pat_hint) */
 static int up_has_pat(uint32_t k) { return up_used(k) && !up_pat_empty(up_rec(k)); }
-
-static uint32_t up_pat_count(void)
-{
-    uint32_t k, n = 0;
-    for (k = 0; k < UP_SLOTS; k++)
-        n += (uint32_t)up_has_pat(k);
-    return n;
-}
-
-static uint32_t up_pat_nth(uint32_t n)         /* slot of the n-th one that holds a pattern (n < up_pat_count()) */
-{
-    uint32_t k;
-    for (k = 0; k < UP_SLOTS; k++)
-        if (up_has_pat(k) && !n--)
-            return k;
-    return 0;
-}
 
 static uint32_t up_pat_rank(uint32_t slot)     /* ones that hold a pattern before it */
 {
@@ -492,9 +475,6 @@ static uint32_t up_pat_rank(uint32_t slot)     /* ones that hold a pattern befor
         n += (uint32_t)up_has_pat(k);
     return n;
 }
-
-/* Pattern loading retired with the sequencer (single-patch mode). */
-static void up_pat_load(track_t *t, uint32_t k) { (void)t; (void)k; }
 
 /* the engine a used slot's sound plays on (a DIGITAL record: FM6, without SKM_FM4) */
 static uint32_t up_engine(uint32_t k) { return eng_ok(up_rec(k)->engine) ? up_rec(k)->engine : ENGI_FM6; }
