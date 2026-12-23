@@ -24,8 +24,10 @@ enum {
     MCU_N_FF = 0x5C,
     MCU_N_STOP = 0x5D,
     MCU_N_PLAY = 0x5E,
-    MCU_N_RECORD = 0x5F
+    MCU_N_RECORD = 0x5F,
+    MCU_N_TOUCH0 = 0x68
 };
+enum { MCU_TOUCH_IDLE_MS = 300u };
 enum { MCU_CC_VPOT0 = 0x10, MCU_CC_JOG = 0x3C };
 enum { MCU_X_LEFT = 0, MCU_X_RIGHT = 1, MCU_X_FADER = 2, MCU_X_CHORD = 3, MCU_X_REPEAT = 4 };
 
@@ -49,7 +51,9 @@ typedef struct {
 
 static sk_hui_t sk_hui;
 static uint8_t skh_tc_digit[8];
-static uint8_t skh_fader_was[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+static int16_t skh_fader_was[4] = {-1, -1, -1, -1};
+static uint8_t skh_touch_on[4], skh_touch_strip[4];
+static uint32_t skh_touch_ms[4];
 /* held-note trackers, file scope so leaving the surface releases what is still down */
 static int skh_was_play, skh_was_stop, skh_was_rec, skh_was_rew, skh_was_ff;
 static int skh_was_bank_l, skh_was_bank_r;
@@ -141,7 +145,12 @@ static void sk_hui_reset(void)
     uint32_t i;
     memset(&sk_hui, 0, sizeof sk_hui);
     memset(skh_tc_digit, 0, sizeof skh_tc_digit);
-    memset(skh_fader_was, 0xFF, sizeof skh_fader_was);
+    for (i = 0; i < 4u; i++) {
+        skh_fader_was[i] = -1;
+        skh_touch_on[i] = 0;
+        skh_touch_strip[i] = 0;
+        skh_touch_ms[i] = 0;
+    }
     for (i = 0; i < 8u; i++) {
         sk_hui.fader[i] = 100;
         str_cpy(sk_hui.name[i], "----", sizeof sk_hui.name[i]);
@@ -171,6 +180,17 @@ static void sk_hui_enter(void)
     sk_hui_reset();
     skh_extra_prev = smk_extra_down();           /* the key that switched here is not a fresh press */
     skh_conn_query();                            /* the MCU announces itself when the surface opens */
+}
+
+static void skh_touch_release_all(void)
+{
+    uint32_t i;
+    for (i = 0; i < 4u; i++) {
+        if (skh_touch_on[i]) {
+            skh_note(MCU_N_TOUCH0 + skh_touch_strip[i], 0);
+            skh_touch_on[i] = 0;
+        }
+    }
 }
 
 /* leaving MCU with a key or pad still down: release what the surface would have sent on key-up */
@@ -205,6 +225,7 @@ static void sk_hui_leave(void)
             skh_was_recb[i] = 0;
         }
     }
+    skh_touch_release_all();
 }
 
 /* the LCD: command 0x12, an offset then up to 112 chars, 55 per line (0x00-0x37 upper, 0x38-0x6F lower) */
@@ -422,8 +443,10 @@ static void sk_hui_poll(uint32_t pressed)
     skh_hold(MCU_N_BANK_R, (down & (1u << MCU_X_RIGHT)) != 0, &skh_was_bank_r);
 
     if (xe & (1u << MCU_X_FADER)) {
+        skh_touch_release_all();
         sk_hui.nibble ^= 1u;
-        memset(skh_fader_was, 0xFF, sizeof skh_fader_was);
+        for (i = 0; i < 4u; i++)
+            skh_fader_was[i] = -1;
         sk_hui.dirty = 1;
         ui_message(sk_hui.nibble ? "STRIPS 5-8" : "STRIPS 1-4");
     }
@@ -485,18 +508,37 @@ static void sk_hui_poll(uint32_t pressed)
 
     for (i = 0; i < 4u; i++) {
         int raw = smk_an[faddr[i]];
-        uint32_t v7, strip;
-        if (raw < 0)
+        uint32_t r10, v14, strip;
+        if (raw < 0) {
+            if (skh_touch_on[i] && (uint32_t)(fm1_ms - skh_touch_ms[i]) >= MCU_TOUCH_IDLE_MS) {
+                skh_note(MCU_N_TOUCH0 + skh_touch_strip[i], 0);
+                skh_touch_on[i] = 0;
+            }
             continue;
-        v7 = (uint32_t)raw >> 3;
-        if (v7 > 127u)
-            v7 = 127u;
-        if (v7 == skh_fader_was[i])
-            continue;
-        skh_fader_was[i] = (uint8_t)v7;
+        }
+        r10 = raw > 1023 ? 1023u : (uint32_t)raw;
+        if (skh_fader_was[i] >= 0) {
+            int d = (int)r10 - (int)skh_fader_was[i];
+            int db = skh_touch_on[i] ? 1 : 2;          /* ignore ±1 LSB jitter while idle; full 10-bit while moving */
+            if (d < db && d > -db) {
+                if (skh_touch_on[i] && (uint32_t)(fm1_ms - skh_touch_ms[i]) >= MCU_TOUCH_IDLE_MS) {
+                    skh_note(MCU_N_TOUCH0 + skh_touch_strip[i], 0);
+                    skh_touch_on[i] = 0;
+                }
+                continue;
+            }
+        }
+        skh_fader_was[i] = (int16_t)r10;
         strip = base + i;
-        sk_hui.fader[strip] = (uint8_t)v7;
-        skh_pb(strip, v7 << 7);
+        if (!skh_touch_on[i]) {
+            skh_touch_on[i] = 1;
+            skh_touch_strip[i] = (uint8_t)strip;
+            skh_note(MCU_N_TOUCH0 + strip, 127u);
+        }
+        skh_touch_ms[i] = fm1_ms;
+        v14 = (r10 << 4) | (r10 >> 6);                 /* 10-bit ADC (0..1023) -> full 14-bit (0..16383) */
+        sk_hui.fader[strip] = (uint8_t)(v14 >> 7);
+        skh_pb(strip, v14);
         sk_hui.dirty = 1;
     }
 }

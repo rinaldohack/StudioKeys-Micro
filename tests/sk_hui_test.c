@@ -236,16 +236,40 @@ int main(void)
         host_out_n == 2u && host_out[0] == um(11u, 0xB0u, 0x10u, 10u) &&
         host_out[1] == um(11u, 0xB0u, 0x17u, 0x45u));
 
-    smk_an[3] = 400;                          /* FADER1 is mux 3 -> strip 0, 400 >> 3 = 50 */
+    fm1_ms = 1000u;
+    smk_an[3] = 400;                          /* FADER1 mux 3 -> strip 0: 14-bit (400<<4)|(400>>6) = 6406 (lsb 6, msb 50) */
     clear();
     frame(0);
-    bad += (uint32_t)check("fader: mux 3 -> pitch bend on strip 0, value 50",
-        host_out_n == 1u && host_out[0] == um(14u, 0xE0u, 0u, 50u));
-    smk_an[0] = 800;                          /* FADER2 is mux 0 -> strip 1, 100 */
+    bad += (uint32_t)check("fader: touch-on 0x68 + full 14-bit pitch bend on strip 0",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x68u, 127u) &&
+        host_out[1] == um(14u, 0xE0u, 6u, 50u));
+    fm1_ms += 100u;
+    smk_an[3] = 404;                          /* +4 raw counts (same MSB 50, LSB 70): no dup touch-on */
+    clear();
     frame(0);
-    frame(0);                                /* unchanged: not sent again */
-    bad += (uint32_t)check("fader: mux 0 -> strip 1, 100, and an unchanged level is not re-sent",
-        host_out_n == 2u && host_out[1] == um(14u, 0xE1u, 0u, 100u));
+    bad += (uint32_t)check("fader: keeps 10-bit resolution inside old >>3 step (LSB 70, MSB 50)",
+        host_out_n == 1u && host_out[0] == um(14u, 0xE0u, 70u, 50u));
+    fm1_ms += 200u;                           /* only 200 ms idle: still touched */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("fader: still touched after 200 ms idle", host_out_n == 0u);
+    fm1_ms += 100u;                           /* 300 ms idle: touch-off */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("fader: touch-off 0x68 after 300 ms idle",
+        host_out_n == 1u && host_out[0] == um(8u, 0x80u, 0x68u, 0u));
+    smk_an[3] = 405;                          /* 1-count jitter while idle: ignored */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("fader: ignores 1-count jitter while idle (no spurious touch)",
+        host_out_n == 0u);
+    smk_an[0] = 1023;                         /* FADER2 mux 0 -> strip 1 full scale: 0x3FFF */
+    clear();
+    frame(0);
+    frame(0);                                 /* unchanged: not sent again */
+    bad += (uint32_t)check("fader: full-scale 1023 -> touch 0x69 + 14-bit 0x3FFF, no repeat",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x69u, 127u) &&
+        host_out[1] == um(14u, 0xE1u, 127u, 127u));
 
     smk_an[4] = 100;                          /* the jog wheel settles */
     frame(0);
@@ -255,14 +279,16 @@ int main(void)
     bad += (uint32_t)check("jog: CC 0x3C = 2 after 20 raw counts", host_out_n == 1u &&
         host_out[0] == um(11u, 0xB0u, 0x3Cu, 2u));
 
-    /* the FADER key flips the 4-strip window */
+    /* the FADER key flips the 4-strip window (and releases touch on strip 1) */
+    smk_an[0] = smk_an[3] = -1;
     clear();
     sk_host_extra = 1u << MCU_X_FADER;
     frame(0);
     sk_host_extra = 0;
     frame(0);
-    bad += (uint32_t)check("FADER key: the window flips to strips 5-8", h->nibble == 1u &&
-        host_msg && !strcmp(host_msg, "STRIPS 5-8"));
+    bad += (uint32_t)check("FADER key: window flips to 5-8 and releases active touch 0x69",
+        h->nibble == 1u && host_msg && !strcmp(host_msg, "STRIPS 5-8") &&
+        host_out_n == 1u && host_out[0] == um(8u, 0x80u, 0x69u, 0u));
     clear();
     skl_pad_down[0] = 1;
     frame(0);
@@ -270,11 +296,12 @@ int main(void)
     frame(0);
     bad += (uint32_t)check("pads in the upper window: pad 0 -> sel note 0x1C",
         host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x1Cu, 127u));
-    smk_an[3] = 800;                          /* the same mux now drives strip 4 */
+    smk_an[3] = 800;                          /* mux 3 now drives strip 4: (800<<4)|(800>>6) = 12812 (lsb 12, msb 100) */
     clear();
     frame(0);
-    bad += (uint32_t)check("faders follow the window: mux 3 -> strip 4",
-        host_out_n == 1u && host_out[0] == um(14u, 0xE4u, 0u, 100u));
+    bad += (uint32_t)check("faders follow the window: mux 3 -> touch 0x6C + strip 4 14-bit",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x6Cu, 127u) &&
+        host_out[1] == um(14u, 0xE4u, 12u, 100u));
 
     /* ---- SysEx: the handshake and the LCD --------------------------------- */
     {
@@ -376,8 +403,10 @@ int main(void)
 
     /* ---- leaving the surface releases held notes --------------------------- */
     {
+        smk_an[3] = -1;
+        sk_hui_leave();
         clear();
-        skl_pad_down[0] = 1;                    /* sel 0 (strips 5-8 window) */
+        skl_pad_down[0] = 1;                    /* sel 0 (strips 1-4 window) */
         frame(0);
         clear();
         sk_hui_leave();
@@ -393,6 +422,15 @@ int main(void)
         bad += (uint32_t)check("leave: a held PLAY sends its note-off",
             host_out_n == 1u && host_out[0] == um(8u, 0x80u, MCU_N_PLAY, 0u));
         frame(0);
+        smk_an[0] = smk_an[1] = smk_an[2] = smk_an[4] = -1;
+        smk_an[3] = 512;                      /* touch strip 0, then leave before 300 ms */
+        sk_hui_enter();
+        clear();
+        frame(0);
+        clear();
+        sk_hui_leave();
+        bad += (uint32_t)check("leave: an active fader touch sends its note-off (0x68)",
+            host_out_n == 1u && host_out[0] == um(8u, 0x80u, 0x68u, 0u));
     }
 
     printf("%s\n", bad ? "MCU SURFACE TEST FAILED" : "mcu surface test passed");
