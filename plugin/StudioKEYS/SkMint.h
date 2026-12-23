@@ -18,6 +18,12 @@ inline constexpr const char* kFont = "PlusJakartaSans-Regular";
 inline constexpr const char* kFontMedium = "PlusJakartaSans-Medium";
 inline constexpr const char* kFontSemiBold = "PlusJakartaSans-SemiBold";
 
+constexpr bool CStrEq(const char* a, const char* b)
+{
+  return *a == *b && (*a == '\0' || CStrEq(a + 1, b + 1));
+}
+static_assert(CStrEq(DEFAULT_FONT, kFont), "DEFAULT_FONT must be overridden to PlusJakartaSans-Regular");
+
 inline iplug::igraphics::IColor From565(uint16_t c)
 {
   const int r = ((c >> 11) & 31) * 255 / 31;
