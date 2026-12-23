@@ -258,8 +258,17 @@ static void ui_message(const char *s) { ui_say(s, ""); }
  * 130 px after the icon) */
 #define MSG_NO_SAMPLE MSG_NOFILE "NO SAMPLE"
 
-static int chain_busy(void) { return 0; }             /* SONG chain: gone with the sequencer */
-static int transport_busy(void) { return song.playing; }   /* a flash erase silences the audio: never mid-play */
+/* A flash erase silences the audio: never mid-play, and never with a PLAY merely queued (transport_req), which
+ * seq_tick starts on the next pass. The audio IRQ sets song.playing as it consumes the request, so the two reads
+ * go together under a snapshot rather than straddling that hand-over (a save in between would erase mid-start). */
+static int transport_busy(void)
+{
+    int busy;
+    fm1_irq_off();
+    busy = song.playing || transport_req == 1u;
+    fm1_irq_on();
+    return busy;
+}
 static void chain_play_ui(void) {}
 
 static void page_entered(void)
