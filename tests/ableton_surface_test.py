@@ -37,9 +37,20 @@ class Element:
     def __init__(self, *a):
         self.args = a
         self.listeners = []
+        self.sent_values = []
 
     def add_value_listener(self, fn):
-        self.listeners.append(fn)
+        if fn not in self.listeners:
+            self.listeners.append(fn)
+
+    def remove_value_listener(self, fn):
+        self.listeners.remove(fn)
+
+    def value_has_listener(self, fn):
+        return fn in self.listeners
+
+    def send_value(self, value, force=False):
+        self.sent_values.append((value, force))
 
 
 class ButtonElement(Element):
@@ -87,6 +98,8 @@ class SessionComponent:
     def set_clip_launch_buttons(self, m): self.clip_launch = m
     def track_offset(self): return self.offset
     def add_offset_listener(self, fn): self.offset_listeners.append(fn)
+    def remove_offset_listener(self, fn): self.offset_listeners.remove(fn)
+    def offset_has_listener(self, fn): return fn in self.offset_listeners
 
 
 class Strip:
@@ -142,6 +155,7 @@ class ControlSurface:
         self.c_instance = c_instance
         self.sent = c_instance.sent
         self.held = c_instance.held
+        self.super_disconnected = False
 
     def component_guard(self): return contextlib.nullcontext()
     def song(self): return self.c_instance.song
@@ -149,6 +163,24 @@ class ControlSurface:
     def show_message(self, s): self.c_instance.messages.append(s)
     def set_highlighting_session_component(self, c): self.highlight = c
     def set_device_component(self, c): self.device_component = c
+    def disconnect(self): self.super_disconnected = True
+
+
+class Track:
+    def __init__(self, name, devices=None):
+        self.name = name
+        self.devices = list(devices) if devices is not None else []
+        self.name_listeners = []
+
+    def add_name_listener(self, fn):
+        if fn not in self.name_listeners:
+            self.name_listeners.append(fn)
+
+    def remove_name_listener(self, fn):
+        self.name_listeners.remove(fn)
+
+    def name_has_listener(self, fn):
+        return fn in self.name_listeners
 
 
 class Song:
@@ -156,12 +188,18 @@ class Song:
         self.tracks = tracks
         self.is_playing = False
         self.record_mode = False
+        self.session_record = False
         self.metronome = False
-        self.listeners = {"play": [], "rec": [], "metro": []}
+        self.listeners = {"play": [], "rec": [], "session_rec": [], "metro": []}
+        self.appointed_device = None
+        self.appointed_device_listeners = []
         self.track_listeners = []
+        self.visible_tracks_listeners = []
         self.view = types.SimpleNamespace(
             selected_track=tracks[0] if tracks else None,
-            add_selected_track_listener=lambda fn: self.track_listeners.append(fn))
+            add_selected_track_listener=lambda fn: self.track_listeners.append(fn),
+            remove_selected_track_listener=lambda fn: self.track_listeners.remove(fn),
+            selected_track_has_listener=lambda fn: fn in self.track_listeners)
         self.captured = 0
 
     @property
@@ -169,8 +207,23 @@ class Song:
         return self.tracks
 
     def add_is_playing_listener(self, fn): self.listeners["play"].append(fn)
+    def remove_is_playing_listener(self, fn): self.listeners["play"].remove(fn)
+    def is_playing_has_listener(self, fn): return fn in self.listeners["play"]
     def add_record_mode_listener(self, fn): self.listeners["rec"].append(fn)
+    def remove_record_mode_listener(self, fn): self.listeners["rec"].remove(fn)
+    def record_mode_has_listener(self, fn): return fn in self.listeners["rec"]
+    def add_session_record_listener(self, fn): self.listeners["session_rec"].append(fn)
+    def remove_session_record_listener(self, fn): self.listeners["session_rec"].remove(fn)
+    def session_record_has_listener(self, fn): return fn in self.listeners["session_rec"]
     def add_metronome_listener(self, fn): self.listeners["metro"].append(fn)
+    def remove_metronome_listener(self, fn): self.listeners["metro"].remove(fn)
+    def metronome_has_listener(self, fn): return fn in self.listeners["metro"]
+    def add_visible_tracks_listener(self, fn): self.visible_tracks_listeners.append(fn)
+    def remove_visible_tracks_listener(self, fn): self.visible_tracks_listeners.remove(fn)
+    def visible_tracks_has_listener(self, fn): return fn in self.visible_tracks_listeners
+    def add_appointed_device_listener(self, fn): self.appointed_device_listeners.append(fn)
+    def remove_appointed_device_listener(self, fn): self.appointed_device_listeners.remove(fn)
+    def appointed_device_has_listener(self, fn): return fn in self.appointed_device_listeners
     def capture_midi(self): self.captured += 1
 
 
@@ -213,7 +266,7 @@ def load_package():
 class Instance:
     def __init__(self):
         dev = types.SimpleNamespace(name="Operator", can_have_drum_pads=False, parameters=[])
-        tracks = [types.SimpleNamespace(name=f"Trk {i+1}", devices=[dev] if i == 0 else []) for i in range(6)]
+        tracks = [Track(f"Trk {i+1}", [dev] if i == 0 else []) for i in range(6)]
         self.song = Song(tracks)
         self.sent = []
         self.messages = []
@@ -247,11 +300,12 @@ def main():
     check("clip matrix = 2 scenes x 4 tracks of pads 36..43",
           [e.args[3] for row in cs._clip_matrix.rows for e in row] == list(range(36, 44)))
     check("drum matrix = 8 pads 36..43", [e.args[3] for e in cs._drum_matrix.rows[0]] == list(range(36, 44)))
-    check("transport buttons: play 80, stop 81, rec 82, metro 83",
+    check("transport buttons: play 80, stop 81, session rec 82, metro 83",
           (cs._transport.calls["set_play_button"][0].args[3],
            cs._transport.calls["set_stop_button"][0].args[3],
-           cs._transport.calls["set_record_button"][0].args[3],
-           cs._transport.calls["set_metronome_button"][0].args[3]) == (80, 81, 82, 83))
+           cs._rec_btn.args[3],
+           cs._transport.calls["set_metronome_button"][0].args[3]) == (80, 81, 82, 83) and
+          "set_record_button" not in cs._transport.calls)
     check("volume controls = faders CC 41..44 (absolute)",
           [s.calls["set_volume_control"][0].args[2] for s in cs._mixer.strips] == [41, 42, 43, 44])
     check("mute/solo/arm/sel buttons = notes 48/52/56/60..",
@@ -287,6 +341,27 @@ def main():
     for fn in inst.song.track_listeners:
         fn()
 
+    # ---- appointed_device (blue hand) takes precedence over track device[0] ----
+    dev_blue = types.SimpleNamespace(name="Wavetable", can_have_drum_pads=False, parameters=[])
+    inst.song.appointed_device = dev_blue
+    for fn in list(inst.song.appointed_device_listeners):
+        fn()
+    check("appointed_device listener binds device component to blue-hand device",
+          cs._device.calls["set_device"][0] is dev_blue)
+    inst.song.view.selected_track = inst.song.tracks[1]
+    for fn in list(inst.song.track_listeners):
+        fn()
+    check("selected_track change keeps blue-hand device when appointed",
+          cs._device.calls["set_device"][0] is dev_blue)
+    inst.song.appointed_device = None
+    for fn in list(inst.song.appointed_device_listeners):
+        fn()
+    check("clearing appointed_device falls back to selected track's first device",
+          cs._device.calls["set_device"][0] is dev2)
+    inst.song.view.selected_track = inst.song.tracks[0]
+    for fn in list(inst.song.track_listeners):
+        fn()
+
     # ---- face toggle (PARA, note 70) ----
     inst.sent.clear()
     cs._face_btn.listeners[0](1)
@@ -301,10 +376,32 @@ def main():
           cs._face == 0 and cs._device.calls["set_parameter_controls"][0] == tuple(cs._macros))
 
     # ---- pad face toggle (SCALE, note 71) ----
+    drum_rack = types.SimpleNamespace(name="Drum Rack", can_have_drum_pads=True, parameters=[])
+    inst.song.tracks[2].devices.append(drum_rack)
+    cs._drums.calls.pop("set_drum_group_device", None)
+    inst.song.view.selected_track = inst.song.tracks[2]
+    for fn in list(inst.song.track_listeners):
+        fn()
+    check("CLIPS face: selecting track with drum rack does not rebind drums",
+          "set_drum_group_device" not in cs._drums.calls)
+    inst.song.view.selected_track = inst.song.tracks[0]
+    for fn in list(inst.song.track_listeners):
+        fn()
+
     cs._padface_btn.listeners[0](1)
     check("SCALE: drums matrix bound, clip launch released, state pad_face=1",
           cs._session.clip_launch is None and cs._drums.calls["set_matrix"][0] is cs._drum_matrix and
           last_sysex(inst.sent, 0x01)[7] == 1)
+    inst.song.view.selected_track = inst.song.tracks[2]
+    for fn in list(inst.song.track_listeners):
+        fn()
+    check("DRUM face: selecting track with drum rack rebinds DrumGroupComponent",
+          cs._drums.calls["set_drum_group_device"][0] is drum_rack)
+    inst.song.view.selected_track = inst.song.tracks[0]
+    for fn in list(inst.song.track_listeners):
+        fn()
+    check("DRUM face: selecting track without drum rack clears DrumGroupComponent",
+          cs._drums.calls["set_drum_group_device"][0] is None)
     cs._padface_btn.listeners[0](1)
     check("SCALE again: clips rebound, pad_face=0",
           cs._session.clip_launch is cs._clip_matrix and last_sysex(inst.sent, 0x01)[7] == 0)
@@ -327,16 +424,37 @@ def main():
     for fn in inst.song.listeners["play"]:
         fn()
     check("is_playing listener pushes playing=1", last_sysex(inst.sent, 0x01)[10] == 1)
-    inst.song.record_mode = True
-    for fn in inst.song.listeners["rec"]:
+    inst.song.session_record = True
+    for fn in inst.song.listeners["session_rec"]:
         fn()
-    check("record_mode listener pushes recording=1", last_sysex(inst.sent, 0x01)[11] == 1)
+    check("session_record listener pushes recording=1 and lights REC LED",
+          last_sysex(inst.sent, 0x01)[11] == 1 and cs._rec_btn.sent_values[-1] == (127, True))
+    cs._rec_btn.listeners[0](1)
+    cs._rec_btn.listeners[0](0)   # release: must not toggle back
+    check("REC button (note 82) toggles session_record off and clears LED/state",
+          inst.song.session_record is False and inst.song.record_mode is False and
+          last_sysex(inst.sent, 0x01)[11] == 0 and cs._rec_btn.sent_values[-1] == (0, True))
+    cs._rec_btn.listeners[0](1)
+    check("REC button (note 82) toggles session_record on",
+          inst.song.session_record is True and inst.song.record_mode is False and
+          last_sysex(inst.sent, 0x01)[11] == 1 and cs._rec_btn.sent_values[-1] == (127, True))
     inst.song.metronome = True
     for fn in inst.song.listeners["metro"]:
         fn()
     check("metronome listener pushes metro=1", last_sysex(inst.sent, 0x01)[12] == 1)
 
     # ---- bank offset: names follow the window and state carries the bank ----
+    check("initial bank 0 watches track name listeners 0..3 only",
+          all(len(t.name_listeners) == 1 for t in inst.song.tracks[:4]) and
+          all(len(t.name_listeners) == 0 for t in inst.song.tracks[4:]))
+    inst.sent.clear()
+    inst.song.tracks[1].name = "Bass"
+    for fn in list(inst.song.tracks[1].name_listeners):
+        fn()
+    names = [m for m in inst.sent if len(m) == 16 and m[5] == 0x02]
+    check("renaming watched track pushes updated SysEx 02 names",
+          [bytes(m[7:15]).decode() for m in names] == ["Trk 1   ", "Bass    ", "Trk 3   ", "Trk 4   "])
+
     inst.sent.clear()
     cs._session.offset = 4
     for fn in cs._session.offset_listeners:
@@ -345,6 +463,34 @@ def main():
     check("offset 4: names are tracks 5 and 6 then ---- ----",
           [bytes(m[7:15]).decode() for m in names] == ["Trk 5   ", "Trk 6   ", "----    ", "----    "])
     check("offset 4: state bank = 4", last_sysex(inst.sent, 0x01)[8] == 4)
+    check("offset 4: name listeners rebound to tracks 4..5 only",
+          all(len(t.name_listeners) == 0 for t in inst.song.tracks[:4]) and
+          all(len(t.name_listeners) == 1 for t in inst.song.tracks[4:]))
+
+    inst.sent.clear()
+    inst.song.tracks.append(Track("Lead"))
+    for fn in list(inst.song.visible_tracks_listeners):
+        fn()
+    names = [m for m in inst.sent if len(m) == 16 and m[5] == 0x02]
+    check("adding track + visible_tracks listener pushes updated names",
+          [bytes(m[7:15]).decode() for m in names] == ["Trk 5   ", "Trk 6   ", "Lead    ", "----    "])
+    check("adding track + visible_tracks listener watches new track",
+          len(inst.song.tracks[6].name_listeners) == 1)
+    inst.sent.clear()
+    inst.song.tracks[6].name = "Pad"
+    for fn in list(inst.song.tracks[6].name_listeners):
+        fn()
+    names = [m for m in inst.sent if len(m) == 16 and m[5] == 0x02]
+    check("renaming newly added track pushes updated SysEx 02",
+          [bytes(m[7:15]).decode() for m in names] == ["Trk 5   ", "Trk 6   ", "Pad     ", "----    "])
+    inst.sent.clear()
+    removed = inst.song.tracks.pop(5)
+    for fn in list(inst.song.visible_tracks_listeners):
+        fn()
+    names = [m for m in inst.sent if len(m) == 16 and m[5] == 0x02]
+    check("removing track + visible_tracks listener unbinds and pushes names",
+          len(removed.name_listeners) == 0 and
+          [bytes(m[7:15]).decode() for m in names] == ["Trk 5   ", "Pad     ", "----    ", "----    "])
 
     # ---- the firmware's view of every emitted frame (sk_live_sysex) ----
     ok = True
@@ -356,6 +502,21 @@ def main():
         if m[5] == 0x02 and len(m) < 16:
             ok = False
     check("every SysEx has the F0 7D 53 4B 4D .. F7 frame and the firmware's minimum length", ok)
+
+    # ---- disconnect() removes every registered listener and calls base ----
+    cs.disconnect()
+    check("disconnect() calls ControlSurface.disconnect", cs.super_disconnected)
+    check("disconnect() removes all song and view listeners",
+          all(len(v) == 0 for v in inst.song.listeners.values()) and
+          len(inst.song.track_listeners) == 0 and
+          len(inst.song.visible_tracks_listeners) == 0 and
+          len(inst.song.appointed_device_listeners) == 0)
+    check("disconnect() removes all track name listeners",
+          all(len(t.name_listeners) == 0 for t in inst.song.tracks))
+    check("disconnect() removes session offset and button listeners",
+          len(cs._session.offset_listeners) == 0 and
+          all(len(b.listeners) == 0 for b in (
+              cs._face_btn, cs._padface_btn, cs._keys_btn, cs._capture_btn, cs._rec_btn)))
 
     print("ableton surface: " + ("FAIL" if fail else "ok"))
     return 1 if fail else 0

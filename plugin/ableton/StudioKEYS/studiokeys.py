@@ -45,23 +45,80 @@ class StudioKEYS(ControlSurface):
             self._drums = DrumGroupComponent()
             self._drums.name = "Drums"
 
+            self._watched_tracks = []
             self._build_controls()
             self._session.set_mixer(self._mixer)   # bank buttons move the mixer strips too
             self.set_highlighting_session_component(self._session)
             self._bind_device()                    # Session-face 8 knobs need a device to drive
             try:
+                if hasattr(self.song(), "add_appointed_device_listener"):
+                    self.song().add_appointed_device_listener(self._on_appointed_device)
+            except Exception:
+                pass
+            try:
                 self.song().view.add_selected_track_listener(self._on_selected_track)
+            except Exception:
+                pass
+            try:
+                if hasattr(self.song(), "add_visible_tracks_listener"):
+                    self.song().add_visible_tracks_listener(self._on_visible_tracks)
             except Exception:
                 pass
             self._apply_face()
             self._apply_pads()
             self.show_message("StudioKEYS Micro")
             self.song().add_is_playing_listener(self._push_state)
-            self.song().add_record_mode_listener(self._push_state)
+            self._rec_prop = None
+            if hasattr(self.song(), "add_session_record_listener"):
+                self.song().add_session_record_listener(self._push_state)
+                self._rec_prop = "session_record"
+            elif hasattr(self.song(), "add_record_mode_listener"):
+                self.song().add_record_mode_listener(self._push_state)
+                self._rec_prop = "record_mode"
             if hasattr(self.song(), "add_metronome_listener"):   # only newer Live versions
                 self.song().add_metronome_listener(self._push_state)
             self._push_state()
+            self._bind_track_name_listeners()
             self._push_names()
+
+    def _remove_listener(self, target, prop, fn):
+        if target is None:
+            return
+        rem = getattr(target, "remove_%s_listener" % prop, None)
+        if rem is None:
+            return
+        has = getattr(target, "%s_has_listener" % prop, None)
+        try:
+            if has is None or has(fn):
+                rem(fn)
+        except Exception:
+            pass
+
+    def disconnect(self):
+        song = self.song()
+        self._unbind_track_name_listeners()
+        self._remove_listener(song, "visible_tracks", self._on_visible_tracks)
+        self._remove_listener(song, "appointed_device", self._on_appointed_device)
+        self._remove_listener(song, "is_playing", self._push_state)
+        rec_prop = getattr(self, "_rec_prop", None)
+        if rec_prop is not None:
+            self._remove_listener(song, rec_prop, self._push_state)
+        self._remove_listener(song, "metronome", self._push_state)
+        try:
+            view = song.view
+        except Exception:
+            view = None
+        self._remove_listener(view, "selected_track", self._on_selected_track)
+        self._remove_listener(getattr(self, "_session", None), "offset", self._on_offset)
+        for btn_attr, fn in (
+            ("_face_btn", self._on_face),
+            ("_padface_btn", self._on_pad_face),
+            ("_keys_btn", self._on_keys),
+            ("_capture_btn", self._on_capture),
+            ("_rec_btn", self._on_session_record),
+        ):
+            self._remove_listener(getattr(self, btn_attr, None), "value", fn)
+        ControlSurface.disconnect(self)
 
     def _btn(self, note):
         return ButtonElement(True, MIDI_NOTE_TYPE, 0, note)
@@ -106,8 +163,9 @@ class StudioKEYS(ControlSurface):
 
         self._transport.set_play_button(self._btn(M.PLAY))
         self._transport.set_stop_button(self._btn(M.STOP))
-        self._transport.set_record_button(self._btn(M.REC))
         self._transport.set_metronome_button(self._btn(M.METRO))
+        self._rec_btn = self._btn(M.REC)
+        self._rec_btn.add_value_listener(self._on_session_record)
 
         self._face_btn = self._btn(M.FACE)
         self._face_btn.add_value_listener(self._on_face)
@@ -124,8 +182,46 @@ class StudioKEYS(ControlSurface):
             pass
 
     def _on_offset(self, *_a):
+        self._bind_track_name_listeners()
         self._push_names()
         self._push_state()
+
+    def _on_visible_tracks(self, *_a):
+        self._bind_track_name_listeners()
+        self._push_names()
+
+    def _unbind_track_name_listeners(self):
+        for track in self._watched_tracks:
+            try:
+                if hasattr(track, "remove_name_listener"):
+                    if not hasattr(track, "name_has_listener") or track.name_has_listener(self._push_names):
+                        track.remove_name_listener(self._push_names)
+            except Exception:
+                pass
+        self._watched_tracks = []
+
+    def _bind_track_name_listeners(self):
+        self._unbind_track_name_listeners()
+        try:
+            tracks = self.song().visible_tracks
+        except Exception:
+            return
+        try:
+            offset = int(self._session.track_offset())
+        except Exception:
+            offset = 0
+        for i in range(M.NUM_TRACKS):
+            idx = offset + i
+            if idx >= len(tracks):
+                break
+            track = tracks[idx]
+            try:
+                if hasattr(track, "add_name_listener"):
+                    if not hasattr(track, "name_has_listener") or not track.name_has_listener(self._push_names):
+                        track.add_name_listener(self._push_names)
+                        self._watched_tracks.append(track)
+            except Exception:
+                pass
 
     def _apply_pads(self):
         if self._pad_face:
@@ -152,14 +248,31 @@ class StudioKEYS(ControlSurface):
         return None
 
     def _bind_device(self):
+        song = self.song()
+        dev = None
         try:
-            track = self.song().view.selected_track
-            self._device.set_device(track.devices[0] if track is not None and len(track.devices) > 0 else None)
+            dev = song.appointed_device
+        except Exception:
+            dev = None
+        if dev is None:
+            try:
+                track = song.view.selected_track
+                if track is not None and len(track.devices) > 0:
+                    dev = track.devices[0]
+            except Exception:
+                dev = None
+        try:
+            self._device.set_device(dev)
         except Exception:
             pass
 
+    def _on_appointed_device(self, *_a):
+        self._bind_device()
+
     def _on_selected_track(self, *_a):
         self._bind_device()
+        if self._pad_face:
+            self._drums.set_drum_group_device(self._find_drum_device())
 
     def _apply_face(self):
         if self._face:
@@ -201,6 +314,27 @@ class StudioKEYS(ControlSurface):
             self.show_message("KEYS -> LIVE" if self._keys_to_daw else "KEYS -> SYNTH")
             self._push_state()
 
+    def _is_recording(self):
+        song = self.song()
+        if hasattr(song, "session_record"):
+            return bool(song.session_record)
+        return bool(song.record_mode)
+
+    def _on_session_record(self, value):
+        if value:
+            song = self.song()
+            if hasattr(song, "session_record"):
+                try:
+                    song.session_record = not song.session_record
+                except Exception:
+                    pass
+            else:
+                try:
+                    song.record_mode = not song.record_mode
+                except Exception:
+                    pass
+            self._push_state()
+
     def _on_capture(self, value):
         if value and hasattr(self.song(), "capture_midi"):
             try:
@@ -210,6 +344,7 @@ class StudioKEYS(ControlSurface):
 
     def _push_state(self, *_a):
         song = self.song()
+        rec = self._is_recording()
         bank = 0
         try:
             bank = int(self._session.track_offset())
@@ -222,10 +357,15 @@ class StudioKEYS(ControlSurface):
             bank & 0x7F,
             1 if self._keys_to_daw else 0,
             1 if song.is_playing else 0,
-            1 if song.record_mode else 0,
+            1 if rec else 0,
             1 if song.metronome else 0,
         )
         self._send_midi(SYSEX_HDR + payload + (0xF7,))
+        if hasattr(self, "_rec_btn") and hasattr(self._rec_btn, "send_value"):
+            try:
+                self._rec_btn.send_value(127 if rec else 0, True)
+            except Exception:
+                pass
 
     def _push_names(self, *_a):
         tracks = self.song().visible_tracks
