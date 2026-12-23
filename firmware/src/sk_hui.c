@@ -28,7 +28,7 @@ enum {
     MCU_N_TOUCH0 = 0x68
 };
 enum { MCU_TOUCH_IDLE_MS = 300u };
-enum { MCU_CC_VPOT0 = 0x10, MCU_CC_JOG = 0x3C };
+enum { MCU_CC_VPOT0 = 0x10, MCU_CC_VPOT_RING0 = 0x30, MCU_CC_JOG = 0x3C };
 enum { MCU_X_LEFT = 0, MCU_X_RIGHT = 1, MCU_X_FADER = 2, MCU_X_CHORD = 3, MCU_X_REPEAT = 4 };
 
 typedef struct {
@@ -36,6 +36,7 @@ typedef struct {
     uint8_t bank;                /* DAW window offset display (steps of 8 via bank L/R) */
     uint8_t mute[8], solo[8], rec[8], sel[8];
     uint8_t fader[8];
+    uint8_t vpot_ring[8];       /* host CC 0x30..0x37: bit 6 center, bits 5..4 mode, bits 3..0 pos */
     uint8_t meter[8];           /* the host's meter levels (channel pressure ch 0, 0..0xC -> 0..127) */
     uint8_t clip[8];            /* meter overload/clip flags (0xE on, 0xF off) */
     char name[8][5];
@@ -254,6 +255,7 @@ static void sk_hui_sysex(const uint8_t *d, uint32_t n)
         memset(sk_hui.solo, 0, sizeof sk_hui.solo);
         memset(sk_hui.rec, 0, sizeof sk_hui.rec);
         memset(sk_hui.sel, 0, sizeof sk_hui.sel);
+        memset(sk_hui.vpot_ring, 0, sizeof sk_hui.vpot_ring);
         memset(sk_hui.clip, 0, sizeof sk_hui.clip);
         sk_hui.playing = sk_hui.recording = 0;
         sk_hui.dirty = 1;
@@ -352,6 +354,12 @@ static void sk_hui_usb_msg(uint32_t pkt)
     if ((st & 0xF0u) == 0xB0u) {
         if ((st & 0x0Fu) != 0u)
             return;
+        /* V-pot LED ring feedback: CC 0x30..0x37 (bit 6 center, bits 5..4 mode, bits 3..0 pos). */
+        if (d1 >= MCU_CC_VPOT_RING0 && d1 < MCU_CC_VPOT_RING0 + 8u) {
+            sk_hui.vpot_ring[d1 - MCU_CC_VPOT_RING0] = (uint8_t)(d2 & 0x7Fu);
+            sk_hui.dirty = 1;
+            return;
+        }
         /* 7-segment display (MCU 6-bit charset + bit 6 dot):
          * CC 0x40..0x47 -> HH:MM:SS:FF (0x40 rightmost), 0x48..0x49 -> tc_ext,
          * 0x4A..0x4B -> 2-digit assignment (0x4B left, 0x4A right). */

@@ -182,6 +182,16 @@ int main(void)
     bad += (uint32_t)check("DAW in: 7-seg space, dash, and dot clearing",
         !strcmp(h->assign, "- ") && h->assign_dot == 0u);
 
+    /* V-pot LED ring feedback: CC 0x30..0x37 (bit 6 center, bits 5..4 mode, bits 3..0 pos) */
+    clear();
+    sk_hui_ack_dirty();
+    put(pkt2(11u, 0xB0u, 0x30u, 0x56u));         /* strip 0: center + boost/cut (1) + pos 6 */
+    put(pkt2(11u, 0xB0u, 0x37u, 0x2Bu));         /* strip 7: wrap (2) + pos 11 */
+    put(pkt2(11u, 0xB1u, 0x31u, 0x15u));         /* non-zero ch: ignored */
+    frame(0);
+    bad += (uint32_t)check("DAW in: v-pot ring CC 0x30..0x37 stores center, mode, and position",
+        h->vpot_ring[0] == 0x56u && h->vpot_ring[7] == 0x2Bu && h->vpot_ring[1] == 0u && h->dirty);
+
     /* the bank window: steps of 8, clamped at both ends */
     put(pkt2(9u, 0x90u, 0x2Eu, 1u));          /* bank L at 0: stays */
     frame(0);
@@ -357,12 +367,13 @@ int main(void)
     {
         static const uint8_t leds_off[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x62, 0xF7};
         put(pkt2(13u, 0xD0u, (4u << 4) | 0x0Eu, 0u));  /* strip 4 clip on */
+        put(pkt2(11u, 0xB0u, 0x32u, 0x25u));           /* strip 2 v-pot ring lit */
         frame(0);
         sysex2(leds_off, sizeof leds_off);
         frame(0);
-        bad += (uint32_t)check("all LEDs off: mute / solo / rec / sel / clip lamps clear",
+        bad += (uint32_t)check("all LEDs off: mute / solo / rec / sel / clip / ring lamps clear",
             !h->mute[0] && !h->solo[0] && !h->rec[0] && !h->sel[0] && !h->clip[4] &&
-            !h->playing && !h->recording);
+            !h->vpot_ring[2] && !h->playing && !h->recording);
     }
     {
         static const uint8_t other[] = {0xF0, 0x00, 0x00, 0x67, 0x14, 0x12, 4, 'X', 'X', 'X', 'X', 0xF7};
