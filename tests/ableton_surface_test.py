@@ -344,10 +344,32 @@ def main():
           cs._face == 0 and cs._device.calls["set_parameter_controls"][0] == tuple(cs._macros))
 
     # ---- pad face toggle (SCALE, note 71) ----
+    drum_rack = types.SimpleNamespace(name="Drum Rack", can_have_drum_pads=True, parameters=[])
+    inst.song.tracks[2].devices.append(drum_rack)
+    cs._drums.calls.pop("set_drum_group_device", None)
+    inst.song.view.selected_track = inst.song.tracks[2]
+    for fn in list(inst.song.track_listeners):
+        fn()
+    check("CLIPS face: selecting track with drum rack does not rebind drums",
+          "set_drum_group_device" not in cs._drums.calls)
+    inst.song.view.selected_track = inst.song.tracks[0]
+    for fn in list(inst.song.track_listeners):
+        fn()
+
     cs._padface_btn.listeners[0](1)
     check("SCALE: drums matrix bound, clip launch released, state pad_face=1",
           cs._session.clip_launch is None and cs._drums.calls["set_matrix"][0] is cs._drum_matrix and
           last_sysex(inst.sent, 0x01)[7] == 1)
+    inst.song.view.selected_track = inst.song.tracks[2]
+    for fn in list(inst.song.track_listeners):
+        fn()
+    check("DRUM face: selecting track with drum rack rebinds DrumGroupComponent",
+          cs._drums.calls["set_drum_group_device"][0] is drum_rack)
+    inst.song.view.selected_track = inst.song.tracks[0]
+    for fn in list(inst.song.track_listeners):
+        fn()
+    check("DRUM face: selecting track without drum rack clears DrumGroupComponent",
+          cs._drums.calls["set_drum_group_device"][0] is None)
     cs._padface_btn.listeners[0](1)
     check("SCALE again: clips rebound, pad_face=0",
           cs._session.clip_launch is cs._clip_matrix and last_sysex(inst.sent, 0x01)[7] == 0)

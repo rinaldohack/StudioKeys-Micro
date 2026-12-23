@@ -225,6 +225,8 @@ class StudioKEYS(ControlSurface):
 
     def _on_selected_track(self, *_a):
         self._bind_device()
+        if self._pad_face:
+            self._drums.set_drum_group_device(self._find_drum_device())
 
     def _apply_face(self):
         if self._face:
