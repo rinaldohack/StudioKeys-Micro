@@ -81,6 +81,45 @@ class StudioKEYS(ControlSurface):
             self._bind_track_name_listeners()
             self._push_names()
 
+    def _remove_listener(self, target, prop, fn):
+        if target is None:
+            return
+        rem = getattr(target, "remove_%s_listener" % prop, None)
+        if rem is None:
+            return
+        has = getattr(target, "%s_has_listener" % prop, None)
+        try:
+            if has is None or has(fn):
+                rem(fn)
+        except Exception:
+            pass
+
+    def disconnect(self):
+        song = self.song()
+        self._unbind_track_name_listeners()
+        self._remove_listener(song, "visible_tracks", self._on_visible_tracks)
+        self._remove_listener(song, "appointed_device", self._on_appointed_device)
+        self._remove_listener(song, "is_playing", self._push_state)
+        rec_prop = getattr(self, "_rec_prop", None)
+        if rec_prop is not None:
+            self._remove_listener(song, rec_prop, self._push_state)
+        self._remove_listener(song, "metronome", self._push_state)
+        try:
+            view = song.view
+        except Exception:
+            view = None
+        self._remove_listener(view, "selected_track", self._on_selected_track)
+        self._remove_listener(getattr(self, "_session", None), "offset", self._on_offset)
+        for btn_attr, fn in (
+            ("_face_btn", self._on_face),
+            ("_padface_btn", self._on_pad_face),
+            ("_keys_btn", self._on_keys),
+            ("_capture_btn", self._on_capture),
+            ("_rec_btn", self._on_session_record),
+        ):
+            self._remove_listener(getattr(self, btn_attr, None), "value", fn)
+        ControlSurface.disconnect(self)
+
     def _btn(self, note):
         return ButtonElement(True, MIDI_NOTE_TYPE, 0, note)
 

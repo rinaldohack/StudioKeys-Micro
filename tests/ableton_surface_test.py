@@ -98,6 +98,8 @@ class SessionComponent:
     def set_clip_launch_buttons(self, m): self.clip_launch = m
     def track_offset(self): return self.offset
     def add_offset_listener(self, fn): self.offset_listeners.append(fn)
+    def remove_offset_listener(self, fn): self.offset_listeners.remove(fn)
+    def offset_has_listener(self, fn): return fn in self.offset_listeners
 
 
 class Strip:
@@ -153,6 +155,7 @@ class ControlSurface:
         self.c_instance = c_instance
         self.sent = c_instance.sent
         self.held = c_instance.held
+        self.super_disconnected = False
 
     def component_guard(self): return contextlib.nullcontext()
     def song(self): return self.c_instance.song
@@ -160,6 +163,7 @@ class ControlSurface:
     def show_message(self, s): self.c_instance.messages.append(s)
     def set_highlighting_session_component(self, c): self.highlight = c
     def set_device_component(self, c): self.device_component = c
+    def disconnect(self): self.super_disconnected = True
 
 
 class Track:
@@ -193,7 +197,9 @@ class Song:
         self.visible_tracks_listeners = []
         self.view = types.SimpleNamespace(
             selected_track=tracks[0] if tracks else None,
-            add_selected_track_listener=lambda fn: self.track_listeners.append(fn))
+            add_selected_track_listener=lambda fn: self.track_listeners.append(fn),
+            remove_selected_track_listener=lambda fn: self.track_listeners.remove(fn),
+            selected_track_has_listener=lambda fn: fn in self.track_listeners)
         self.captured = 0
 
     @property
@@ -201,11 +207,23 @@ class Song:
         return self.tracks
 
     def add_is_playing_listener(self, fn): self.listeners["play"].append(fn)
+    def remove_is_playing_listener(self, fn): self.listeners["play"].remove(fn)
+    def is_playing_has_listener(self, fn): return fn in self.listeners["play"]
     def add_record_mode_listener(self, fn): self.listeners["rec"].append(fn)
+    def remove_record_mode_listener(self, fn): self.listeners["rec"].remove(fn)
+    def record_mode_has_listener(self, fn): return fn in self.listeners["rec"]
     def add_session_record_listener(self, fn): self.listeners["session_rec"].append(fn)
+    def remove_session_record_listener(self, fn): self.listeners["session_rec"].remove(fn)
+    def session_record_has_listener(self, fn): return fn in self.listeners["session_rec"]
     def add_metronome_listener(self, fn): self.listeners["metro"].append(fn)
+    def remove_metronome_listener(self, fn): self.listeners["metro"].remove(fn)
+    def metronome_has_listener(self, fn): return fn in self.listeners["metro"]
     def add_visible_tracks_listener(self, fn): self.visible_tracks_listeners.append(fn)
+    def remove_visible_tracks_listener(self, fn): self.visible_tracks_listeners.remove(fn)
+    def visible_tracks_has_listener(self, fn): return fn in self.visible_tracks_listeners
     def add_appointed_device_listener(self, fn): self.appointed_device_listeners.append(fn)
+    def remove_appointed_device_listener(self, fn): self.appointed_device_listeners.remove(fn)
+    def appointed_device_has_listener(self, fn): return fn in self.appointed_device_listeners
     def capture_midi(self): self.captured += 1
 
 
@@ -484,6 +502,21 @@ def main():
         if m[5] == 0x02 and len(m) < 16:
             ok = False
     check("every SysEx has the F0 7D 53 4B 4D .. F7 frame and the firmware's minimum length", ok)
+
+    # ---- disconnect() removes every registered listener and calls base ----
+    cs.disconnect()
+    check("disconnect() calls ControlSurface.disconnect", cs.super_disconnected)
+    check("disconnect() removes all song and view listeners",
+          all(len(v) == 0 for v in inst.song.listeners.values()) and
+          len(inst.song.track_listeners) == 0 and
+          len(inst.song.visible_tracks_listeners) == 0 and
+          len(inst.song.appointed_device_listeners) == 0)
+    check("disconnect() removes all track name listeners",
+          all(len(t.name_listeners) == 0 for t in inst.song.tracks))
+    check("disconnect() removes session offset and button listeners",
+          len(cs._session.offset_listeners) == 0 and
+          all(len(b.listeners) == 0 for b in (
+              cs._face_btn, cs._padface_btn, cs._keys_btn, cs._capture_btn, cs._rec_btn)))
 
     print("ableton surface: " + ("FAIL" if fail else "ok"))
     return 1 if fail else 0
