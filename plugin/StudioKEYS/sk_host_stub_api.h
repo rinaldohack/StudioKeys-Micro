@@ -218,6 +218,8 @@ void sk_host_split_get(int32_t *note, int32_t *lo, int32_t *hi);
 int sk_host_split_set(int32_t note, int32_t lo, int32_t hi);
 int sk_host_load_fm6_packed(const uint8_t *packed, uint32_t n);
 int sk_host_load_analog_values(const int16_t *values, uint32_t n);
+int sk_host_infekt_load_patch(const uint8_t *patch, uint32_t n);
+int sk_host_infekt_read_patch(uint8_t *patch, uint32_t n);
 int sk_host_user_save_sound(uint32_t slot, int kind, const uint8_t *packed, const int16_t *values,
                             uint32_t n, const char *name);
 #define SK_WT_PATCH_BYTES 64u

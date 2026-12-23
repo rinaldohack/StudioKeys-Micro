@@ -73,20 +73,17 @@ public:
     mDrag = 0.f;
   }
 
-  void OnMouseDrag(float, float, float, float dY, const IMouseMod&) override
+  void OnMouseDrag(float, float, float, float dY, const IMouseMod& mod) override
   {
     const TIParam* p = FindTIParam(mByte);
     const int mn = p ? p->min : 0, mx = p ? p->max : 127;
-    mDrag += dY;
-    const int steps = (int) (mDrag / 4.f);
+    const float stepPx = (mx - mn <= 16 ? 7.f : 3.f) * (mod.S ? 2.5f : 1.f);
+    mDrag += -dY;
+    const int steps = (int) (mDrag / stepPx);
     if (!steps) return;
-    mDrag -= steps * 4.f;
-    int v = (int) mState.patch[(size_t) mByte] + steps;
-    v = v < mn ? mn : v > mx ? mx : v;
-    if (v == (int) mState.patch[(size_t) mByte]) return;
-    mState.patch[(size_t) mByte] = (uint8_t) v;
-    if (mState.onEdit) mState.onEdit();
-    SetDirty(false);
+    mDrag -= steps * stepPx;
+    if (SetByte(mState, mByte, (int) mState.patch[(size_t) mByte] + steps))
+      SetDirty(false);
   }
 
 private:
@@ -131,11 +128,10 @@ inline void AttachVirusDesk(const std::function<void(IControl*)>& attach,
     mk(btns.GetGridCell(1, 1, 2), "NEXT >", 1);
 
     // the page number, and how many parameters the page gathers
+    int bytesTmp[16];
+    const int nparams = PageBytes(st, bytesTmp, 16);
     char sub[48];
-    if (st.page == 0)
-      snprintf(sub, sizeof sub, "page 0 of %d", pageCount);
-    else
-      snprintf(sub, sizeof sub, "page %d of %d - %d runs", st.page, pageCount, kTIPages[st.page - 1].nruns);
+    snprintf(sub, sizeof sub, "page %d of %d - %d params", st.page + 1, pageCount, nparams);
     attach(new ITextControl(in.GetFromBottom(66.f).GetFromTop(16.f), sub,
       IText(10.f, skmint::kDim, skmint::kFont, EAlign::Near)));
   }

@@ -1063,6 +1063,8 @@ protected:
     const BayRow& r = mBay->Rows()[(size_t) bayIdx];
     if (r.engine == "FM6")
       return sk_host_load_fm6_packed(r.converted.data(), (uint32_t) r.converted.size()) != 0;
+    if (r.tiPage.size() == 256u && sk_host_infekt_load_patch(r.tiPage.data(), 256u))
+      return true;
     int16_t an[12] = {};
     if (!AnalogBlobUnpack(r.converted, an))
       return false;

@@ -29,6 +29,7 @@ struct LibPatch
   int slot = -1;                 /* user slot 0..89 when from NOR, else -1 */
   std::vector<uint8_t> blob;     /* LE int16[P_COUNT] when from NOR */
   std::vector<uint8_t> original; /* DX7 / Virus dump if imported */
+  std::vector<uint8_t> tiPage;   /* Full 256-byte Virus/InfeKt patch when available (preserves all pages on export) */
 };
 
 /* NOR flash map (firmware/hal/smk_map.h + storage.c). Every object has an A/B sector pair; the copy with the

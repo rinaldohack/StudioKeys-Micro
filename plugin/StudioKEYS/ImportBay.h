@@ -41,13 +41,16 @@ struct BayRow
  *   TI ~524:     same Access id; page A at abs msg+8 (A5 porta @ 0x0D,
  *                name B112 @ 0xF8 per TI captures / waf80 + redconfetti).
  *
- *   Page-A index → ANALOG (unmapped Virus bytes → kVirusInitPages on export):
+ *   Page-A/B index → ANALOG 12-param window (for legacy 12-param-only fallback on export;
+ *   when BayRow::tiPage / LibPatch::tiPage or a full single dump in original is present,
+ *   ExportVirus preserves all 256 bytes verbatim instead of calling AnalogToVirusPages):
  *     A5  Portamento Time     → glide
  *     A17 Osc1 Shape          → WAVE hint
  *     A26 Osc2 Detune         → DTN (store as value−64)
  *     A28 Osc2 Sync           → WAVE=6 when set
  *     A33 Osc Balance         → MIX
  *     A37 Noise Volume        → NOIS
+ *     A38 Ringmod Volume      → (InfeKt RING_VOL; classic Virus B/C offset, not TI A50)
  *     A40 Cutoff              → CUT
  *     A42 Filter1 Resonance   → RES
  *     A46 Filter1 Keyfollow   → KTR (value−64)
@@ -57,6 +60,9 @@ struct BayRow
  *     A61 Amp Sustain         → SUS
  *     A63 Amp Release         → REL  (A62 sustain-time skipped)
  *     A94 Key Mode            → mono (0=poly, 1..4=mono)
+ *     A97..A100               → Unison (Mode, Detune, Spread, Phase; classic B/C)
+ *     A101..A102              → Input Mode, Input Select (classic B/C)
+ *     B1                      → Arp Mode (InfeKt B_ARP; classic B/C offset, not TI B15)
  *     B112..B121              → patch name
  */
 
@@ -244,6 +250,39 @@ inline void VirusPagesToAnalog(const uint8_t* page, int16_t an[12], int* mono, i
     *name = "Virus TI";
 }
 
+inline bool ExtractVirusSinglePage(const uint8_t* data, size_t n, uint8_t out[256])
+{
+  if (!data || !out || n < 9 + 256 + 2)
+    return false;
+  if (data[0] != 0xF0 || data[1] != 0x00 || data[2] != 0x20 || data[3] != 0x33)
+    return false;
+  if (data[4] != 0x01 || data[6] != 0x10)
+    return false;
+  size_t end = 1;
+  while (end < n && data[end] != 0xF7)
+    ++end;
+  if (end >= n)
+    return false;
+  const size_t msgLen = end + 1;
+  const size_t pageOff = msgLen >= 520 ? 8u : 9u;
+  if (pageOff + 256u > end)
+    return false;
+  std::memcpy(out, data + pageOff, 256u);
+  return true;
+}
+
+inline void WriteVirusName(uint8_t page[256], const std::string& name)
+{
+  char nm[10];
+  std::memset(nm, ' ', 10);
+  for (size_t i = 0; i < name.size() && i < 10; ++i)
+  {
+    const char c = name[i];
+    nm[i] = (c < 32 || c > 126) ? ' ' : c;
+  }
+  std::memcpy(page + 128 + 112, nm, 10);
+}
+
 inline void AnalogToVirusPages(const int16_t an[12], const std::string& name, int mono, int glide,
                                uint8_t page[256])
 {
@@ -265,14 +304,7 @@ inline void AnalogToVirusPages(const int16_t an[12], const std::string& name, in
   page[61] = Clamp7(an[10]);
   page[63] = Clamp7(an[11]);
   page[94] = mono ? 1 : 0;
-  char nm[10];
-  std::memset(nm, ' ', 10);
-  for (size_t i = 0; i < name.size() && i < 10; ++i)
-  {
-    char c = name[i];
-    nm[i] = (c < 32 || c > 126) ? ' ' : c;
-  }
-  std::memcpy(page + 128 + 112, nm, 10);
+  WriteVirusName(page, name);
 }
 
 } // namespace
@@ -417,6 +449,7 @@ public:
     p.glmode = r.glmode;
     p.blob = r.converted;
     p.original = r.original;
+    p.tiPage = r.tiPage;
     return p;
   }
 
@@ -451,10 +484,24 @@ public:
   {
     if (p.engine != "ANALOG")
       return {};
-    int16_t an[12] = {0, 0, 64, 0, 90, 30, 0, 0, 10, 70, 90, 60};
-    AnalogBlobUnpack(p.blob, an);
     uint8_t page[256];
-    skimport::AnalogToVirusPages(an, p.name, p.mono, p.glide, page);
+    if (p.tiPage.size() == 256u)
+    {
+      std::memcpy(page, p.tiPage.data(), 256u);
+      if (!p.name.empty() && p.name != "Virus TI")
+        skimport::WriteVirusName(page, p.name);
+    }
+    else if (skimport::ExtractVirusSinglePage(p.original.data(), p.original.size(), page))
+    {
+      if (!p.name.empty() && p.name != "Virus TI")
+        skimport::WriteVirusName(page, p.name);
+    }
+    else
+    {
+      int16_t an[12] = {0, 0, 64, 0, 90, 30, 0, 0, 10, 70, 90, 60};
+      AnalogBlobUnpack(p.blob, an);
+      skimport::AnalogToVirusPages(an, p.name, p.mono, p.glide, page);
+    }
     uint8_t device = 0x00;
     if (p.original.size() >= 7 && p.original[0] == 0xF0 && p.original[1] == 0x00
         && p.original[2] == 0x20 && p.original[3] == 0x33)

@@ -729,53 +729,30 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     // Hero Engine Editor on the left (76% width)
     if (eng && std::strcmp(eng->name, "ANALOG") == 0)
     {
-      attach(new ITextControl(heroBody.GetFromTop(18.f), "ANALOG — DUAL OSC · LADDER FILTER · ADSR ENVELOPE",
+      attach(new ITextControl(heroBody.GetFromTop(18.f), "ANALOG — InfeKt VA · 32-PAGE PATCH EDITOR",
         IText(15.f, skmint::kTheme, skmint::kFont, EAlign::Near)));
-      const uint32_t pe0 = sk_host_pe0_id();
-      /* The A area: the OsTIrus-style multi-page desk over the 256-byte patch
-       * (VirusParams.gen.h). Page 0 is the Easy Edit's bytes in its order, so the old
-       * 8-knob window is still one page away; the rest are the upstream's own pages.
-       * Page changes go through mRebuildPending: a handler never rebuilds the desk. */
+      /* The OsTIrus-style multi-page desk over the 256-byte patch (VirusParams.gen.h, filtered to
+       * the 186 active InfeKt parameters). Page 0 is the 16-slot Easy Edit (matching eng_infekt.c
+       * va_map); pages 1..31 expose every remaining InfeKt byte with no dead TI-BIOS no-ops.
+       * Every page pushes the full 256-byte patch via sk_host_infekt_load_patch (debounced in
+       * OnIdle and flushed before any rebuild) so no page clobbers another. */
       const IRECT vArea = heroBody.GetReducedFromTop(22.f).GetPadded(-2.f);
       mVirusDesk.onPage = [this](int pg) {
         mVirusDesk.page = pg;
         mRebuildPending.store(true);
       };
-      auto easyFw = [pe0](int i) -> uint32_t {
-        return i < 8 ? pe0 + (uint32_t) i
-                     : (uint32_t) (i == 8 ? kParamAttack : i == 9 ? kParamDecay : i == 10 ? kParamSustain : kParamRelease);
-      };
-      mVirusDesk.onEdit = [this, easyFw]() {
-        /* page 0's bytes are the 8-knob window + ADSR: push them to the firmware params the old
-         * Easy Edit drove (sk_host_set_param from a desk handler is the SkParamKnob path).
-         * Every other page pushes the WHOLE 256-byte patch to the engine instead (Stage 4d:
-         * sk_host_infekt_load_patch), so all 32 pages reach the sound; it is done in OnIdle,
-         * debounced, since the edit runs per knob turn. */
-        if (mVirusDesk.page == 0)
-        {
-          int n = 0;
-          const int* eb = skvirus::EasyBytes(&n);
-          for (int i = 0; i < n; ++i)
-            sk_host_set_param(easyFw(i), mVirusDesk.patch[(size_t) eb[i]]);
-        }
-        else
-          mVaPatchPending.store(true);
+      mVirusDesk.onEdit = [this]() {
+        mVaPatchPending.store(true);
         mDeskDirty.store(true);
       };
       {
-        /* start the patch from the engine's own, so the pages beyond 0 show what it holds */
+        /* Sync from the engine's authoritative 256-byte patch (never overwrite raw Virus bytes
+         * from the 12-value firmware window, which uses mapped WAVE/DTN/DRV/KTR encodings). */
         std::array<uint8_t, 256> pw {};
         if (sk_host_infekt_read_patch(pw.data(), 256u))
-          std::memcpy(mVirusDesk.patch.data(), pw.data(), 256);
-      }
-      {
-        /* start the page from the current 8-knob window, so page 0 shows what the strip shows */
-        int n = 0;
-        const int* eb = skvirus::EasyBytes(&n);
-        for (int i = 0; i < n; ++i) {
-          const int32_t v = sk_host_get_param(easyFw(i));
-          if (v >= 0 && v <= 255) mVirusDesk.patch[(size_t) eb[i]] = (uint8_t) v;
-        }
+          skvirus::ApplyPatch(mVirusDesk, pw.data());
+        else if (!mVirusDesk.loaded)
+          skvirus::ApplyPatch(mVirusDesk, skvirus::InitPatch());
       }
       skvirus::AttachVirusDesk(attach, vArea, mintStyle, mVirusDesk);
     }
@@ -1332,6 +1309,11 @@ void StudioKEYS::OnIdle()
     IGraphics* gui = GetUI();
     const bool uiBusy = gui && gui->ControlIsCaptured();
 
+    /* Flush any pending 256-byte Virus/InfeKt edit BEFORE a desk rebuild can re-read the old
+     * patch from the engine (otherwise dragging a knob then clicking NEXT > clobbers the edit). */
+    if (!uiBusy && mVaPatchPending.exchange(false))
+      sk_host_infekt_load_patch(mVirusDesk.patch.data(), 256u);
+
     const bool wantRebuild = mRebuildPending.exchange(false) || (buildKey != mLastDeskBuilt);
     if (wantRebuild)
     {
@@ -1348,8 +1330,6 @@ void StudioKEYS::OnIdle()
     }
     else if (mDeskDirty.exchange(false) && gui && !uiBusy)
     {
-      if (mVaPatchPending.exchange(false))
-        sk_host_infekt_load_patch(mVirusDesk.patch.data(), 256u);
       if (mWtPatchPending.exchange(false))
         sk_host_wt_patch_set(mWtDesk.patch.data(), skwtable::kPatchBytes);
       if (mWtAdditivePending.exchange(false))
@@ -1374,6 +1354,16 @@ void StudioKEYS::OnIdle()
       {
         mPendingWtPatchArmed = false;
         mWtDesk.patchLoaded = false;
+        if (gui) gui->SetAllControlsDirty();
+      }
+    }
+    if (mPendingVaPatchArmed && !mRestoreArmed)
+    {
+      if (sk_host_infekt_load_patch(mPendingVaPatch.data(), 256u))
+      {
+        mPendingVaPatchArmed = false;
+        skvirus::ApplyPatch(mVirusDesk, mPendingVaPatch.data());
+        mVaPatchPending.store(false);
         if (gui) gui->SetAllControlsDirty();
       }
     }
@@ -1711,6 +1701,16 @@ bool StudioKEYS::SerializeState(IByteChunk& chunk) const
     chunk.Put(&wtLen);
     chunk.PutBytes(wtBuf, 64);
   }
+  /* Tagged 256-byte InfeKt/Virus patch ("SKV1") so DAW projects restore all 32 pages. */
+  uint8_t vaBuf[256] = {};
+  if (sk_host_infekt_read_patch(vaBuf, 256u))
+  {
+    const uint32_t vaMagic = 0x31564B53u; /* "SKV1" */
+    const uint32_t vaLen = 256u;
+    chunk.Put(&vaMagic);
+    chunk.Put(&vaLen);
+    chunk.PutBytes(vaBuf, 256);
+  }
   return true;
 }
 
@@ -1775,6 +1775,26 @@ int StudioKEYS::UnserializeState(const IByteChunk& chunk, int startPos)
         {
           mPendingWtPatchArmed = true;
           startPos = afterWt;
+        }
+      }
+    }
+  }
+  /* Optional tagged 256-byte InfeKt/Virus patch ("SKV1"). */
+  if (startPos > 0)
+  {
+    uint32_t magic = 0;
+    const int afterMagic = chunk.GetBytes(&magic, 4, startPos);
+    if (afterMagic > 0 && magic == 0x31564B53u)
+    {
+      uint32_t len = 0;
+      const int afterLen = chunk.GetBytes(&len, 4, afterMagic);
+      if (afterLen > 0 && len == 256u)
+      {
+        const int afterVa = chunk.GetBytes(mPendingVaPatch.data(), 256, afterLen);
+        if (afterVa > 0)
+        {
+          mPendingVaPatchArmed = true;
+          startPos = afterVa;
         }
       }
     }
@@ -2036,7 +2056,14 @@ void StudioKEYS::OnPatchLoaded()
     {
       const BayRow& r = mBay.Rows()[(size_t) pw->SelRow()];
       if (r.tiPage.size() == 256)
-        std::memcpy(mVirusDesk.patch.data(), r.tiPage.data(), 256);
+      {
+        skvirus::ApplyPatch(mVirusDesk, r.tiPage.data());
+        mVaPatchPending.store(false);
+        std::array<uint8_t, 256> cur {};
+        if (!sk_host_infekt_read_patch(cur.data(), 256u) ||
+            std::memcmp(cur.data(), r.tiPage.data(), 256) != 0)
+          sk_host_infekt_load_patch(r.tiPage.data(), 256u);
+      }
     }
   const int desk = (int) sk_host_sel_engine_rank();
   if (desk >= 0 && desk < skdesk::kNumEngines)
