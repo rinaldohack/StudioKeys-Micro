@@ -222,8 +222,7 @@ int main()
     {"LOFI", 0.32f, 0.30f, 0.38f},   {"SAMPLE", 0.40f, 0.28f, 0.32f},
     {"VOICE", 0.40f, 0.28f, 0.32f},  {"TRIO", 0.36f, 0.30f, 0.34f},
     {"GRAIN", 0.40f, 0.28f, 0.32f},  {"PHYS", 0.38f, 0.30f, 0.32f},
-    {"NOISE", 0.40f, 0.28f, 0.32f},
-    {"DRUM", 0.36f, 0.30f, 0.34f},   {"PHASE", 0.42f, 0.30f, 0.28f},
+    {"NOISE", 0.40f, 0.28f, 0.32f},  {"PHASE", 0.42f, 0.30f, 0.28f},
   };
 
   /* The hero desk body at the shipped editor size (1280x880, PanelLayout.h): the desk band is

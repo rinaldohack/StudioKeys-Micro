@@ -35,7 +35,6 @@ set(STUDIOKEYS_SOURCES
   ImportBay.h
   DeskParams.h
   PageInspector.h
-  MotionWindow.h
   SampleSlotBay.h
   SkWav.h
   WavetableReader.h

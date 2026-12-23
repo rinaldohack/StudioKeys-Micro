@@ -133,55 +133,6 @@ public:
   void OnMouseDown(float, float, const IMouseMod&) override {}
 };
 
-class TrackTabsControl final : public IControl
-{
-public:
-  using SelectFn = std::function<void(uint32_t tr)>;
-
-  TrackTabsControl(const IRECT& bounds, SelectFn onSelect)
-  : IControl(bounds)
-  , mOnSelect(std::move(onSelect))
-  {
-  }
-
-  void Draw(IGraphics& g) override
-  {
-    const uint32_t selTr = sk_host_selected_track();
-    for (uint32_t tr = 0; tr < 4; ++tr)
-    {
-      const IRECT cell = mRECT.GetGridCell(tr, 1, 4).GetPadded(-2.f);
-      const bool active = (tr == selTr);
-      const char* engName = sk_host_trk_engine_name(tr);
-
-      g.FillRoundRect(active ? skmint::kTheme : skmint::kWell, cell, 3.f);
-      g.DrawRoundRect(active ? skmint::kAccent : skmint::kTheme, cell, 3.f, 0, active ? 1.5f : 1.f);
-
-      char label[32];
-      snprintf(label, sizeof label, "T%u: %s", tr + 1, engName && engName[0] ? engName : "—");
-      g.DrawText(IText(12.f, active ? skmint::InkOn(skmint::kTheme) : skmint::kInk, skmint::kFont, EAlign::Center, EVAlign::Middle),
-                 label, cell);
-    }
-  }
-
-  void OnMouseDown(float x, float y, const IMouseMod&) override
-  {
-    for (uint32_t tr = 0; tr < 4; ++tr)
-    {
-      const IRECT cell = mRECT.GetGridCell(tr, 1, 4).GetPadded(-2.f);
-      if (cell.Contains(x, y))
-      {
-        if (mOnSelect)
-          mOnSelect(tr);
-        SetDirty(false);
-        break;
-      }
-    }
-  }
-
-private:
-  SelectFn mOnSelect;
-};
-
 class SkScreenControl final : public IControl
 {
 public:

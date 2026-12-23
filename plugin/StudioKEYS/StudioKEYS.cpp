@@ -205,24 +205,15 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
   const IRECT polyRect = chrome.GetReducedFromRight(92.f).GetFromRight(96.f).GetMidVPadded(6.f);
   pGraphics->AttachControl(new ITextControl(polyRect,
     "", IText(12.f, skmint::kAccent, skmint::kFont, EAlign::Far)), kCtrlTagPolyWarn);
-  /* P13: SPLIT chip between the VU meter and the status line. It lights up while a split is armed
-   * and opens the editor window; the keybed below mirrors the zones. */
-  const IRECT splitRect(chrome.L + 466.f, chrome.T + 4.f, chrome.L + 528.f, chrome.B - 4.f);
-  pGraphics->AttachControl(new sksplit::SplitButton(splitRect,
-    [this]() { ShowSplitWindow(true); }), kCtrlTagSplitBtn);
-  /* P16: AUTOMATION next to it — the step-motion pool and AUTO REC, for the selected track. */
-  const IRECT motionRect(chrome.L + 534.f, chrome.T + 4.f, chrome.L + 596.f, chrome.B - 4.f);
-  pGraphics->AttachControl(new skmotion::MotionButton(motionRect,
-    [this]() { ShowMotionWindow(true); }), kCtrlTagMotionBtn);
   /* P18: UNDO / REDO at the right end of the status line — the CFW's SAVE-held swap on the
-   * selected track's sound (engine, preset, parameters, FM6 patch, motion). */
+   * current patch (engine, preset, parameters, FM6 patch). */
   const IRECT redoRect(polyRect.L - 8.f - 52.f, chrome.T + 4.f, polyRect.L - 8.f, chrome.B - 4.f);
   const IRECT undoRect(redoRect.L - 6.f - 52.f, chrome.T + 4.f, redoRect.L - 6.f, chrome.B - 4.f);
   pGraphics->AttachControl(new skundo::UndoButton(undoRect, skundo::Mode::Undo,
     [this]() { DoUndo(); }), kCtrlTagUndoBtn);
   pGraphics->AttachControl(new skundo::UndoButton(redoRect, skundo::Mode::Redo,
     [this]() { DoRedo(); }), kCtrlTagRedoBtn);
-  const IRECT statusRect(chrome.L + 604.f, chrome.T + 4.f, undoRect.L - 8.f, chrome.B - 4.f);
+  const IRECT statusRect(chrome.L + 466.f, chrome.T + 4.f, undoRect.L - 8.f, chrome.B - 4.f);
   pGraphics->AttachControl(new ITextControl(statusRect,
     "", IText(13.f, skmint::kText, skmint::kFont, EAlign::Near)), kCtrlTagStatus);
 
@@ -252,31 +243,11 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
   /* Desk band — hero editor and DMA debugger */
   const IRECT deskBand = b.GetReducedFromTop(sklayout::kChromeH + 4.f).GetFromTop(b.H() * sklayout::kDeskFrac);
   pGraphics->AttachControl(new SkThemedPanel(deskBand, SkThemedPanel::Style::Surface, 6.f), kCtrlTagDeskPanel);
-  /* Top of desk band: Track tabs [ T1..T4 ] on left, Desk selector & Quick actions on right */
+  /* Top of desk band: Desk selector & title on left, Quick actions on right */
   const IRECT deskHdr = deskBand.GetFromTop(28.f).GetPadded(-3.f);
-  const IRECT tabsRect = deskHdr.GetFromLeft(360.f);
-  auto onTabSelect = [this](uint32_t tr) {
-    if (!GetUI())
-      return;
-    sk_host_select_track(tr);
-    /* Use the desk RANK (ENGINE_ORDER position), not the firmware engine
-     * INDEX: FM6 index 12 => rank 1. Feeding the raw index opened the wrong card. */
-    uint32_t rank = sk_host_trk_engine_rank(tr);
-    GetParam(kParamDesk)->Set((int)rank);
-    sk_host_set_desk(rank);
-    sk_host_ui_pump();
-    /* NEVER rebuild synchronously here: this runs inside an IControl::OnMouseDown,
-     * while IGraphics holds this control in mCapturedMap. Tearing the desk down
-     * mid-gesture is unsafe; defer the rebuild to OnIdle(), which waits for the
-     * mouse gesture to end. */
-    mRebuildPending.store(true);
-    GetUI()->SetAllControlsDirty();
-  };
-  pGraphics->AttachControl(new TrackTabsControl(tabsRect, onTabSelect));
-
-  pGraphics->AttachControl(new IVMenuButtonControl(deskHdr.GetReducedFromLeft(368.f).GetFromLeft(120.f).GetPadded(-2.f),
+  pGraphics->AttachControl(new IVMenuButtonControl(deskHdr.GetFromLeft(140.f).GetPadded(-2.f),
     kParamDesk, "", mintStyle));
-  pGraphics->AttachControl(new ITextControl(deskHdr.GetReducedFromLeft(494.f).GetFromLeft(180.f).GetPadded(-2.f),
+  pGraphics->AttachControl(new ITextControl(deskHdr.GetReducedFromLeft(148.f).GetFromLeft(220.f).GetPadded(-2.f),
     "ANALOG", IText(16.f, skmint::kTheme, skmint::kFont, EAlign::Near)), kCtrlTagDeskTitle);
 
   /* Quick action buttons on desk top right: Init / Load / Save / Store */
@@ -540,23 +511,6 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
   auto* linkWin = new skoverlay::LinkWindow(pGraphics->GetBounds(), linkHooks,
     [this]() { SetDeskHiddenForModal(false); UpdateStatusText(); });
 
-  /* P13: the key split editor, next to the LINK window so both modal windows sit above the
-   * desk (they are attached last, after the faceplate). */
-  auto* splitWin = new skoverlay::SplitWindow(pGraphics->GetBounds(),
-    [this]() {
-      SetDeskHiddenForModal(false);
-      if (IGraphics* g = GetUI())
-        g->SetAllControlsDirty();
-    });
-
-  /* P16: the step-motion editor (one pool with the CFW's AUTOMATION page). */
-  auto* motionWin = new skmotion::MotionWindow(pGraphics->GetBounds(),
-    [this]() {
-      SetDeskHiddenForModal(false);
-      if (IGraphics* g = GetUI())
-        g->SetAllControlsDirty();
-    });
-
   /* P19/P20: FLAPPY / TETRIS, the same game the CFW plays, in a bigger window. */
   auto* gameWin = new skgame::GameWindow(pGraphics->GetBounds(),
     [this]() {
@@ -570,16 +524,12 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
   IRECT keyboardBounds = b.GetFromBottom(sklayout::kKeybedH);
   IRECT wheelsBounds = keyboardBounds.ReduceFromLeft(90.f).GetPadded(-4.f);
   pGraphics->AttachControl(new SkKeyboardControl(keyboardBounds, 21, 108), kCtrlTagKeyboard);
-  /* P13: draw the split zones over the keys without taking any mouse event from the keybed. */
-  pGraphics->AttachControl(new sksplit::KeybedOverlay(keyboardBounds, 21, 108), kCtrlTagSplitOverlay);
   pGraphics->AttachControl(new IWheelControl(wheelsBounds.FracRectHorizontal(0.5)), kCtrlTagBender);
   pGraphics->AttachControl(new IWheelControl(wheelsBounds.FracRectHorizontal(0.5, true),
     IMidiMsg::EControlChangeMsg::kModWheel), kCtrlTagModWheel);
 
   /* Last attached = topmost (IGraphics draws / hit-tests in attach order). */
   pGraphics->AttachControl(linkWin, kCtrlTagSyncWindow);
-  pGraphics->AttachControl(splitWin, kCtrlTagSplitWindow);
-  pGraphics->AttachControl(motionWin, kCtrlTagMotionWindow);
   pGraphics->AttachControl(gameWin, kCtrlTagGameWindow);
 
   pGraphics->SetKeyHandlerFunc([pGraphics](const IKeyPress& key, bool isUp) {
@@ -1089,7 +1039,7 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
   /* The rebuilt desk controls are new pointers, attached after the windows: re-create the patch
    * window (it carries the focused row and the scroll) and re-raise the About overlay last, so
    * both sit above the desk, About on top. SetDeskHiddenForModal()'s guard then hides every desk
-   * control while any window is still open — one path for LINK / SPLIT / MOTION / GAME / PATCH /
+   * control while any window is still open — one path for LINK / GAME / PATCH /
    * ABOUT instead of a check per window. */
   if (mPatchWinOpen)
     RaisePatchWindows();
@@ -1120,60 +1070,6 @@ void StudioKEYS::ShowSyncDialog(bool show)
   }
   if (auto* b = g->GetControlWithTag(kCtrlTagLinkBtn))
     b->SetDirty(false);
-}
-
-void StudioKEYS::ShowSplitWindow(bool show)
-{
-  IGraphics* g = GetUI();
-  if (!g)
-    return;
-  if (auto* c = g->GetControlWithTag(kCtrlTagSplitWindow))
-  {
-    auto* win = static_cast<skoverlay::SplitWindow*>(c);
-    if (show)
-    {
-      /* The desk is hidden while the window is open (SetDeskHiddenForModal), so the
-       * window needs no z-order raise. Re-attaching the same pointer is a use-after-free:
-       * RemoveControl deletes the control. */
-      win->Open();
-      SetDeskHiddenForModal(true);
-    }
-    else
-    {
-      win->CloseWin();
-      SetDeskHiddenForModal(false);
-    }
-  }
-  if (auto* b = g->GetControlWithTag(kCtrlTagSplitBtn))
-    b->SetDirty(false);
-  g->SetAllControlsDirty();
-}
-
-void StudioKEYS::ShowMotionWindow(bool show)
-{
-  IGraphics* g = GetUI();
-  if (!g)
-    return;
-  if (auto* c = g->GetControlWithTag(kCtrlTagMotionWindow))
-  {
-    auto* win = static_cast<skmotion::MotionWindow*>(c);
-    if (show)
-    {
-      /* The desk is hidden while the window is open (SetDeskHiddenForModal), so the
-       * window needs no z-order raise. Re-attaching the same pointer is a use-after-free:
-       * RemoveControl deletes the control. */
-      win->Open();
-      SetDeskHiddenForModal(true);
-    }
-    else
-    {
-      win->CloseWin();
-      SetDeskHiddenForModal(false);
-    }
-  }
-  if (auto* b = g->GetControlWithTag(kCtrlTagMotionBtn))
-    b->SetDirty(false);
-  g->SetAllControlsDirty();
 }
 
 void StudioKEYS::ShowGameWindow(bool show)
@@ -1379,47 +1275,6 @@ void StudioKEYS::OnIdle()
       }
     }
 
-    /* P13: the keybed overlay and the SPLIT chip read the live setting; repaint when the CFW (a
-     * project load, a restored backup) or the split window changes it. */
-    {
-      int note = 0, lo = 0, hi = 0;
-      sk_host_split_get(&note, &lo, &hi);
-      const int key = std::clamp(note, 0, 127) | (std::clamp(lo, 0, 3) << 8) | (std::clamp(hi, 0, 3) << 12);
-      if (key != mLastSplit)
-      {
-        mLastSplit = key;
-        GetUI()->SetAllControlsDirty();
-      }
-    }
-
-    /* P16: the AUTOMATION window and chip read the live motion pool; the CFW (or the
-     * window itself) changes it, so repaint them when the pool's signature moves. */
-    {
-      uint32_t sig = 2166136261u;
-      for (uint32_t tr = 0; tr < 4u; ++tr)
-      {
-        const uint32_t n = sk_host_motion_count(tr);
-        sig = (sig ^ (n + 1u + 16u * (uint32_t) sk_host_motion_on(tr) + 32u * (uint32_t) sk_host_motion_armed(tr))) *
-              16777619u;
-        for (uint32_t i = 0; i < n; ++i)
-        {
-          uint32_t st = 0, pr = 0;
-          int32_t v = 0;
-          if (sk_host_motion_event(tr, i, &st, &pr, &v))
-            sig = (sig ^ (st + 64u * pr + 8192u * (uint32_t) (v + 64))) * 16777619u;
-        }
-      }
-      if (sig != mLastMotionSig)
-      {
-        mLastMotionSig = sig;
-        if (auto* mw = GetUI()->GetControlWithTag(kCtrlTagMotionWindow))
-          if (!mw->IsHidden())
-            mw->SetDirty(false);
-        if (auto* mb = GetUI()->GetControlWithTag(kCtrlTagMotionBtn))
-          mb->SetDirty(false);
-      }
-    }
-
     /* P18: the undo/redo stacks changed (a load, a knob sweep, a chip, an undo) — relight both
      * chips so their depth and their enabled/disabled look are current. */
     {
@@ -1451,12 +1306,8 @@ void StudioKEYS::OnIdle()
           static_cast<skgame::GameWindow*>(gw)->RefreshState();
     }
 
-    /* Follow the virtual keyboard's selected track and page. `<`/`>` on the SMK
-     * side keys select an adjacent track (ui.c track_select) and GLO/family
-     * buttons change ui.page — neither touches the desk rank, so without this the
-     * companion kept showing the previous track and page. A track change with a
-     * different engine already rebuilds via SyncDeskFromHost(); this repaints the
-     * track tabs, mixer strips, encoders, page strip and screen in every case. */
+    /* Follow the virtual keyboard's page so GLO/family button changes repaint the
+     * encoders, page strip and screen even when the desk rank did not change. */
     {
       sk_host_ui_t u {};
       sk_host_ui_get(&u);
@@ -1973,7 +1824,7 @@ bool StudioKEYS::AnyModalOpen() const
   /* Every self-drawing window/overlay: while any of these is up, the desk must stay hidden so a
    * rebuild cannot put fresh desk controls on top of it. */
   const int kModalTags[] = {kCtrlTagAboutPanel, kCtrlTagPatchBay, kCtrlTagSyncWindow,
-                            kCtrlTagSplitWindow, kCtrlTagMotionWindow, kCtrlTagGameWindow};
+                            kCtrlTagGameWindow};
   for (int tag : kModalTags)
     if (auto* c = g->GetControlWithTag(tag); c && !c->IsHidden())
       return true;

@@ -17,7 +17,6 @@
 #include "SkMint.h"
 #include "SettingsDesk.h"
 #include "PatchOverlays.h"
-#include "MotionWindow.h"
 #include "GameWindow.h"
 #include "UndoBar.h"
 #include "Fm6Desk.h"
@@ -84,11 +83,6 @@ enum EControlTags
   kCtrlTagMasterFader,
   kCtrlTagSyncWindow, /* P12: the LINK window (port selector + sync direction) */
   kCtrlTagLinkBtn,    /* P12: the chrome LINK button */
-  kCtrlTagSplitWindow, /* P13: the KEY SPLIT editor window */
-  kCtrlTagSplitBtn,    /* P13: the chrome SPLIT chip */
-  kCtrlTagSplitOverlay, /* P13: zone tint + split line over the virtual keybed */
-  kCtrlTagMotionWindow, /* P16: the step-motion (automation) editor window */
-  kCtrlTagMotionBtn,    /* P16: the chrome AUTO chip */
   kCtrlTagUndoBtn,      /* P18: the chrome UNDO chip */
   kCtrlTagRedoBtn,      /* P18: the chrome REDO chip */
   kCtrlTagPolyWarn,
@@ -148,8 +142,6 @@ private:
   void LayoutUI(IGraphics* pGraphics) override;
   void RebuildDesk(IGraphics* pGraphics);
   void ShowSyncDialog(bool show);
-  void ShowSplitWindow(bool show); /* P13: open/close the key split editor */
-  void ShowMotionWindow(bool show); /* P16: open/close the automation editor */
   void ShowGameWindow(bool show);   /* P19/P20: open/close the easter-egg window */
   bool mGameWinOpen = false;
   void DoUndo();               /* P18: swap the selected track's sound back */
@@ -230,8 +222,6 @@ private:
   bool mPaletteSavePrimed = false;
   int mLastLang = -1;
   int mLastLarge = -1;
-  int mLastSplit = -1; /* P13: note | lo << 8 | hi << 12, so the keybed repaints when it changes */
-  uint32_t mLastMotionSig = 0; /* P16: the motion pool, so the open AUTOMATION window follows the CFW */
   uint32_t mLastUndoStamp = 0; /* P18: the undo/redo stacks, so the two chrome chips relight */
   uint32_t mLastStateSig = 0;  /* P8b: the firmware state the desk draws, so any edit on the
                                 * keyboard repaints it at once (see sk_host_state_sig) */

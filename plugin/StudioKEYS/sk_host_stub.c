@@ -497,92 +497,38 @@ void sk_host_set_trk_param(uint32_t tr0_3, uint32_t id, int32_t v)
   g_trk[tr0_3 % SK_HOST_NTRK][id] = (int16_t)v;
 }
 
-/* P16 stub: a 64-event pool with the firmware's shape, so the companion's editor works. */
-typedef struct { uint8_t tr, step, param; int16_t value; } stub_motion_t;
-static stub_motion_t g_mot[64];
-static uint32_t g_mot_n, g_mot_on, g_mot_arm;
-uint32_t sk_host_motion_count(uint32_t tr0_3)
-{
-  uint32_t i, n = 0, tr = tr0_3 % SK_HOST_NTRK;
-  for (i = 0; i < g_mot_n; ++i) n += g_mot[i].tr == tr;
-  return n;
-}
-int sk_host_motion_on(uint32_t tr0_3) { return (g_mot_on >> (tr0_3 % SK_HOST_NTRK)) & 1; }
-void sk_host_motion_set_on(uint32_t tr0_3, int on)
-{
-  uint32_t b = 1u << (tr0_3 % SK_HOST_NTRK);
-  g_mot_on = on ? (g_mot_on | b) : (g_mot_on & ~b);
-}
-int sk_host_motion_armed(uint32_t tr0_3) { return (g_mot_arm >> (tr0_3 % SK_HOST_NTRK)) & 1; }
-void sk_host_motion_set_armed(uint32_t tr0_3, int on)
-{
-  uint32_t b = 1u << (tr0_3 % SK_HOST_NTRK);
-  g_mot_arm = on ? (g_mot_arm | b) : (g_mot_arm & ~b);
-}
+/* P16: retired in single-patch mode; inert stubs matching host/sk_host.c. */
+uint32_t sk_host_motion_count(uint32_t tr0_3) { (void)tr0_3; return 0; }
+int sk_host_motion_on(uint32_t tr0_3) { (void)tr0_3; return 0; }
+void sk_host_motion_set_on(uint32_t tr0_3, int on) { (void)tr0_3; (void)on; }
+int sk_host_motion_armed(uint32_t tr0_3) { (void)tr0_3; return 0; }
+void sk_host_motion_set_armed(uint32_t tr0_3, int on) { (void)tr0_3; (void)on; }
 int sk_host_motion_event(uint32_t tr0_3, uint32_t i, uint32_t *step, uint32_t *param, int32_t *value)
 {
-  uint32_t k, n = 0, tr = tr0_3 % SK_HOST_NTRK;
-  for (k = 0; k < g_mot_n; ++k) {
-    if (g_mot[k].tr != tr) continue;
-    if (n++ != i) continue;
-    if (step) *step = g_mot[k].step;
-    if (param) *param = g_mot[k].param;
-    if (value) *value = g_mot[k].value;
-    return 1;
-  }
+  (void)tr0_3; (void)i; (void)step; (void)param; (void)value;
   return 0;
 }
 int sk_host_motion_set_event(uint32_t tr0_3, uint32_t step, uint32_t param, int32_t value)
 {
-  uint32_t k, tr = tr0_3 % SK_HOST_NTRK;
-  if (step > 63u || param > 95u) return 1;
-  for (k = 0; k < g_mot_n; ++k)
-    if (g_mot[k].tr == tr && g_mot[k].step == step && g_mot[k].param == param) {
-      g_mot[k].value = (int16_t)value;
-      g_mot_on |= 1u << tr;
-      return 0;
-    }
-  if (g_mot_n >= 64u) return 2;
-  g_mot[g_mot_n].tr = (uint8_t)tr; g_mot[g_mot_n].step = (uint8_t)step;
-  g_mot[g_mot_n].param = (uint8_t)param; g_mot[g_mot_n].value = (int16_t)value;
-  ++g_mot_n;
-  g_mot_on |= 1u << tr;
-  return 0;
+  (void)tr0_3; (void)step; (void)param; (void)value;
+  return 1;
 }
-void sk_host_motion_clear(uint32_t tr0_3)
-{
-  uint32_t k, n = 0, tr = tr0_3 % SK_HOST_NTRK;
-  for (k = 0; k < g_mot_n; ++k)
-    if (g_mot[k].tr != tr) g_mot[n++] = g_mot[k];
-  g_mot_n = n;
-  g_mot_on &= ~(1u << tr);
-  g_mot_arm &= ~(1u << tr);
-}
+void sk_host_motion_clear(uint32_t tr0_3) { (void)tr0_3; }
 int sk_host_motion_remove_event(uint32_t tr0_3, uint32_t step, uint32_t param)
 {
-  uint32_t k, n = 0, tr = tr0_3 % SK_HOST_NTRK;
-  int found = 0;
-  for (k = 0; k < g_mot_n; ++k) {
-    if (g_mot[k].tr == tr && g_mot[k].step == step && g_mot[k].param == param) { found = 1; continue; }
-    g_mot[n++] = g_mot[k];
-  }
-  g_mot_n = n;
-  return found ? 0 : 1;
+  (void)tr0_3; (void)step; (void)param;
+  return 1;
 }
 int sk_host_motion_label(uint32_t tr0_3, uint32_t param, char *buf, uint32_t cap)
 {
-  (void) tr0_3;
-  if (!buf || !cap || param > 95u) return 0;
-  snprintf(buf, cap, "P%u", (unsigned) param);
-  return 1;
+  (void)tr0_3; (void)param;
+  if (buf && cap) buf[0] = 0;
+  return 0;
 }
 int sk_host_motion_range(uint32_t tr0_3, uint32_t param, int *lo, int *hi)
 {
-  (void) tr0_3;
-  if (param > 95u) return 0;
-  if (lo) *lo = 0;
-  if (hi) *hi = 127;
-  return 1;
+  (void)tr0_3; (void)param; (void)lo; (void)hi;
+  return 0;
 }
 /* P18: the thin build has no firmware model behind the params, so there is nothing to swap. */
 void sk_host_undo_mark(void) {}
@@ -601,7 +547,7 @@ uint32_t sk_host_trk_engine(uint32_t tr0_3) { return (tr0_3 % SK_HOST_NTRK); }
 uint32_t sk_host_trk_engine_rank(uint32_t tr0_3) { return (tr0_3 % SK_HOST_NTRK); }
 const char *sk_host_trk_engine_name(uint32_t tr0_3)
 {
-  static const char *e[] = {"ANALOG", "FM6", "WHEEL", "DRUM"};
+  static const char *e[] = {"ANALOG", "FM6", "WHEEL", "SAMPLE"};
   return e[tr0_3 % 4];
 }
 int sk_host_trk_user_slot(uint32_t tr0_3) { (void) tr0_3; return -1; }
