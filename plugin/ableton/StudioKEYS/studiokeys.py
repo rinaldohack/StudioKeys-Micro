@@ -48,6 +48,11 @@ class StudioKEYS(ControlSurface):
             self._build_controls()
             self._session.set_mixer(self._mixer)   # bank buttons move the mixer strips too
             self.set_highlighting_session_component(self._session)
+            self._bind_device()                    # Session-face 8 knobs need a device to drive
+            try:
+                self.song().view.add_selected_track_listener(self._on_selected_track)
+            except Exception:
+                pass
             self._apply_face()
             self._apply_pads()
             self.show_message("StudioKEYS Micro")
@@ -145,6 +150,16 @@ class StudioKEYS(ControlSurface):
             if d.can_have_drum_pads:
                 return d
         return None
+
+    def _bind_device(self):
+        try:
+            track = self.song().view.selected_track
+            self._device.set_device(track.devices[0] if track is not None and len(track.devices) > 0 else None)
+        except Exception:
+            pass
+
+    def _on_selected_track(self, *_a):
+        self._bind_device()
 
     def _apply_face(self):
         if self._face:

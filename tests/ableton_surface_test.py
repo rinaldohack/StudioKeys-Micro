@@ -158,7 +158,10 @@ class Song:
         self.record_mode = False
         self.metronome = False
         self.listeners = {"play": [], "rec": [], "metro": []}
-        self.view = types.SimpleNamespace(selected_track=tracks[0] if tracks else None)
+        self.track_listeners = []
+        self.view = types.SimpleNamespace(
+            selected_track=tracks[0] if tracks else None,
+            add_selected_track_listener=lambda fn: self.track_listeners.append(fn))
         self.captured = 0
 
     @property
@@ -209,7 +212,8 @@ def load_package():
 
 class Instance:
     def __init__(self):
-        tracks = [types.SimpleNamespace(name=f"Trk {i+1}", devices=[]) for i in range(6)]
+        dev = types.SimpleNamespace(name="Operator", can_have_drum_pads=False, parameters=[])
+        tracks = [types.SimpleNamespace(name=f"Trk {i+1}", devices=[dev] if i == 0 else []) for i in range(6)]
         self.song = Song(tracks)
         self.sent = []
         self.messages = []
@@ -263,11 +267,25 @@ def main():
           (cs._session.track_bank[0].args[3], cs._session.track_bank[1].args[3]) == (47, 46))
     check("session is linked to the mixer so the bank buttons move the strips",
           cs._session.mixer is cs._mixer)
+    check("Session face: the device component is bound to the selected track's first device",
+          cs._device.calls.get("set_device", (None,))[0] is inst.song.tracks[0].devices[0])
     check("initial face: device macros bound (8 encoders CC 21..28), pads = clips",
           cs._device.calls["set_parameter_controls"][0] == tuple(cs._macros) and
           cs._session.clip_launch is cs._clip_matrix and cs._drums.calls.get("set_matrix") == (None,))
     check("macros are relative encoders on CC 21..28",
           [e.args[2] for e in cs._macros] == list(range(21, 29)))
+
+    # ---- selecting another track rebinds the device component ----
+    dev2 = types.SimpleNamespace(name="EQ Eight", can_have_drum_pads=False, parameters=[])
+    inst.song.tracks[1].devices.append(dev2)
+    inst.song.view.selected_track = inst.song.tracks[1]
+    for fn in inst.song.track_listeners:
+        fn()
+    check("selecting a track rebinds the device component to its first device",
+          cs._device.calls["set_device"][0] is dev2)
+    inst.song.view.selected_track = inst.song.tracks[0]
+    for fn in inst.song.track_listeners:
+        fn()
 
     # ---- face toggle (PARA, note 70) ----
     inst.sent.clear()
