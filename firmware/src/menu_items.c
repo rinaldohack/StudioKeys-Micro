@@ -572,7 +572,6 @@ void sk_host_about_open(void)
     ui.home = 0;
     ui.confirm = 0;
     ui.force = 1;
-    song.seq_mode = 0;
 }
 void sk_host_about_close(void)
 {
