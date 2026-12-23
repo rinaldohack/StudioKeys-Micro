@@ -1,142 +1,153 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
-Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion
- * Real sequencer/project/UI sources: motion lifecycle and compact migration. */
+ * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) — StudioKEYS changes and the VST3 companion
+ * The MOTION runtime is gone with the single-patch conversion (no recorder, no per-step modulation); what
+ * remains real is project.c: it keeps the LEGACY motion_store_t and validates it while loading. So this test
+ * covers the disk side:
+ *   RECORD     a FUN8 record carries its motion store and the steps' chance bytes, round trip intact;
+ *              a project saved by today's firmware holds none (empty store, plain bytes).
+ *   VALIDATION motion that fails validation (count, parameter ids) refuses the pack and, byte-in-place with a
+ *              fixed hash, the import: a damaged record is refused, never half-loaded.
+ *   MIGRATION  a real FUN6 image migrates (FM defaults, 100 % chance, no motion) and a FUN7 written by the
+ *              89-parameter firmware maps its engine values and motion ids to today's; loading a saved slot
+ *              restores the sound without rewriting the stored record.
+ *   ARP REPEAT the one live behavior left from the old suite: the arpeggiator's REPEAT mode (seq.c).
+ * Built on the real firmware sources through tests/ui_test.c; run by tests/run_tests.sh. */
 #define UI_TEST_NO_MAIN 1
 #include "ui_test.c"
 
-static int motion_recording(void)
+/* the motion store's byte offset in a packed record */
+static uint32_t motion_off(void)
 {
-    int bad = 0; ui_power_on(); track_t *t = &trk[0];
-    t->p[P_REV] = 23; song.sel = 0; song.rec = 1;
-    seq_start(); seq_tick(t, CTL); /* first real step */
-    t->p[P_REV] = 92;
-    bad += check("motion records the selected armed track at its current step", !motion_capture(t, P_REV, 92) &&
-        motion.count == 1u && motion.event[0].place == 0u && motion.event[0].value == 92);
-    t->p[P_REV] = 110; motion_capture(t, P_REV, 110);
-    bad += check("same step/parameter overwrites rather than consuming capacity", motion.count == 1u && motion.event[0].value == 110);
-    bad += check("sounding values never replace the original patch base", t->p[P_REV] == 110 && motion_base_value(t, P_REV) == 23);
-    project_t q; project_store_t packed;
-    project_capture(&q);
-    bad += check("project snapshot saves base + independent events while sounding", q.t[0].p[P_REV] == 23 && q.motion.event[0].value == 110 &&
-        proj_pack(&packed, &q) && sizeof packed == 3584u);
-    seq_stop();
-    bad += check("stop before another step restores the original parameter", t->p[P_REV] == 23);
-    seq_start(); seq_tick(t, CTL);
-    bad += check("recorded motion plays back at step zero", t->p[P_REV] == 110);
-    motion_set_enabled(t, 0);
-    bad += check("bypass restores base without deleting automation", t->p[P_REV] == 23 && motion_count(t) == 1u && !motion_enabled(t));
-    motion_set_enabled(t, 1); motion_step(t, 0, &motion);
-    song.rec = 0; t->p[P_REV] = 37; motion_capture(t, P_REV, 37); seq_stop();
-    bad += check("manual edits outside recording become the new base", t->p[P_REV] == 37);
-    song.rec = 3; seq_start(); seq_tick(t, CTL);
-    trk[1].p[P_REV] = 45; motion_capture(&trk[1], P_REV, 45);
-    bad += check("only the selected track captures knob motion", motion_count(&trk[1]) == 0u);
-    bad += check("transport and engine-switch parameters cannot be captured", !motion_param(P_SLEN) && !motion_param(P_AMODE) &&
-        motion_set_event(t, 0, P_SLEN, 8) == 1);
-    seq_stop(); motion_clear(t);
-    t->p[P_REV] = 42; song.rec = 1; seq_start(); seq_tick(t, CTL);
-    motion_clear(t); t->p[P_REV] = 70; motion_capture(t, P_REV, 70); seq_stop();
-    bad += check("clearing then recording mid-play keeps the correct new base", t->p[P_REV] == 42);
-    return bad;
+    return 68u + PROJ_DISK_TRKS * (P_COUNT + 2u + NSTEP * 9u) + (uint32_t)sizeof(chain_config_t);
 }
-static int auto_rec(void)
+
+/* an old firmware's record: base value, a ratcheted step with a chance, and three motion events */
+static void old_project(project_t *q)
 {
-    int bad = 0; ui_power_on(); track_t *t = &trk[0]; song.sel = 0; song.rec = 0;
-    bad += check("P16: AUTO REC starts off", !motion_armed(t));
-    motion_arm_set(t, 1);
-    t->p[P_REV] = 31;
-    motion_capture(t, P_REV, 31);
-    bad += check("P16: armed but stopped, a knob change is only the patch", !motion_count(t) && !motion_enabled(t));
-    song.rec = 0; seq_start(); seq_tick(t, CTL);
-    t->p[P_REV] = 88; motion_capture(t, P_REV, 88);
-    bad += check("P16: armed and playing, a knob becomes a step event without transport REC",
-                 motion_count(t) == 1u && motion.event[0].param == P_REV && motion.event[0].value == 88 && !song.rec);
-    motion_arm_set(t, 0);
-    t->p[P_REV] = 40; motion_capture(t, P_REV, 40);
-    bad += check("P16: disarming stops the capture and the edit becomes the new base",
-                 motion_count(t) == 1u && motion_base_value(t, P_REV) == 40);
-    seq_stop();
-    /* UI: the AUTOMATION page's knob 3 (and pad 2) arm it */
-    ui_power_on(); go_page(GR_MOTION);
-    turn(EN_K3, 1);
-    bad += check("P16: knob 3 on AUTOMATION arms AUTO REC", motion_armed(TSEL) && msg_is("AUTO REC: PLAY"));
-    bad += check("P16: pad 2 is the AUTO REC pad", pad_get(1)->act == PAD_AUTOREC && !strcmp(pad_get(1)->abbr, "AUTO"));
-    fm1_ms = 0; bad += check("P16: the AUTO pad blinks while armed", pad_colour(pad_get(1)) == PC_OFF);
-    fm1_ms = 250; bad += check("P16:   the other half of the blink", pad_colour(pad_get(1)) == PC_RED);
-    turn(EN_K3, -1);
-    bad += check("P16: knob 3 disarms it", !motion_armed(TSEL) && msg_is("AUTO REC OFF") && pad_colour(pad_get(1)) == PC_RED);
-    bad += check("P16: no event added by arming alone", !motion_count(TSEL));
-    return bad;
+    uint32_t i;
+    project_capture(q);
+    q->t[0].p[P_REV] = 23;
+    q->t[0].p[P_ED_FLT] = -50;
+    memset(&q->t[0].step[3], 0, sizeof q->t[0].step[3]);
+    q->t[0].step[3] = (step_t){{60, 67, 0, 0}, 2, ST_NOTE, SF_ACCENT, 110, 0x81, 0x80, 25};
+    step_set_ratchet(&q->t[0].step[3], 3);
+    q->motion = (motion_store_t){0};
+    q->motion.count = 3; q->motion.on = 1;
+    q->motion.event[0] = (motion_event_t){3, P_REV, 90};
+    q->motion.event[1] = (motion_event_t){5, P_E0, 40};
+    q->motion.event[2] = (motion_event_t){6, P_FM1_ATK, 20};
+    for (i = 0; i < 4u; i++)
+        q->t[i].engine = (uint8_t)ENGI_FM6;
+    q->sum = proj_sum(q);
 }
-static int motion_capacity(void)
+
+static int record(void)
 {
-    int bad = 0; ui_power_on();
-    for (uint32_t i = 0; i < MOTION_MAX; i++) bad += motion_set_event(&trk[0], i, P_REV, (int16_t)i);
-    motion_store_t saved = motion;
-    bad += check("full event pool refuses append without overwriting earlier events", motion_set_event(&trk[1], 0, P_REV, 90) == 2 &&
-        !memcmp(&motion, &saved, sizeof saved));
-    bad += check("full pool still permits a targeted overwrite", !motion_set_event(&trk[0], 12, P_REV, 100) && motion.count == MOTION_MAX);
-    motion_delete_event(&trk[0], 12, P_REV);
-    bad += check("deleting one event releases one slot", motion.count == MOTION_MAX - 1u && !motion_set_event(&trk[1], 0, P_REV, 90));
-    saved = motion; motion_store_t invalid = motion; invalid.count = MOTION_MAX + 1;
-    bad += check("invalid restore leaves the pool intact", motion_replace_track(&trk[0], &invalid) != 0 && !memcmp(&motion, &saved, sizeof saved));
-    motion_clear(&trk[0]);
-    bad += check("track clear keeps every other track's events", motion.count == 1u && motion.event[0].place >> 6 == 1u);
-    return bad;
-}
-static int probability_playback(void)
-{
-    int bad = 0; ui_power_on(); track_t *t = &trk[0];
-    step_t s = {{60, 64, 0, 0}, 2, ST_NOTE, 0, 90, 1u << DV_KICK, 0, 0};
-    bad += check("zero-initialized probability remains legacy 100 percent", step_chance(&s) == 100u);
-    step_set_chance(&s, 0); seq_step(t, &s, div_samples(2), 0);
-    bad += check("zero percent suppresses the whole chord and drum hits", step_chance(&s) == 0u && !t->seq_n);
-    step_set_chance(&s, 100); seq_step(t, &s, div_samples(2), 0);
-    bad += check("100 percent plays all chord notes and drum hits", t->seq_n == 3u);
-    seq_release(t); step_set_chance(&s, 50); uint32_t heard = 0;
-    for (uint32_t i = 0; i < 1000u; i++) { seq_step(t, &s, div_samples(2), 0); heard += t->seq_n != 0; seq_release(t); }
-    bad += check("chance is evaluated each repeat with one decision per step", heard > 350u && heard < 650u);
-    return bad;
-}
-static int compact_project(void)
-{
-    int bad = 0; ui_power_on(); track_t *t = &trk[0];
-    t->step[3] = (step_t){{60, 67}, 2, ST_NOTE, SF_ACCENT, 110, 0x81, 0x80, 0};
-    step_set_chance(&t->step[3], 25); t->p[P_FM1_LEVEL] = 80; t->p[P_ED_FLT] = -50;
-    motion_set_event(t, 3, P_REV, 110);
-    project_t before, after; project_store_t packed, corrupt;
+    int bad = 0;
+    project_t before, after;
+    project_store_t packed;
+    ui_power_on();
+    old_project(&before);
+    bad += check("FUN8 fits the retained cache: four slots of 3584 bytes",
+                 sizeof(proj_slot) == 4u * 3584u && sizeof(project_store_t) == 3584u);
+    bad += check("an old firmware's record packs", proj_pack(&packed, &before));
+    bad += check("FUN8 round trip preserves signed values, the ratcheted chance step and the motion store",
+                 proj_import(&after, &packed, sizeof packed) && !memcmp(&before, &after, sizeof before) &&
+                 after.motion.count == 3u && after.motion.on && after.motion.event[2].value == 20 &&
+                 step_ratchet(&after.t[0].step[3]) == 3u && step_chance(&after.t[0].step[3]) == 25u &&
+                 after.t[0].p[P_ED_FLT] == -50);
+    ui_power_on();
     project_capture(&before);
-    bad += check("FUN8 fits the retained and flash extent", sizeof(proj_slot) == 4u * 3584u && proj_pack(&packed, &before));
-    bad += check("FUN8 round trip preserves signed values/FM params/probability/motion", proj_import(&after, &packed, sizeof packed) &&
-        !memcmp(&before, &after, sizeof before));
-    corrupt = packed; corrupt.raw[112] ^= 1u;
-    bad += check("FUN7 torn or corrupted payload is refused", !proj_import(&after, &corrupt, sizeof corrupt));
-    corrupt = packed; corrupt.raw[68] = 255; uint32_t sum = proj_hash(corrupt.raw, sizeof corrupt - 4u);
-    memcpy(corrupt.raw + sizeof corrupt - 4u, &sum, 4);
-    bad += check("compact parameter range is validated even with a correct hash", !proj_import(&after, &corrupt, sizeof corrupt));
-    corrupt = packed; uint32_t probability_byte = 68u + P_COUNT + 2u + 8u; corrupt.raw[probability_byte] = 127;
-    sum = proj_hash(corrupt.raw, sizeof corrupt - 4u); memcpy(corrupt.raw + sizeof corrupt - 4u, &sum, 4);
-    bad += check("invalid probability is refused even with a correct hash", !proj_import(&after, &corrupt, sizeof corrupt));
-    project_v6_t old; memset(&old, 0, sizeof old); old.magic = PROJ_MAGIC_V6; old.size = sizeof old;
-    memcpy(old.g, before.g, sizeof old.g); old.parts = NPART; old.phys = PROJ_PHYS;
-    for (uint32_t k = 0; k < NTRK; k++) {
-        for (uint32_t j = 0; j < 61u; j++) old.t[k].p[j] = before.t[k].p[j];
-        for (uint32_t j = 0; j < 8u; j++) old.t[k].p[61u + j] = before.t[k].p[P_E0 + j];
-        old.t[k].engine = before.t[k].engine; old.t[k].preset = before.t[k].preset;
-        for (uint32_t j = 0; j < NSTEP; j++) memcpy(&old.t[k].step[j], &before.t[k].step[j], sizeof(step10_t));
-    }
-    old.chain = before.chain; old.sum = proj_hash(&old, sizeof old - 4u);
-    bad += check("real FUN6 disk image migrates with FM defaults/100% chance/no motion", proj_import(&after, &old, sizeof old) &&
-        after.t[0].p[P_E0] == before.t[0].p[P_E0] && after.t[0].p[P_ED_FLT] == -50 &&
-        after.t[0].p[P_FM1_LEVEL] == 127 && !after.motion.count && step_chance(&after.t[0].step[3]) == 100u);
-    bad += check("migrated FUN6 can be written as fixed-size FUN7", proj_pack(&packed, &after));
-    project_save(1); motion_clear(t); t->p[P_FM1_LEVEL] = 127; step_set_chance(&t->step[3], 100);
-    project_load(1);
-    bad += check("actual project save/load restores motion, chance and operator settings", motion_count(t) == 1u &&
-        step_chance(&t->step[3]) == 25u && t->p[P_FM1_LEVEL] == 80);
+    bad += check("a project saved by the single-patch firmware carries no motion and no ratchets",
+                 !before.motion.count && !before.motion.on && proj_pack(&packed, &before) &&
+                 proj_import(&after, &packed, sizeof packed) && !after.motion.count &&
+                 ({ uint32_t x1 = 1; uint32_t k, i;
+                    for (k = 0; k < PROJ_DISK_TRKS; k++)
+                        for (i = 0; i < NSTEP; i++) x1 &= step_ratchet(&after.t[k].step[i]) == 1u;
+                    x1; }));
     return bad;
 }
+
+static int validation(void)
+{
+    int bad = 0;
+    project_t q, after;
+    project_store_t packed, corrupt;
+    uint32_t sum, mo = motion_off();
+    ui_power_on();
+    old_project(&q);
+    bad += check("zero-initialized chance reads as the legacy 100 percent",
+                 (q.t[0].step[4] = (step_t){{60}, 1, ST_NOTE, 0, 100, 0, 0, 0}, step_chance(&q.t[0].step[4]) == 100u) &&
+                 step_ratchet(&q.t[0].step[4]) == 1u);
+    q.motion.count = MOTION_MAX + 1u;
+    bad += check("a motion store over its capacity is refused by the writer", !proj_pack(&packed, &q));
+    q.motion = (motion_store_t){0};
+    q.motion.count = 1; q.motion.event[0] = (motion_event_t){0, (uint8_t)(P_COUNT + 3u), 5};
+    bad += check("a motion event naming a parameter id past the table is refused by the writer", !proj_pack(&packed, &q));
+    old_project(&q);
+    proj_pack(&packed, &q);
+    corrupt = packed; corrupt.raw[112] ^= 1u;                        /* torn payload: the hash */
+    bad += check("a torn payload is refused", !proj_import(&after, &corrupt, sizeof corrupt));
+    corrupt = packed; corrupt.raw[mo] = MOTION_MAX + 1u;             /* damaged motion, hash fixed: refused */
+    sum = proj_hash(corrupt.raw, sizeof corrupt - 4u); memcpy(corrupt.raw + sizeof corrupt - 4u, &sum, 4);
+    bad += check("an over-full motion store is refused even with a correct hash", !proj_import(&after, &corrupt, sizeof corrupt));
+    corrupt = packed; corrupt.raw[mo + 4u + 4u * 2u + 1u] = 200u;          /* event 2's parameter byte */
+    sum = proj_hash(corrupt.raw, sizeof corrupt - 4u); memcpy(corrupt.raw + sizeof corrupt - 4u, &sum, 4);
+    bad += check("a motion event on a past-the-table parameter is refused even with a correct hash",
+                 !proj_import(&after, &corrupt, sizeof corrupt));
+    {   /* a parameter byte out of the biased range, hash fixed */
+        corrupt = packed; corrupt.raw[68] = 255;
+        sum = proj_hash(corrupt.raw, sizeof corrupt - 4u); memcpy(corrupt.raw + sizeof corrupt - 4u, &sum, 4);
+        bad += check("the compact parameter range is validated even with a correct hash", !proj_import(&after, &corrupt, sizeof corrupt));
+    }
+    {   /* a chance byte of 127: outside 0..101 */
+        uint32_t prob = 68u + P_COUNT + 2u + 8u;
+        corrupt = packed; corrupt.raw[prob] = 127u;
+        sum = proj_hash(corrupt.raw, sizeof corrupt - 4u); memcpy(corrupt.raw + sizeof corrupt - 4u, &sum, 4);
+        bad += check("an invalid probability byte is refused even with a correct hash", !proj_import(&after, &corrupt, sizeof corrupt));
+    }
+    return bad;
+}
+
+static int migration(void)
+{
+    int bad = 0;
+    project_t before, after;
+    project_store_t packed;
+    ui_power_on();
+    old_project(&before);
+    {   /* a real FUN6 disk image (10-byte steps, 69 parameters) as that firmware stored it */
+        project_v6_t old;
+        uint32_t k, j;
+        memset(&old, 0, sizeof old); old.magic = PROJ_MAGIC_V6; old.size = sizeof old;
+        memcpy(old.g, before.g, sizeof old.g); old.parts = PROJ_DISK_TRKS; old.phys = PROJ_PHYS;
+        for (k = 0; k < PROJ_DISK_TRKS; k++) {
+            for (j = 0; j < 61u; j++) old.t[k].p[j] = before.t[k].p[j];
+            for (j = 0; j < 8u; j++) old.t[k].p[61u + j] = before.t[k].p[P_E0 + j];
+            old.t[k].engine = before.t[k].engine; old.t[k].preset = before.t[k].preset;
+            for (j = 0; j < NSTEP; j++) memcpy(&old.t[k].step[j], &before.t[k].step[j], sizeof(step10_t));
+        }
+        old.chain = before.chain; old.sum = proj_hash(&old, sizeof old - 4u);
+        bad += check("a real FUN6 image migrates: FM-era values, defaults since, 100 % chance, no motion, x1",
+                     proj_import(&after, &old, sizeof old) &&
+                     after.t[0].p[P_ED_FLT] == -50 && after.t[0].p[P_FM1_LEVEL] == TP[P_FM1_LEVEL].def &&
+                     after.t[0].p[P_E0] == before.t[0].p[P_E0] && !after.motion.count &&
+                     step_chance(&after.t[0].step[3]) == 100u && step_ratchet(&after.t[0].step[3]) == 1u);
+        bad += check("the migrated FUN6 can be written as today's fixed-size FUN8", proj_pack(&packed, &after));
+    }
+    {   /* a slot as an older firmware saved it: the sound loads, the record is not rewritten */
+        proj_pack(&packed, &before);
+        memcpy(&proj_slot[1], &packed, sizeof packed);
+        trk[0].p[P_REV] = 5;
+        project_load(1);
+        bad += check("project_load restores the sound of an old record with motion, and keeps that record intact",
+                     trk[0].p[P_REV] == 23 && proj_import(&after, &proj_slot[1], sizeof proj_slot[1]) &&
+                     after.motion.count == 3u && step_ratchet(&after.t[0].step[3]) == 3u);
+    }
+    return bad;
+}
+
 /* a FUN7 image as the firmware of 89 parameters (before the chord keys P_CHRD / P_VOIC) wrote it: the engine's
  * values at 81..88, motion ids from 81 on for E0..E7 (m: its events as that firmware numbered them) */
 static void pack_fun7_89(project_store_t *out, const project_t *q, const motion_store_t *m)
@@ -144,7 +155,7 @@ static void pack_fun7_89(project_store_t *out, const project_t *q, const motion_
     uint8_t *b = out->raw; uint32_t pos = 68u, t, i, magic = PROJ_MAGIC, size = PROJ_STORE_SIZE, sum;
     memset(out, 0, sizeof *out); memcpy(b, &magic, 4); memcpy(b + 4, &size, 4);
     memcpy(b + 8, q->g, sizeof q->g); b[62] = q->sel; b[63] = q->parts; b[64] = q->phys; b[66] = 89;
-    for (t = 0; t < NTRK; t++) {
+    for (t = 0; t < PROJ_DISK_TRKS; t++) {
         for (i = 0; i < 89u; i++) b[pos++] = (uint8_t)(q->t[t].p[i < 81u ? i : i + 2u] + 64);
         b[pos++] = q->t[t].engine; b[pos++] = q->t[t].preset;
         for (i = 0; i < NSTEP; i++) {
@@ -158,16 +169,20 @@ static void pack_fun7_89(project_store_t *out, const project_t *q, const motion_
     memcpy(b + pos, m, sizeof *m);
     sum = proj_hash(b, PROJ_STORE_SIZE - 4u); memcpy(b + PROJ_STORE_SIZE - 4u, &sum, 4);
 }
+
 static int fun7_89(void)
 {
-    int bad = 0, ok; ui_power_on(); track_t *t = &trk[0];
-    project_t before, after; project_store_t old; motion_store_t m;
+    int bad = 0, ok;
     uint32_t i, k;
-    for (k = 0; k < NTRK; k++)
-        for (i = 0; i < 8u; i++) trk[k].p[P_E0 + i] = (int16_t)(ENGINES[trk[k].eng_req]->edit[i].min + (int16_t)(k + i) %
-            (ENGINES[trk[k].eng_req]->edit[i].max - ENGINES[trk[k].eng_req]->edit[i].min + 1));
+    project_t before, after;
+    project_store_t old;
+    motion_store_t m;
+    ui_power_on();
+    track_t *t = &trk[0];
+    for (i = 0; i < 8u; i++)
+        t->p[P_E0 + i] = (int16_t)(ENGINES[t->eng_req]->edit[i].min + (int16_t)(7 + i) %
+            (ENGINES[t->eng_req]->edit[i].max - ENGINES[t->eng_req]->edit[i].min + 1));
     t->p[P_FM1_ATK] = 33; t->p[P_REV] = 20;
-    t->step[2] = (step_t){{60, 64, 67}, 3, ST_NOTE, 0, 100};
     project_capture(&before);
     memset(&m, 0, sizeof m);                                       /* as the 89-parameter firmware numbered them */
     m.count = 3; m.on = 1;
@@ -176,46 +191,24 @@ static int fun7_89(void)
     m.event[2] = (motion_event_t){6, 61, 20};                      /* FM OP1 ATK: 61 then and now */
     pack_fun7_89(&old, &before, &m);
     ok = proj_import(&after, &old, sizeof old);
-    for (k = 0; ok && k < NTRK; k++) {
+    for (k = 0; ok && k < PROJ_DISK_TRKS; k++) {
         for (i = 0; i < 8u; i++) ok &= after.t[k].p[P_E0 + i] == before.t[k].p[P_E0 + i];
         for (i = 0; i < 81u; i++) ok &= after.t[k].p[i] == before.t[k].p[i];
         ok &= after.t[k].p[P_CHRD] == 0 && after.t[k].p[P_VOIC] == 0;
     }
-    bad += check("FUN7 of 89 parameters: E0..E7 at 83..90, the chord keys OFF / CLOSE, the rest in place", ok &&
+    bad += check("FUN7 of 89 parameters: E0..E7 at today's ids, the chord keys OFF / CLOSE, the rest in place", ok &&
         after.t[0].p[P_FM1_ATK] == 33 && !memcmp(after.t[0].step, before.t[0].step, sizeof before.t[0].step));
-    bad += check("  its motion: E0 (81) -> 83, REV and FM OP1 ATK (61) kept",
+    bad += check("  its motion: E0 (81) -> P_E0, REV and FM OP1 ATK (61) kept",
         after.motion.count == 3u && after.motion.event[0].param == P_REV && after.motion.event[1].param == P_E0 &&
         after.motion.event[1].value == 40 && after.motion.event[2].param == P_FM1_ATK);
-    bad += check("  written again as FUN7 of 91: the same project", proj_pack(&old, &after) && old.raw[66] == P_COUNT &&
+    bad += check("  written again as today's FUN8: the same project", proj_pack(&old, &after) && old.raw[66] == P_COUNT &&
         proj_import(&before, &old, sizeof old) && !memcmp(&before, &after, sizeof before));
-    pack_fun7_89(&old, &before, &m);                                /* SONG: a slot of the old firmware */
-    memcpy(&proj_slot[2], &old, sizeof old);
-    chain_config.count = 1; chain_config.row[0] = (chain_row_t){2, 1};
-    ok = chain_prepare() == 0;
-    bad += check("  SONG: an 89-parameter slot's motion plays at today's ids (E0 at 83)", ok &&
-        chain.source[2].motion.count == 3u && chain.source[2].motion.event[1].param == P_E0);
-    seq_stop(); chain_config.count = 0; chain.armed = 0;
-    m.event[1].param = 82;                                          /* (any id P_E0 .. P_E7 of then moves by 2) */
+    m.event[1].param = 82;                                         /* (any id P_E0 .. P_E7 of then moves by 2) */
     pack_fun7_89(&old, &before, &m);
-    bad += check("  E1 (82) -> 84", proj_import(&after, &old, sizeof old) && after.motion.event[1].param == P_E1);
+    bad += check("  E1 (82) -> P_E1", proj_import(&after, &old, sizeof old) && after.motion.event[1].param == P_E1);
     return bad;
 }
-static int loads_and_song(void)
-{
-    int bad = 0; ui_power_on(); track_t *t = &trk[0];
-    t->p[P_REV] = 21; motion_set_event(t, 0, P_REV, 100); t->step[0] = (step_t){{60}, 1, ST_NOTE, 0, 100};
-    apply_preset_to(t, 1);
-    bad += check("sound load clears incompatible motion and keeps pattern", !motion_count(t) && t->step[0].note[0] == 60);
-    undo_swap(); bad += check("sound undo restores the original motion pool and base", motion_count(t) == 1u && t->p[P_REV] == 21);
-    undo_swap(); bad += check("sound redo restores the loaded motion state", !motion_count(t));
-    undo_swap(); project_save(0);
-    t->p[P_REV] = 43; t->step[0].note[0] = 72; chain_config.count = 1; chain_config.row[0] = (chain_row_t){0, 1};
-    bad += check("song preparation imports saved motion alongside steps", chain_prepare() == 0 && chain.source[0].motion.count == 1u);
-    seq_start(); seq_tick(t, CTL);
-    bad += check("song plays saved automation with current instruments", chain.running && t->p[P_REV] == 100 && t->step[0].note[0] == 72);
-    seq_stop(); bad += check("song stop restores current base and editable pattern", t->p[P_REV] == 43 && t->step[0].note[0] == 72);
-    return bad;
-}
+
 static int repeat_mode(void)
 {
     int bad = 0; ui_power_on(); track_t *t = &trk[0];
@@ -231,8 +224,10 @@ static int repeat_mode(void)
     bad += check("REPEAT supports ARP HOLD", t->nheld == 1u && t->arp_note == 65);
     return bad;
 }
+
 int main(void)
 {
-    int bad = motion_recording() + auto_rec() + motion_capacity() + probability_playback() + compact_project() + fun7_89() + loads_and_song() + repeat_mode();
-    printf("%s\n", bad ? "MOTION TEST FAILED" : "motion/chance/compact storage tests passed"); return bad != 0;
+    int bad = record() + validation() + migration() + fun7_89() + repeat_mode();
+    printf("%s\n", bad ? "MOTION TEST FAILED" : "motion record (disk) and ARP repeat tests passed");
+    return bad != 0;
 }
