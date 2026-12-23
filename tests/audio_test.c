@@ -42,7 +42,6 @@ static void fresh(void)
     uint32_t p;
     memset(trk, 0, sizeof trk);
     memset(&song, 0, sizeof song);
-    memset(&chain, 0, sizeof chain);
     host_tracks_init();
     for (p = 0; p < NPART; p++) host_preset(&trk[p], 0, 0);
     memset(&skm_dbg, 0, sizeof skm_dbg);
@@ -66,19 +65,18 @@ static void overload(void)
     uint32_t mode, i;
     int32_t out[2 * CTL];
     fresh();
-    trk[0].p[P_VOICE] = V_MONO;
+    trk[0].p[P_VOICE] = V_POLY;
     trk_note_on(&trk[0], 40, 100);
-    trk[1].p[P_VOICE] = V_POLY;
-    trk_note_on(&trk[1], 48, 100);
-    trk_note_on(&trk[1], 60, 100);
-    lead = held(&trk[0], 40); bass = held(&trk[1], 48); extra = held(&trk[1], 60);
+    trk_note_on(&trk[0], 48, 100);
+    trk_note_on(&trk[0], 60, 100);
+    lead = held(&trk[0], 40); bass = held(&trk[0], 48); extra = held(&trk[0], 60);
     shed_voice();
     check("overload leaves held notes playing",
           lead && bass && extra && lead->gate && bass->gate && extra->gate && shed_count == 0u);
     mix_block(out, CTL);
     check("a held chord is still there after the block", extra && extra->active && voices_busy() == 3u);
     shed_voice();
-    check("a lead alone on each part stays", lead->gate && bass->gate && shed_count == 0u);
+    check("shedding again takes nothing while no note is released", lead->gate && bass->gate && shed_count == 0u);
 
     /* (a held one-shot hit not cut short: no engine is a one-shot since DRUM and SLICE were retired, Stage 3) */
     fresh();
