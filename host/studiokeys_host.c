@@ -172,23 +172,26 @@ void sk_surf_link_sysex(const uint8_t *d, uint32_t n)
     if (d[1] != 0x7Du || d[2] != 0x53u || d[3] != 0x4Bu || d[4] != 0x53u)
         return;
     cmd = d[5];
-    sk_surf_host_hits++;
     if (cmd == 0x01u && n >= 9u) {
         uint32_t note = d[6] & 127u, vel = d[7] & 127u;
+        sk_surf_host_hits++;
         if (note >= 36u && note < 44u)
             sk_live_host.clip_led[note - 36u] = vel ? 1u : 0u;
         sk_live_host.dirty = 1;
     } else if (cmd == 0x02u && n >= 9u) {
         uint32_t cc = d[6] & 127u, val = d[7] & 127u;
+        sk_surf_host_hits++;
         if (cc >= 41u && cc < 45u)
             sk_live_host.fader[cc - 41u] = (uint8_t)val;
         sk_live_host.dirty = 1;
     } else if (cmd == 0x11u && n >= 9u) {
         uint32_t strip = d[6] & 7u, val = d[7] & 127u;
+        sk_surf_host_hits++;
         sk_hui_host.fader[strip] = (uint8_t)val;
         sk_hui_host.dirty = 1;
     } else if (cmd == 0x12u && n >= 9u) {
         /* MCU note on cable 2 — host stub only bumps dirty for hit counting. */
+        sk_surf_host_hits++;
         sk_hui_host.dirty = 1;
     }
 }
