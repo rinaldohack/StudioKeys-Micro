@@ -171,6 +171,28 @@ int main()
     b.BankLeft(midi, refuse);
   }
 
+  /* SyncMode: adopts the keyboard's own remote mode (host smk_remote) */
+  {
+    sksurface::SurfaceBridge b2;
+    b2.SetKeyboardConnected(true);
+    check("SyncMode(0): synth, status says synth", (b2.SyncMode(0), b2.GetMode() == Mode::Off &&
+          std::strstr(b2.StatusLine(), "synth") != nullptr));
+    check("SyncMode(1): Live, status names Live", (b2.SyncMode(1), b2.GetMode() == Mode::Live &&
+          std::strstr(b2.StatusLine(), "Live") != nullptr));
+    check("SyncMode(2): MCU", (b2.SyncMode(2), b2.GetMode() == Mode::Hui));
+    /* pads follow the synced mode: Live Session -> clip notes */
+    std::vector<uint8_t> w2;
+    b2.SetWire([&](const uint8_t* d, uint32_t n) { w2.assign(d, d + n); });
+    b2.SyncMode(1);
+    b2.SendPad(2, 100, midi, refuse);
+    check("SyncMode makes the pads live: pad 2 -> Live note 38",
+          w2.size() == 9 && w2[5] == SK_SKS_LIVE_NOTE && w2[6] == kPad0 + 2);
+    b2.SyncMode(2);
+    b2.SendPad(0, 100, midi, refuse);
+    check("SyncMode makes the pads MCU: pad 0 -> MCU sel note",
+          w2[5] == SK_SKS_HUI_NOTE && w2[6] == kHuiSel0);
+  }
+
   /* PulseHold: drives the > extra bit for the hold length, then flips the mode */
   const uint32_t before = g_extra_seen;
   b.PulseHold(Mode::Live);

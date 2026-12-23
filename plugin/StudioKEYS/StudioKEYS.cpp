@@ -1118,6 +1118,7 @@ void StudioKEYS::UpdateStatusText()
   WDL_String s;
   static const char* const kSurf[3] = {"synth", "Live", "MCU"};
   const uint32_t rmd = sk_host_remote_mode();
+  mSurf.SyncMode(rmd);          /* the keyboard's hold keys decide the surface mode, not the plugin */
   const char* surf = rmd < 3u ? kSurf[rmd] : "?";
   if (sk_host_unleashed())
   {

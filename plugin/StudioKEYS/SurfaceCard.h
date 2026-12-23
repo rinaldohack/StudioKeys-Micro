@@ -85,6 +85,18 @@ public:
   int Bank() const { return mBank; }
   const char* StatusLine() const { return mStatus.c_str(); }
 
+  /** Adopt the keyboard's own remote mode (host smk_remote: 0 synth, 1 Live, 2 MCU).
+   * The hold keys are the firmware's; the plugin only reads the resulting mode. */
+  void SyncMode(uint32_t remote)
+  {
+    Mode m = remote == 1u ? Mode::Live : remote == 2u ? Mode::Hui : Mode::Off;
+    if (m != mMode)
+    {
+      mMode = m;
+      RefreshStatus();
+    }
+  }
+
   void PulseHold(Mode want)
   {
     if (want == Mode::Live)
