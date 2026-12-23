@@ -1125,7 +1125,7 @@ static void draw_remote(void)
         draw_text_box(0, 36, 240, &AF_S, line, T_TEXT, 1);
         draw_text_box(0, 56, 240, &AF_S, h->tc, T_MID, 1);
         for (i = 0; i < 8u; i++) {
-            int y = 76 + (int)i * 14;
+            int y = 76 + (int)i * 16;               /* S line height is ~15 px: 14 overlapped the next strip */
             str_cpy(line, i == base || i == base + 3u ? ">" : " ", sizeof line);
             str_cpy(line + str_len(line), h->name[i], sizeof line - str_len(line));
             str_cpy(line + str_len(line), h->mute[i] ? " M" : "  ", sizeof line - str_len(line));
@@ -1149,8 +1149,8 @@ static void draw_remote(void)
         fmt_int(line + str_len(line), (int32_t)L->bank + 4);
         draw_text_box(0, 36, 240, &AF_S, line, T_TEXT, 1);
         draw_text_box(0, 54, 240, &AF_S,
-                      L->keys_to_daw ? "KEYS->LIVE  PARA face  SCALE pads  GLOBE keys"
-                                     : "KEYS->SYNTH PARA face  SCALE pads  GLOBE keys",
+                      L->keys_to_daw ? "KEYS->LIVE  PARA  SCALE  GLOBE"
+                                     : "KEYS->SYNTH PARA  SCALE  GLOBE",
                       T_MID, 1);
         for (i = 0; i < 4u; i++) {
             str_cpy(line, L->name[i], sizeof line);

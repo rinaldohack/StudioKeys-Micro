@@ -126,6 +126,7 @@ static void ui_power_on(void)
     voices_reset();                               /* main.c skm_init: the arena starts free */
     memset(&song, 0, sizeof song);
     memset(&ui, 0, sizeof ui);
+    smk_remote = 0;                               /* power-on starts in synth mode (main.c skm_init) */
     memset(&nm, 0, sizeof nm);                    /* NAME closed, no project name */
     proj_name[0] = 0;
     proj_cur = PROJ_NO_SLOT;
