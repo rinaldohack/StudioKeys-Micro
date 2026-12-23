@@ -349,6 +349,9 @@ static void sk_hui_usb_msg(uint32_t pkt)
 static void sk_hui_poll(uint32_t pressed)
 {
     static const uint8_t faddr[4] = {3, 0, 1, 2};
+    /* ui_input's smk_side_buttons() consumes the hardware edge latch before this poll runs,
+     * so derive the edges from the level: the FADER-bank nibble flip and the channel keys. */
+    static uint32_t skh_extra_prev;
     uint32_t i, e, base, down, xe;
 
     sk_surf_dispatch();
@@ -361,7 +364,8 @@ static void sk_hui_poll(uint32_t pressed)
     skh_hold(MCU_N_FF, (fm1_in.buttons >> panel.btn[B_OCTUP]) & 1u, &skh_was_ff);
 
     down = smk_extra_down();
-    xe = smk_extra_edges();
+    xe = down & ~skh_extra_prev;
+    skh_extra_prev = down;
     skh_hold(MCU_N_BANK_L, (down & (1u << MCU_X_LEFT)) != 0, &skh_was_bank_l);
     skh_hold(MCU_N_BANK_R, (down & (1u << MCU_X_RIGHT)) != 0, &skh_was_bank_r);
 
