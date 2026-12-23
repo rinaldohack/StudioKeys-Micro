@@ -60,7 +60,7 @@ Felucca, the firmware lineage this tree derives from. All by Hügelton Instrumen
 
 | What | Licence | Where |
 | --- | --- | --- |
-| Inter Tight font by The Inter Project Authors: the UI text, rasterised into the firmware at build time (`tools/gen_aa_font.py`; the generated tables are not offered as a font, and the font declares no Reserved Font Name) | SIL OFL 1.1 | `assets/fonts/InterTight[wght].ttf`, `LICENSES/OFL-InterTight.txt` (also `assets/fonts/OFL.txt`) |
+| Plus Jakarta Sans font by The Plus Jakarta Sans Project Authors (<https://github.com/tokotype/PlusJakartaSans>): the UI text, rasterised into the firmware at build time (`tools/gen_aa_font.py`; the generated tables are not offered as a font, and the font declares no Reserved Font Name) | SIL OFL 1.1 | `assets/fonts/PlusJakartaSans-{Regular,Medium,SemiBold}.ttf`, `assets/fonts/OFL-PlusJakartaSans.txt` |
 | Instrument samples: FLUTE and SAX sets (Versilian Studios VSCO-2 Community Edition and VCSL) | CC0 1.0 | `assets/samples-cc0/`, provenance in `ATTRIBUTION.txt` there |
 | Instrument samples: STRINGS, HORN and other SAMPLE sets | GPL-3.0-only (own recordings) | `tools/gen_samples.py` |
 | DaisySP by Electrosmith, Corp and Emilie Gillet (<https://github.com/electro-smith/DaisySP>): the PHYS engine's modal and string models and the resonator, ported to fixed point | MIT | `firmware/src/phys_dsp.c`, `LICENSES/MIT-DaisySP.txt` |

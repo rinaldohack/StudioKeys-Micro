@@ -40,7 +40,7 @@ keep their own licences ([LICENSES/](LICENSES/)).
   (FM6, WTABLE and InfeKt ANALOG sounds keep their own patch payloads alongside the preset record);
   projects from earlier versions load. PATCH opens the browser and its first knob loads the next sound;
   on every other page knob *n* is card *n*, left to right; GLO cycles GLOBAL ↔ SYSTEM
-- **Screen:** flat UI with Inter Tight and Fukiai icons, FLAT or LINE style, chassis palettes,
+- **Screen:** flat UI with Plus Jakarta Sans and Fukiai icons, FLAT or LINE style, chassis palettes,
   25 UI pages (incl. a 3D wavetable graph on WTABLE); MENU > LARGE for tall knob cards with larger
   labels and values; the menu in four tabs
 - **USB:** class-compliant MIDI in and out ("StudioKEYS Micro"), 44.1 / 48 kHz stereo audio input
@@ -207,7 +207,7 @@ sevenths, or a fixed shape) and VOIC the voicing.
   clean-room Virus-class VA engine vendored under `vendor/infekt/` (no ROM, no proprietary assets)
 - **gearmulator** ([`dsp56300/gearmulator`](https://github.com/dsp56300/gearmulator), `6802b61`, GPL-3.0):
   `parameterDescriptions_C.json` (Osirus Virus B/C) parameter metadata vendored under `vendor/ti-params/` (data only, no ROM or UI skin)
-- Fonts: [Inter Tight](https://github.com/rsms/inter-tight) by The Inter Project Authors, [SIL OFL 1.1](LICENSES/OFL-InterTight.txt);
+- Fonts: [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) by The Plus Jakarta Sans Project Authors, [SIL OFL 1.1](assets/fonts/OFL-PlusJakartaSans.txt);
   the browser emulator's labels: [DotGothic16](https://github.com/fontworks-fonts/DotGothic16) by The DotGothic16 Project Authors, [SIL OFL 1.1](LICENSES/OFL-DotGothic16.txt)
 - Samples: FLUTE and SAX from [Versilian Studios](https://versilian-studios.com/) [VSCO-2 Community Edition](https://github.com/sgossner/VSCO-2-CE) and [VCSL](https://github.com/sgossner/VCSL), CC0 1.0 ([attribution](assets/samples-cc0/ATTRIBUTION.txt)); STRINGS, HORN and other SAMPLE sets are original recordings by Rinaldo Jonathan
 - VOICE engine: after [klattsch](https://github.com/tgies/klattsch) by Tony Gies (MIT); formant data from Klatt (1980) and Hillenbrand et al. (1995)
