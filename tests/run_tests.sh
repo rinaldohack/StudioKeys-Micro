@@ -346,6 +346,8 @@ run "companion SETTINGS rows match the firmware MENU (P14/P19)" python3 tests/me
 run "Ableton Live script: MIDI constants vs the firmware map, mapping table vs its elements" python3 tests/ableton_script_test.py
 run "Ableton Live script headless: surfaces built, toggles, state/name SysEx" python3 tests/ableton_surface_test.py
 if c++ --version >/dev/null 2>&1; then
+    c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -Ihost -o "$OUT/surface_card_test" tests/surface_card_test.cpp
+    run "SurfaceCard: SKS frames, refusal, face/keys/bank, PulseHold, MIDI cable router" "$OUT/surface_card_test"
     c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -o "$OUT/wavetable_reader_test" tests/wavetable_reader_test.cpp
     run "WAVETABLE reader: Serum-style WAV frames, the 64 cap, clm size" "$OUT/wavetable_reader_test"
     $CC -O1 -ffp-contract=off -w -DVOICE_POOL=128 -Ibuild/gen -Ifirmware/src -Ihost -c host/sk_host.c -o "$OUT/sk_host_wt.o"

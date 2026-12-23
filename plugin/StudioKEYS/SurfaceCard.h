@@ -73,7 +73,7 @@ public:
   /** Optional USB mirror for SKS frames (plugin→keyboard on cable 3). */
   void SetWire(WireFn wire) { mWire = std::move(wire); }
 
-  void SetKeyboardConnected(bool on) { mKb = on; }
+  void SetKeyboardConnected(bool on) { mKb = on; RefreshStatus(); }
   bool KeyboardConnected() const { return mKb; }
 
   Mode GetMode() const { return mMode; }
@@ -271,7 +271,7 @@ private:
   int mBank = 0;
   uint32_t mHoldMask = 0;
   int mHoldFrames = 0;
-  std::string mStatus = "Surface: synth";
+  std::string mStatus = "Surface: keyboard offline";
   WireFn mWire;
 };
 
