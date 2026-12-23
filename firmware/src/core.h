@@ -447,9 +447,9 @@ void voice_budget_rest(void);
 uint32_t voice_budget_load(void);
 void voice_budget_observe(uint32_t load, uint32_t used_us, uint32_t budget_us);
 
-/* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer
- * (seq.c step_samples) and the SLICER (slicer.c sl_enter) both time steps with it. At 100 the even
- * steps are 1.4 x the straight length and the odd ones 0.6 x. */
+/* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The SLICER
+ * (slicer.c sl_enter) times its steps with it: at 100 the even steps are 1.4 x the straight length and
+ * the odd ones 0.6 x. */
 #define SWING_MAX 100
 static inline int32_t track_swing(const track_t *t)
 {

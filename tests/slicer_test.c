@@ -144,7 +144,7 @@ static int test_timing(void)
         slicer_track(t, out + f, CTL);
         f += CTL;
     }
-    for (k = 0; k < steps; k++) {                 /* the step lengths as seq.c step_samples has them */
+    for (k = 0; k < steps; k++) {                 /* the step lengths as core.h swing_step_len has them */
         uint32_t base = (uint32_t)FS * 60u / 97u / 4u, len, idx = k & 15u, on = (SL_PAT[pat - 1u] >> idx) & 1u;
         uint32_t non = (SL_PAT[pat - 1u] >> ((idx + 1u) & 15u)) & 1u;
         int32_t sw = (20 + 10) * (int32_t)base / 250;

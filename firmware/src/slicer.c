@@ -16,8 +16,8 @@
  *   (SL_RAMP at both ends and at the step end), the cross-fade moves as the gate does.
  * The step clock: per track, always running (also with the SLICER OFF, so switching it on lands
  * in time), restarted with the transport (seq_start -> slicer_start: step 0 starts with the
- * sequencer's step 0), BPM and the track's + the global SWING as the sequencer has them (seq.c
- * step_samples); sample exact. With the SLICER OFF and no ramp left, the signal is not touched. */
+ * transport's); BPM and the track's + the global SWING through core.h swing_step_len, sample exact.
+ * With the SLICER OFF and no ramp left, the signal is not touched. */
 #define SL_NPAT 16
 #define SL_LEN 4096u                    /* recording, 22.05 kHz samples a track: 186 ms, 8 KB */
 #define SL_RAMP_LOG2 7
@@ -95,7 +95,7 @@ static void sl_enter(const track_t *t, sl_t *s)
     s->idx = (uint8_t)((s->idx + 1u) & 15u);
     s->base = (uint32_t)FS * 60u / bpm / den;
     if (s->base < 1) s->base = 1;
-    s->len = swing_step_len(t, s->base, s->idx);   /* core.h, as seq.c step_samples */
+    s->len = swing_step_len(t, s->base, s->idx);   /* core.h: the one step-length rule */
     if (s->len < 1) s->len = 1;
     s->pos = 0;
     s->bit = (uint8_t)((sl_pattern(t) >> s->idx) & 1u);
