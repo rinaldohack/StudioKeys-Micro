@@ -605,6 +605,7 @@ enum { S_HOME, S_HOME_WHEEL, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NO
        S_USER_FOOT,
        S_PERF_P0, S_PERF_P1, S_PERF_P5,
        S_DIAG,
+       S_REMOTE_LIVE, S_REMOTE_MCU, S_REMOTE_MCU_OFF,
        S_MOCK_HOME, S_MOCK_PRESETS, S_MOCK_DIALOG, S_MOCK_MENU, S_COUNT };
 static const char *const S_NAME[] = {"home", "home_wheel", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "project", "tools",
@@ -620,6 +621,7 @@ static const char *const S_NAME[] = {"home", "home_wheel", "home_idle", "message
     "user_foot",
     "perf_p0", "perf_p1", "perf_p5",
     "diag",
+    "remote_live", "remote_mcu", "remote_mcu_off",
     "mock_home", "mock_presets", "mock_dialog", "mock_menu"};
 /* S_NAME is matched to the enum by position, so a scene deleted without its name (or the reverse) silently
  * relabels every golden after it. Untyped array + this assert makes that a compile error, not a -w warning. */
@@ -861,6 +863,46 @@ static void setup(int s)
     case S_PERF_P5:
         song.playing = 0; up_store(76, "BASS"); up_store(89, "PAD"); up_load(89);
         eng(ENGI_FM6); go_page(GR_PERF); perf_page_set(5); break;
+    case S_REMOTE_LIVE: {
+        uint32_t i;
+        sk_live_enter();
+        smk_remote = 1;
+        for (i = 0; i < 4u; i++) {
+            sk_live.name[i][0] = 'T'; sk_live.name[i][1] = (char)('1' + i); sk_live.name[i][2] = 0;
+            sk_live.fader[i] = (uint8_t)(32u + i * 28u);
+            sk_live.mute[i] = i == 1u; sk_live.solo[i] = i == 2u; sk_live.arm[i] = i == 3u;
+        }
+        sk_live.face = 1u; sk_live.pad_face = 1u; sk_live.bank = 4u;
+        sk_live.keys_to_daw = 1u; sk_live_keys_daw = 1u;
+        sk_live.playing = 1u; sk_live.recording = 0u; sk_live.metro = 1u;
+        for (i = 0; i < 8u; i++) sk_live.clip_led[i] = (uint8_t)(i & 1u);
+        sk_live.dirty = 1u;
+        break;
+    }
+    case S_REMOTE_MCU: {
+        uint32_t i;
+        sk_hui_enter();
+        smk_remote = 2;
+        for (i = 0; i < 8u; i++) {
+            sk_hui.name[i][0] = 'S'; sk_hui.name[i][1] = (char)('1' + i); sk_hui.name[i][2] = 0;
+            sk_hui.mute[i] = i & 1u; sk_hui.solo[i] = (uint8_t)((i >> 1) & 1u);
+            sk_hui.rec[i] = (uint8_t)((i >> 2) & 1u); sk_hui.meter[i] = (uint8_t)(i * 16u);
+        }
+        sk_hui.nibble = 1u; sk_hui.playing = 1u; sk_hui.recording = 1u;
+        str_cpy(sk_hui.tc, "01:23:45:67", sizeof sk_hui.tc);
+        sk_hui.dirty = 1u;
+        break;
+    }
+    case S_REMOTE_MCU_OFF: {
+        uint32_t i;
+        sk_hui_enter();
+        smk_remote = 2;
+        sk_hui.lcd_off = 1u;
+        sk_hui.meter[0] = 127u;
+        for (i = 1; i < 8u; i++) sk_hui.meter[i] = (uint8_t)(127u - i * 16u);
+        sk_hui.dirty = 1u;
+        break;
+    }
     default: break;
     }
 }

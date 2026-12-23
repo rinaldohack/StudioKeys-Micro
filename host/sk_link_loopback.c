@@ -110,6 +110,21 @@ int main(void)
     return 1;
   }
 
+  /* Frames the handler must refuse: another maker id, a short body, no F7. None may count. */
+  {
+    uint32_t hits = sk_host_surf_hits();
+    uint8_t other[9] = {0xF0, 0x6B, 0x53, 0x4B, 0x53, SK_SKS_LIVE_NOTE, 36, 100, 0xF7};
+    uint8_t shortf[7] = {0xF0, 0x7D, 0x53, 0x4B, 0x53, SK_SKS_LIVE_NOTE, 0xF7};
+    uint8_t noend[8] = {0xF0, 0x7D, 0x53, 0x4B, 0x53, SK_SKS_LIVE_NOTE, 36, 100};
+    push_frame(other, sizeof other);
+    push_frame(shortf, sizeof shortf);
+    push_frame(noend, sizeof noend);
+    if (sk_host_surf_hits() != hits) {
+      fprintf(stderr, "refused SKS frames counted (want %u got %u)\n", hits, sk_host_surf_hits());
+      return 1;
+    }
+  }
+
   /* Lock must survive surface traffic. */
   if (sk_host_lock_get() != SK_LOCK_ON) {
     fprintf(stderr, "lock dropped after SKS\n");
@@ -118,6 +133,6 @@ int main(void)
 
   sk_host_lock_drop();
   sk_host_lock_release_instance();
-  puts("link loopback ok HELLO→ON + SKS note/cc/hui");
+  puts("link loopback ok HELLO→ON + SKS note/cc/hui + refused frames");
   return 0;
 }

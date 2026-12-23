@@ -44,6 +44,12 @@ enum {
   kRec = 82,
   kMetro = 83,
   kCapture = 84,
+  kSceneM = 85,
+  kSceneP = 86,
+  kMute0 = 48,
+  kSolo0 = 52,
+  kArm0 = 56,
+  kSel0 = 60,
   kCcKnob0 = 21,
   kCcFader0 = 41
 };
@@ -71,13 +77,25 @@ public:
   /** Optional USB mirror for SKS frames (plugin→keyboard on cable 3). */
   void SetWire(WireFn wire) { mWire = std::move(wire); }
 
-  void SetKeyboardConnected(bool on) { mKb = on; }
+  void SetKeyboardConnected(bool on) { mKb = on; RefreshStatus(); }
   bool KeyboardConnected() const { return mKb; }
 
   Mode GetMode() const { return mMode; }
   LiveFace GetFace() const { return mFace; }
   int Bank() const { return mBank; }
   const char* StatusLine() const { return mStatus.c_str(); }
+
+  /** Adopt the keyboard's own remote mode (host smk_remote: 0 synth, 1 Live, 2 MCU).
+   * The hold keys are the firmware's; the plugin only reads the resulting mode. */
+  void SyncMode(uint32_t remote)
+  {
+    Mode m = remote == 1u ? Mode::Live : remote == 2u ? Mode::Hui : Mode::Off;
+    if (m != mMode)
+    {
+      mMode = m;
+      RefreshStatus();
+    }
+  }
 
   void PulseHold(Mode want)
   {
@@ -225,6 +243,36 @@ public:
     return SendLiveNote((uint8_t)(kPad0 + pad0_7), vel, midi, refuse);
   }
 
+  /* The panel's 16 pads in the surface's own map (firmware sk_live_poll / sk_hui_poll):
+   * Live Session: both rows repeat the 8 clip pads; Live Mixer: 0-3 mute, 4-7 solo, 8-11 arm,
+   * 12-15 sel; MCU: 0-3 sel, 4-7 mute, 8-11 solo, 12-15 rec on the current 4-strip window. */
+  bool SendPad(int pad0_15, uint8_t vel, skmidi::MidiRouter& midi, std::string& refuse)
+  {
+    if (pad0_15 < 0 || pad0_15 > 15)
+      return false;
+    if (mMode == Mode::Hui)
+    {
+      const uint32_t s = (uint32_t)((mBank * 4) & 7) + (uint32_t)(pad0_15 & 3);
+      const uint32_t group = (uint32_t)(pad0_15 >> 2);
+      const uint32_t note = group == 0 ? (uint32_t)kHuiSel0 + s
+                          : group == 1 ? (uint32_t)kHuiMute0 + s
+                          : group == 2 ? (uint32_t)kHuiSolo0 + s
+                                       : (uint32_t)kHuiRec0 + s;
+      return SendHuiNote((uint8_t)note, vel, midi, refuse);
+    }
+    if (mFace == LiveFace::Mixer)
+    {
+      const uint32_t s = (uint32_t)(pad0_15 & 3);
+      const uint32_t group = (uint32_t)(pad0_15 >> 2);
+      const uint32_t note = group == 0 ? (uint32_t)kMute0 + s
+                          : group == 1 ? (uint32_t)kSolo0 + s
+                          : group == 2 ? (uint32_t)kArm0 + s
+                                       : (uint32_t)kSel0 + s;
+      return SendLiveNote((uint8_t)note, vel, midi, refuse);
+    }
+    return SendLiveNote((uint8_t)(kPad0 + (pad0_15 & 7)), vel, midi, refuse);
+  }
+
   bool Macro(int i0_7, uint8_t val, skmidi::MidiRouter& midi, std::string& refuse)
   {
     if (i0_7 < 0 || i0_7 > 7)
@@ -269,7 +317,7 @@ private:
   int mBank = 0;
   uint32_t mHoldMask = 0;
   int mHoldFrames = 0;
-  std::string mStatus = "Surface: synth";
+  std::string mStatus = "Surface: keyboard offline";
   WireFn mWire;
 };
 

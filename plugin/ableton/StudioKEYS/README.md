@@ -30,7 +30,7 @@ Performance notes stay on **StudioKEYS** (cable 0). HUI is a separate port
 | Pads | Clips (Session) or drum rack (**SCALE** toggles) |
 | 4 faders | Track volumes (bank of 4; **&lt;** / **&gt;** bank) |
 | 8 knobs | Device macros, or pans/sends in Mixer (**PARA** toggles face) |
-| SEQ PLAY / PATCH / SEQ REC / ARP / CHORD | Play / Stop / Record / Metronome / Capture MIDI |
+| SEQ PLAY / PATCH / SEQ REC / ARP / CHORD | Play / Stop / Session record / Metronome / Capture MIDI |
 | GLOBE | Keys → synth vs armed Live track (keys leave on Performance port) |
 
 See [PROTOCOL.md](PROTOCOL.md) for the MIDI map.

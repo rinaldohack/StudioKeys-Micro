@@ -151,6 +151,9 @@ run "Mackie MCU surface (strips, bank, transport, v-pots, LCD SysEx, handshake)"
 $CC -Ibuild/gen -Ifirmware/src -o "$OUT/sk_surf_test" tests/sk_surf_test.c
 run "surface dispatcher (cable 1 -> Live, cable 2 -> MCU, plugin link outbound)" "$OUT/sk_surf_test"
 
+$CC -Ibuild/gen -Ifirmware/src -o "$OUT/smk_panel_test" tests/smk_panel_test.c
+run "panel routing (synth / Live / MCU / ctrl: keys vs pads, cable, CC queue)" "$OUT/smk_panel_test"
+
 $CC -Ibuild/gen -Ifirmware/src -o "$OUT/usb_midi_test" tests/usb_midi_test.c
 run "USB-MIDI cable routing (4 cables, SysEx assembly, EP1 back-pressure)" "$OUT/usb_midi_test"
 
@@ -344,7 +347,10 @@ run "companion page inspector matches params.c (P8b)" python3 tools/gen_page_ins
 # dead buttons (no crash, so nothing else noticed).
 run "companion SETTINGS rows match the firmware MENU (P14/P19)" python3 tests/menu_sync_test.py
 run "Ableton Live script: MIDI constants vs the firmware map, mapping table vs its elements" python3 tests/ableton_script_test.py
+run "Ableton Live script headless: surfaces built, toggles, state/name SysEx" python3 tests/ableton_surface_test.py
 if c++ --version >/dev/null 2>&1; then
+    c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -Ihost -o "$OUT/surface_card_test" tests/surface_card_test.cpp
+    run "SurfaceCard: SKS frames, refusal, face/keys/bank, PulseHold, MIDI cable router" "$OUT/surface_card_test"
     c++ -O1 -std=c++17 -w -Iplugin/StudioKEYS -o "$OUT/wavetable_reader_test" tests/wavetable_reader_test.cpp
     run "WAVETABLE reader: Serum-style WAV frames, the 64 cap, clm size" "$OUT/wavetable_reader_test"
     $CC -O1 -ffp-contract=off -w -DVOICE_POOL=128 -Ibuild/gen -Ifirmware/src -Ihost -c host/sk_host.c -o "$OUT/sk_host_wt.o"

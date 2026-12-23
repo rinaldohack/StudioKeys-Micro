@@ -181,9 +181,13 @@ int main(void)
     frame(0);
     bad += (uint32_t)check("GLOBE: keys to the DAW, and the exported routing follows",
         s->keys_to_daw == 1u && sk_live_keys_daw == 1u);
+    clear();
     frame(1u << panel.btn[B_GLO]);
     frame(0);
     bad += (uint32_t)check("GLOBE again: keys back to the synth", !s->keys_to_daw && !sk_live_keys_daw);
+    bad += (uint32_t)check("GLOBE off: an All Notes Off (CC 123, cable 0) goes out for the held keys",
+        host_out_n >= 2u &&
+        host_out[host_out_n - 2u] == ((0u << 4) | 0xBu | (0xB0u << 8) | (123u << 16)));
     frame(1u << panel.btn[B_EDIT]);
     frame(0);
     bad += (uint32_t)check("PARA again: back to Session", s->face == SKL_FACE_SESSION);
@@ -296,6 +300,58 @@ int main(void)
         bad += (uint32_t)check("link: an MCU note -> cable 2, note 0x2E on",
             host_out_n == 2u && host_out[1] == ((2u << 4) | 9u | (0x90u << 8) | (0x2Eu << 16) | (127u << 24)));
         smk_remote = 0u;
+    }
+
+    /* ---- entering while the hold key is still down: no bank note on entry --- */
+    {
+        sk_host_extra = 1u << SKL_X_RIGHT;      /* the > key that switched the panel to Live */
+        sk_live_enter();
+        clear();
+        frame(0);
+        bad += (uint32_t)check("enter while > is held: no bank+ note is sent",
+            host_out_n == 0u);
+        sk_host_extra = 0;
+        frame(0);                               /* a note-off on release is harmless */
+        clear();
+    }
+
+    /* ---- leaving the surface releases held notes --------------------------- */
+    {
+        sk_live.keys_to_daw = 0;                 /* the SysEx 01 above left key routing on */
+        sk_live_keys_daw = 0;
+        sk_live.face = SKL_FACE_SESSION;        /* clips: pads send notes 36..43 */
+        clear();
+        skl_pad_down[2] = 1;
+        frame(0);
+        skl_pad_down[2] = 0;
+        host_out_n = 0;                          /* the pad's off is already sent; press another */
+        skl_pad_down[3] = 1;
+        frame(0);
+        clear();
+        sk_live_leave();
+        bad += (uint32_t)check("leave: a held clip pad's note-off is sent on leaving Live",
+            host_out_n == 1u && host_out[0] == skl_pkt(0x80u, SKL_N_PAD0 + 3u, 0u));
+        skl_pad_down[3] = 0;
+        clear();
+        sk_live_leave();
+        bad += (uint32_t)check("leave: a second leave sends nothing (trackers cleared)", host_out_n == 0u);
+        /* a held transport button too */
+        skl_pad_down[3] = 0;
+        frame(1u << panel.btn[B_PLAY]);
+        clear();
+        sk_live_leave();
+        bad += (uint32_t)check("leave: a held PLAY sends its note-off",
+            host_out_n == 1u && host_out[0] == skl_pkt(0x80u, SKL_N_PLAY, 0u));
+        frame(0);                               /* release the button */
+        /* keys routed to the DAW: leaving sends All Notes Off on cable 0 */
+        sk_live.keys_to_daw = 1;
+        sk_live_keys_daw = 1;
+        clear();
+        sk_live_leave();
+        bad += (uint32_t)check("leave with keys->Live: All Notes Off (CC 123) on cable 0",
+            host_out_n == 1u && host_out[0] == ((0u << 4) | 0xBu | (0xB0u << 8) | (123u << 16)));
+        sk_live.keys_to_daw = 0;
+        sk_live_keys_daw = 0;
     }
 
     printf("%s\n", bad ? "LIVE SURFACE TEST FAILED" : "live surface test passed");

@@ -135,23 +135,62 @@ int main(void)
     frame(0);
     bad += (uint32_t)check("DAW in: the pitch bends set faders 0 / 5 (64, 127)",
         h->fader[0] == 64u && h->fader[5] == 127u);
+    sk_hui_ack_dirty();
+    put(pkt2(14u, 0xE8u, 0x7Fu, 0x10u));      /* master fader (ch 8): must not touch strip 0 */
+    put(pkt2(14u, 0xEFu, 0x00u, 0x20u));      /* ch 15: ignored */
+    frame(0);
+    bad += (uint32_t)check("DAW in: master fader 0xE8 (and ch >= 8) does not overwrite strip 0",
+        h->fader[0] == 64u && h->fader[7] == 100u && !h->dirty);
     bad += (uint32_t)check("DAW in: rec / solo / mute / sel 0, play and record armed",
         h->rec[0] && h->solo[0] && h->mute[0] && h->sel[0] && h->playing && h->recording);
     put(pkt2(8u, 0x80u, 0x5Eu, 0u));          /* play released */
-    put(pkt2(3u, 0xD3u, 90u, 0u));            /* strip 3's meter (channel pressure) */
+    put(pkt2(13u, 0xD0u, (3u << 4) | 0x09u, 0u));  /* strip 3 meter level 9/12 -> 95 */
+    put(pkt2(13u, 0xD0u, (7u << 4) | 0x0Cu, 0u));  /* strip 7 meter level 12/12 -> 127 */
+    put(pkt2(13u, 0xD0u, (2u << 4) | 0x0Eu, 0u));  /* strip 2 clip on */
+    put(pkt2(13u, 0xD0u, (3u << 4) | 0x0Du, 0u));  /* reserved 0xD: ignored */
+    put(pkt2(13u, 0xD3u, (1u << 4) | 0x0Cu, 0u));  /* non-zero channel: ignored */
     frame(0);
-    bad += (uint32_t)check("DAW in: a note-off releases play, channel pressure sets strip 3's meter",
-        !h->playing && h->meter[3] == 90u);
+    bad += (uint32_t)check("DAW in: note-off releases play, ch-0 meter decodes (strip<<4)|level",
+        !h->playing && h->meter[3] == 95u && h->meter[7] == 127u && h->clip[2] == 1u && h->meter[1] == 0u);
+    put(pkt2(13u, 0xD0u, (2u << 4) | 0x0Fu, 0u));  /* strip 2 clip off */
+    put(pkt2(13u, 0xD0u, (3u << 4) | 0x00u, 0u));  /* strip 3 meter level 0 -> 0 */
+    frame(0);
+    bad += (uint32_t)check("DAW in: meter 0xF clears clip and level 0 clears strip 3",
+        h->clip[2] == 0u && h->meter[3] == 0u);
 
-    /* the 7-segment timecode: CC 0x40 is the rightmost digit, CC 0x47 the leftmost of HH:MM:SS:FF */
+    /* the 7-segment timecode & assignment: MCU 6-bit charset (0x30..0x39 '0'..'9',
+     * 0x01..0x1A 'A'..'Z', 0x20 space, 0x2D '-'), bit 6 = dot */
     clear();
-    put(pkt2(11u, 0xB0u, 0x40u, '1' & 0x0F));  /* FF ones */
-    put(pkt2(11u, 0xB0u, 0x41u, '2'));         /* FF tens */
-    put(pkt2(11u, 0xB0u, 0x42u, '3'));         /* SS ones */
-    put(pkt2(11u, 0xB0u, 0x47u, '9'));         /* HH tens */
+    put(pkt2(11u, 0xB0u, 0x40u, 0x31u));         /* FF ones: '1' */
+    put(pkt2(11u, 0xB0u, 0x41u, 0x32u | 0x40u)); /* FF tens: '2' + dot */
+    put(pkt2(11u, 0xB0u, 0x42u, 0x33u));         /* SS ones: '3' */
+    put(pkt2(11u, 0xB0u, 0x47u, 0x39u));         /* HH tens: '9' */
+    put(pkt2(11u, 0xB0u, 0x48u, 0x01u));         /* ext right: 'A' */
+    put(pkt2(11u, 0xB0u, 0x49u, 0x1Au | 0x40u)); /* ext left: 'Z' + dot */
+    put(pkt2(11u, 0xB0u, 0x4Au, 0x0Eu));         /* assign right: 'N' */
+    put(pkt2(11u, 0xB0u, 0x4Bu, 0x10u | 0x40u)); /* assign left: 'P' + dot */
+    put(pkt2(11u, 0xB1u, 0x40u, 0x38u));         /* non-zero ch: ignored */
     frame(0);
-    bad += (uint32_t)check("DAW in: the timecode digits assemble as HH:MM:SS:FF",
-        !strcmp(h->tc, "90:00:03:21"));   /* 9 0 : 0 0 : 0 3 : 2 1 */
+    bad += (uint32_t)check("DAW in: 7-seg timecode decodes MCU 6-bit charset as HH:MM:SS:FF",
+        !strcmp(h->tc, "90:00:03:21") && (h->tc_dot & (1u << 1)) && !(h->tc_dot & 1u));
+    bad += (uint32_t)check("DAW in: 7-seg ext (0x48..0x49) and assign (0x4A..0x4B) + dots",
+        !strcmp(h->tc_ext, "ZA") && (h->tc_dot & (1u << 9)) &&
+        !strcmp(h->assign, "PN") && h->assign_dot == 0x02u);
+    put(pkt2(11u, 0xB0u, 0x4Au, 0x20u));         /* assign right: space, dot off */
+    put(pkt2(11u, 0xB0u, 0x4Bu, 0x2Du));         /* assign left: '-', dot off */
+    frame(0);
+    bad += (uint32_t)check("DAW in: 7-seg space, dash, and dot clearing",
+        !strcmp(h->assign, "- ") && h->assign_dot == 0u);
+
+    /* V-pot LED ring feedback: CC 0x30..0x37 (bit 6 center, bits 5..4 mode, bits 3..0 pos) */
+    clear();
+    sk_hui_ack_dirty();
+    put(pkt2(11u, 0xB0u, 0x30u, 0x56u));         /* strip 0: center + boost/cut (1) + pos 6 */
+    put(pkt2(11u, 0xB0u, 0x37u, 0x2Bu));         /* strip 7: wrap (2) + pos 11 */
+    put(pkt2(11u, 0xB1u, 0x31u, 0x15u));         /* non-zero ch: ignored */
+    frame(0);
+    bad += (uint32_t)check("DAW in: v-pot ring CC 0x30..0x37 stores center, mode, and position",
+        h->vpot_ring[0] == 0x56u && h->vpot_ring[7] == 0x2Bu && h->vpot_ring[1] == 0u && h->dirty);
 
     /* the bank window: steps of 8, clamped at both ends */
     put(pkt2(9u, 0x90u, 0x2Eu, 1u));          /* bank L at 0: stays */
@@ -207,16 +246,40 @@ int main(void)
         host_out_n == 2u && host_out[0] == um(11u, 0xB0u, 0x10u, 10u) &&
         host_out[1] == um(11u, 0xB0u, 0x17u, 0x45u));
 
-    smk_an[3] = 400;                          /* FADER1 is mux 3 -> strip 0, 400 >> 3 = 50 */
+    fm1_ms = 1000u;
+    smk_an[3] = 400;                          /* FADER1 mux 3 -> strip 0: 14-bit (400<<4)|(400>>6) = 6406 (lsb 6, msb 50) */
     clear();
     frame(0);
-    bad += (uint32_t)check("fader: mux 3 -> pitch bend on strip 0, value 50",
-        host_out_n == 1u && host_out[0] == um(14u, 0xE0u, 0u, 50u));
-    smk_an[0] = 800;                          /* FADER2 is mux 0 -> strip 1, 100 */
+    bad += (uint32_t)check("fader: touch-on 0x68 + full 14-bit pitch bend on strip 0",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x68u, 127u) &&
+        host_out[1] == um(14u, 0xE0u, 6u, 50u));
+    fm1_ms += 100u;
+    smk_an[3] = 404;                          /* +4 raw counts (same MSB 50, LSB 70): no dup touch-on */
+    clear();
     frame(0);
-    frame(0);                                /* unchanged: not sent again */
-    bad += (uint32_t)check("fader: mux 0 -> strip 1, 100, and an unchanged level is not re-sent",
-        host_out_n == 2u && host_out[1] == um(14u, 0xE1u, 0u, 100u));
+    bad += (uint32_t)check("fader: keeps 10-bit resolution inside old >>3 step (LSB 70, MSB 50)",
+        host_out_n == 1u && host_out[0] == um(14u, 0xE0u, 70u, 50u));
+    fm1_ms += 200u;                           /* only 200 ms idle: still touched */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("fader: still touched after 200 ms idle", host_out_n == 0u);
+    fm1_ms += 100u;                           /* 300 ms idle: touch-off */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("fader: touch-off 0x68 after 300 ms idle",
+        host_out_n == 1u && host_out[0] == um(8u, 0x80u, 0x68u, 0u));
+    smk_an[3] = 405;                          /* 1-count jitter while idle: ignored */
+    clear();
+    frame(0);
+    bad += (uint32_t)check("fader: ignores 1-count jitter while idle (no spurious touch)",
+        host_out_n == 0u);
+    smk_an[0] = 1023;                         /* FADER2 mux 0 -> strip 1 full scale: 0x3FFF */
+    clear();
+    frame(0);
+    frame(0);                                 /* unchanged: not sent again */
+    bad += (uint32_t)check("fader: full-scale 1023 -> touch 0x69 + 14-bit 0x3FFF, no repeat",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x69u, 127u) &&
+        host_out[1] == um(14u, 0xE1u, 127u, 127u));
 
     smk_an[4] = 100;                          /* the jog wheel settles */
     frame(0);
@@ -226,14 +289,16 @@ int main(void)
     bad += (uint32_t)check("jog: CC 0x3C = 2 after 20 raw counts", host_out_n == 1u &&
         host_out[0] == um(11u, 0xB0u, 0x3Cu, 2u));
 
-    /* the FADER key flips the 4-strip window */
+    /* the FADER key flips the 4-strip window (and releases touch on strip 1) */
+    smk_an[0] = smk_an[3] = -1;
     clear();
     sk_host_extra = 1u << MCU_X_FADER;
     frame(0);
     sk_host_extra = 0;
     frame(0);
-    bad += (uint32_t)check("FADER key: the window flips to strips 5-8", h->nibble == 1u &&
-        host_msg && !strcmp(host_msg, "STRIPS 5-8"));
+    bad += (uint32_t)check("FADER key: window flips to 5-8 and releases active touch 0x69",
+        h->nibble == 1u && host_msg && !strcmp(host_msg, "STRIPS 5-8") &&
+        host_out_n == 1u && host_out[0] == um(8u, 0x80u, 0x69u, 0u));
     clear();
     skl_pad_down[0] = 1;
     frame(0);
@@ -241,11 +306,12 @@ int main(void)
     frame(0);
     bad += (uint32_t)check("pads in the upper window: pad 0 -> sel note 0x1C",
         host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x1Cu, 127u));
-    smk_an[3] = 800;                          /* the same mux now drives strip 4 */
+    smk_an[3] = 800;                          /* mux 3 now drives strip 4: (800<<4)|(800>>6) = 12812 (lsb 12, msb 100) */
     clear();
     frame(0);
-    bad += (uint32_t)check("faders follow the window: mux 3 -> strip 4",
-        host_out_n == 1u && host_out[0] == um(14u, 0xE4u, 0u, 100u));
+    bad += (uint32_t)check("faders follow the window: mux 3 -> touch 0x6C + strip 4 14-bit",
+        host_out_n == 2u && host_out[0] == um(9u, 0x90u, 0x6Cu, 127u) &&
+        host_out[1] == um(14u, 0xE4u, 12u, 100u));
 
     /* ---- SysEx: the handshake and the LCD --------------------------------- */
     {
@@ -300,10 +366,14 @@ int main(void)
     }
     {
         static const uint8_t leds_off[] = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x62, 0xF7};
+        put(pkt2(13u, 0xD0u, (4u << 4) | 0x0Eu, 0u));  /* strip 4 clip on */
+        put(pkt2(11u, 0xB0u, 0x32u, 0x25u));           /* strip 2 v-pot ring lit */
+        frame(0);
         sysex2(leds_off, sizeof leds_off);
         frame(0);
-        bad += (uint32_t)check("all LEDs off: the mute / solo / rec / sel lamps clear",
-            !h->mute[0] && !h->solo[0] && !h->rec[0] && !h->sel[0] && !h->playing && !h->recording);
+        bad += (uint32_t)check("all LEDs off: mute / solo / rec / sel / clip / ring lamps clear",
+            !h->mute[0] && !h->solo[0] && !h->rec[0] && !h->sel[0] && !h->clip[4] &&
+            !h->vpot_ring[2] && !h->playing && !h->recording);
     }
     {
         static const uint8_t other[] = {0xF0, 0x00, 0x00, 0x67, 0x14, 0x12, 4, 'X', 'X', 'X', 'X', 0xF7};
@@ -316,14 +386,62 @@ int main(void)
     }
     {
         /* Reset clears skh_tc_digit so a partial update after re-entering does not resurrect old digits. */
-        put(pkt2(0x0B, 0xB0, 0x40, 0x09));
-        put(pkt2(0x0B, 0xB0, 0x47, 0x05));
+        put(pkt2(0x0B, 0xB0, 0x40, 0x39));
+        put(pkt2(0x0B, 0xB0, 0x47, 0x35));
+        put(pkt2(0x0B, 0xB0, 0x48, 0x01 | 0x40));
+        put(pkt2(0x0B, 0xB0, 0x4A, 0x02 | 0x40));
         frame(0);
         sk_hui_reset();
-        put(pkt2(0x0B, 0xB0, 0x40, 0x02));
+        put(pkt2(0x0B, 0xB0, 0x40, 0x32));
         frame(0);
-        bad += (uint32_t)check("reset clears stale 7-seg timecode digits",
-            !strcmp(h->tc, "00:00:00:02"));
+        bad += (uint32_t)check("reset clears stale 7-seg timecode, ext, assign and dots",
+            !strcmp(h->tc, "00:00:00:02") && !strcmp(h->tc_ext, "  ") &&
+            !strcmp(h->assign, "--") && h->tc_dot == 0u && h->assign_dot == 0u);
+    }
+
+    /* ---- entering while the hold key is still down: the strip window stays ---- */
+    {
+        sk_host_extra = 1u << MCU_X_FADER;      /* the FADER key that switched the panel to MCU */
+        sk_hui_enter();
+        clear();
+        frame(0);
+        bad += (uint32_t)check("enter while FADER is held: the strip window does not flip",
+            h->nibble == 0u);
+        sk_host_extra = 0;
+        frame(0);
+        clear();
+    }
+
+    /* ---- leaving the surface releases held notes --------------------------- */
+    {
+        smk_an[3] = -1;
+        sk_hui_leave();
+        clear();
+        skl_pad_down[0] = 1;                    /* sel 0 (strips 1-4 window) */
+        frame(0);
+        clear();
+        sk_hui_leave();
+        bad += (uint32_t)check("leave: a held sel pad sends its note-off (nibble 0: note 0x18)",
+            host_out_n == 1u && host_out[0] == um(8u, 0x80u, 0x18u, 0u));
+        skl_pad_down[0] = 0;
+        clear();
+        sk_hui_leave();
+        bad += (uint32_t)check("leave: a second leave sends nothing", host_out_n == 0u);
+        frame(1u << panel.btn[B_PLAY]);
+        clear();
+        sk_hui_leave();
+        bad += (uint32_t)check("leave: a held PLAY sends its note-off",
+            host_out_n == 1u && host_out[0] == um(8u, 0x80u, MCU_N_PLAY, 0u));
+        frame(0);
+        smk_an[0] = smk_an[1] = smk_an[2] = smk_an[4] = -1;
+        smk_an[3] = 512;                      /* touch strip 0, then leave before 300 ms */
+        sk_hui_enter();
+        clear();
+        frame(0);
+        clear();
+        sk_hui_leave();
+        bad += (uint32_t)check("leave: an active fader touch sends its note-off (0x68)",
+            host_out_n == 1u && host_out[0] == um(8u, 0x80u, 0x68u, 0u));
     }
 
     printf("%s\n", bad ? "MCU SURFACE TEST FAILED" : "mcu surface test passed");

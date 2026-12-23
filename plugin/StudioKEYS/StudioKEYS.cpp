@@ -376,16 +376,12 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
    * switch, a drum strike. The old mirror of the panel scan also sent 0x93/0xD3 notes, which made
    * every pad play the selected track's engine as well (a drawbar pad sounded a note). Only the
    * Live/HUI surfaces still emit their own notes: there a pad is a clip / transport key. */  auto onPad = [this](int pad, SkPadEvent ev, int value) {
-    const uint8_t note = (uint8_t) (36 + pad);
     (void) value;
     if (mSurf.GetMode() == sksurface::Mode::Live || mSurf.GetMode() == sksurface::Mode::Hui)
     {
       const uint8_t vel = (ev == SkPadEvent::Hit) ? (uint8_t) kPadFixedVelocity : 0;
       std::string refuse;
-      const bool ok = mSurf.GetMode() == sksurface::Mode::Hui
-        ? mSurf.SendHuiNote(note, vel, mMidi, refuse)
-        : mSurf.SendLiveNote(note, vel, mMidi, refuse);
-      if (!ok)
+      if (!mSurf.SendPad(pad, vel, mMidi, refuse))
         UpdateSurfaceStatus(refuse.c_str());
       return;
     }
@@ -1122,6 +1118,7 @@ void StudioKEYS::UpdateStatusText()
   WDL_String s;
   static const char* const kSurf[3] = {"synth", "Live", "MCU"};
   const uint32_t rmd = sk_host_remote_mode();
+  mSurf.SyncMode(rmd);          /* the keyboard's hold keys decide the surface mode, not the plugin */
   const char* surf = rmd < 3u ? kSurf[rmd] : "?";
   if (sk_host_unleashed())
   {

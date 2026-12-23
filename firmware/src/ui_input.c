@@ -634,6 +634,10 @@ static uint8_t smk_kb_chord;                 /* Knob Bank is in the Live-remote 
 static void smk_remote_chord(uint8_t mode)
 {
     uint8_t next = (uint8_t)(smk_remote == mode ? 0u : mode);
+    if (smk_remote == 1u)
+        sk_live_leave();                        /* release any note the surface still holds */
+    else if (smk_remote == 2u)
+        sk_hui_leave();
     smk_remote = next;
     favorites.factory[15][23] = next;           /* persisted with the settings: the mode survives a power cycle */
     if (next == 1u)
