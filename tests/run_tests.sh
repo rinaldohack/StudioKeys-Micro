@@ -373,7 +373,7 @@ if command -v c++ >/dev/null 2>&1; then
     run "P16: companion automation API is inert (empty pool, refused writes, no label/range)" "$OUT/motion_host_test"
     c++ -O2 -std=c++17 -w -Ihost -Ibuild/gen -Ifirmware/src -Iplugin/StudioKEYS \
         -o "$OUT/undo_test" tests/undo_test.cpp "$OUT/sk_host_slots.o" -lm -lpthread
-    run "P18: companion undo/redo (loads, sweeps, mix kept, FM6, motion, track scope, bounded)" "$OUT/undo_test"
+    run "P18: companion undo/redo (loads, sweeps, mix kept, FM6, no motion to carry, one patch, bounded)" "$OUT/undo_test"
     # P8b: the companion's repaint signature. The desk used to follow a hand-written list of
     # parameter ids; anything else the keyboard changed stayed stale until an unrelated redraw.
     # The signature covers every track param, global, FM6 byte, page, menu row and the split, and

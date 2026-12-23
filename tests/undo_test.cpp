@@ -7,8 +7,9 @@
  *   - a program load is one step: undo restores engine/preset/parameters, redo re-applies it
  *   - a knob sweep is one step, a later sweep is another (the coalescing on fm1_ms)
  *   - the mix (LEVEL/PAN/MUTE) and the performance params stay out of the swap
- *   - the FM6 patch and the track's motion pool travel with the sound
- *   - the step remembers its track (undo on T1 brings the T3 step back to T3)
+ *   - the FM6 patch travels with the sound; the motion pool, which the retired step grid used to
+ *     drive, stays empty through a mark / undo / redo
+ *   - one patch: selecting another index never leaves it, and undo still swaps the step it marked
  *   - the stack is bounded (SK_UNDO_DEPTH) and redo only lives until the next edit
  * Built by tests/run_tests.sh against host/sk_host.c. */
 #include <cstdint>
@@ -156,25 +157,23 @@ int main()
   else
     check("FM6 is in the bank", 0, "no FM6 rank found");
 
-  /* ---- the motion pool travels with the sound ----------------------------------- */
-  sk_host_select_track(1);
-  sk_host_motion_clear(1);
+  /* ---- automation is out of the swap: the step grid that used it is gone --------- */
   sk_host_undo_mark();
-  check("an armed pool records", sk_host_motion_set_event(1, 5, kAtk, 40) == 0 &&
-        sk_host_motion_count(1) == 1u);
-  check("undo drops the event", sk_host_undo() == 1 && sk_host_motion_count(1) == 0u);
-  check("redo brings it back", sk_host_redo() == 1 && sk_host_motion_count(1) == 1u);
-  sk_host_motion_clear(1);
+  check("the motion pool takes no event to carry", sk_host_motion_set_event(0, 5, kAtk, 40) == 1 &&
+        !sk_host_motion_count(0));
+  check("undo still swaps the sound", sk_host_undo() == 1);
+  const int redone = sk_host_redo();
+  check("  with nothing automated in either direction", redone && !sk_host_motion_count(0));
 
-  /* ---- the step remembers its track --------------------------------------------- */
-  sk_host_select_track(2);
+  /* ---- one patch: a selection never leaves it ----------------------------------- */
   const int32_t t3_before = sk_host_get_param(kAtk);
   sk_host_undo_mark();
   sk_host_set_param(kAtk, t3_before == 55 ? 56 : 55);
   const uint32_t d_t3 = sk_host_undo_depth();
-  sk_host_select_track(0);
-  check("undo away from the track still swaps it", sk_host_undo() == 1 &&
-        sk_host_selected_track() == 2u && sk_host_undo_depth() == d_t3 - 1u);
+  sk_host_select_track(2);
+  check("the selection stays on the one patch", sk_host_selected_track() == 0u);
+  check("undo swaps the step the patch made", sk_host_undo() == 1 &&
+        sk_host_selected_track() == 0u && sk_host_undo_depth() == d_t3 - 1u);
   check("... and restores its sound", sk_host_get_param(kAtk) == t3_before);
 
   /* ---- bounded, and redo lives only until the next edit ------------------------- */
