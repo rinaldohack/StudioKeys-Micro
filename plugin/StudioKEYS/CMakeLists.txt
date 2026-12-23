@@ -157,6 +157,7 @@ iplug_add_plugin(${PROJECT_NAME}
 foreach(_tgt ${PROJECT_NAME} ${PROJECT_NAME}-vst3 ${PROJECT_NAME}-app ${PROJECT_NAME}-object)
   if(TARGET ${_tgt})
     target_include_directories(${_tgt} PRIVATE ${STUDIOKEYS_INCLUDES})
+    target_compile_definitions(${_tgt} PRIVATE "DEFAULT_FONT=\"PlusJakartaSans-Regular\"")
     if(APPLE)
       target_link_libraries(${_tgt} PRIVATE "-framework CoreMIDI" "-framework CoreFoundation")
     endif()
