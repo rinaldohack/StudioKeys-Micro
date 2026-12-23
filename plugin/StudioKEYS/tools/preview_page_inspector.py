@@ -84,9 +84,9 @@ def main():
     b = (10, 10, PLUG_W - 10, PLUG_H - 10)
     desk_band = from_top(reduced_from_top(b, CHROME_H + 4), (b[3] - b[1]) * DESK_FRAC)
     body = get_padded(reduced_from_top(desk_band, 32), -8)
-    mixer = get_padded(from_right(body, (body[2] - body[0]) * 0.24), -4)
-    page_h = max(96.0, min(124.0, (mixer[3] - mixer[1]) * 0.36))
-    page = get_padded(from_bottom(mixer, page_h), -2)
+    out_col = get_padded(from_right(body, (body[2] - body[0]) * 0.24), -4)
+    page_h = max(96.0, min(124.0, (out_col[3] - out_col[1]) * 0.36))
+    page = get_padded(from_bottom(out_col, page_h), -2)
     pg = get_padded(reduced_from_top(page, 22), -4)
 
     s = args.scale

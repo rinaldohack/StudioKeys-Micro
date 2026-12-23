@@ -381,8 +381,8 @@ const char *sk_host_engine_name(uint32_t desk)
 uint32_t sk_host_page_count(void) { return 31u; }
 const char *sk_host_page_title(uint32_t page)
 {
-  static const char *k[] = {"ENV", "LFO", "FX", "EDIT", "GLOBAL", "MIXER"};
-  return page < 6u ? k[page] : "PAGE";
+  static const char *k[] = {"ENV", "LFO", "FX", "EDIT", "GLOBAL"};
+  return page < 5u ? k[page] : "PAGE";
 }
 int sk_host_goto_page(uint32_t page) { (void)page; return 0; }
 uint32_t sk_host_page_params(uint32_t page, uint32_t out_ids[8])

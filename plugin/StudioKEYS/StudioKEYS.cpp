@@ -91,10 +91,9 @@ static int FwEditId(int i)
  * graphics bookkeeping that still references the freed object —
  *   mMouseOver / mMouseOverIdx, mCapturedMap, mInPopupMenu, mInTextEntry.
  * Because LayoutUI() calls EnableMouseOver(true), mousemoves keep mMouseOver
- * pointing at whatever is under the cursor. Tearing down desk controls (the
- * mixer strips are desk controls) while the pointer sits on one, then moving
- * the mouse, makes IGraphics::OnMouseOver() call mMouseOver->OnMouseOut() on
- * freed memory → SIGSEGV at vtable +0x38 (the "select mixer channel" crash).
+ * pointing at whatever is under the cursor. Tearing down desk controls while the
+ * pointer sits on one, then moving the mouse, makes IGraphics::OnMouseOver()
+ * call mMouseOver->OnMouseOut() on freed memory → SIGSEGV at vtable +0x38.
  *
  * IGraphics::RemoveControl(IControl*) does the full cleanup (ReleaseMouseCapture
  * + ClearMouseOver + popup/text-entry reset + tag erase), so always remove by
@@ -646,8 +645,7 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
   /* Tear down by POINTER (SafeRemoveControlByTag → IGraphics::RemoveControl),
    * never RemoveControlWithTag: the latter frees the control but leaves
    * IGraphics::mMouseOver / mCapturedMap / mInPopupMenu pointing at it, and the
-   * next mousemove or mouseup dereferences freed memory (SIGSEGV). The mixer
-   * strips are desk controls, so selecting a channel was the trigger. */
+   * next mousemove or mouseup dereferences freed memory (SIGSEGV). */
   g->ReleaseMouseCapture();
   for (int tag : mDeskCtrlTags)
     SafeRemoveControlByTag(g, tag);
@@ -741,15 +739,15 @@ void StudioKEYS::RebuildDesk(IGraphics* pGraphics)
     constexpr float kVoiceStripH = 92.f;
     const IRECT voiceRect = heroBox.GetFromBottom(kVoiceStripH).GetPadded(-2.f);
     const IRECT heroBody = heroBox.GetReducedFromBottom(kVoiceStripH + 8.f);
-    const IRECT mixerBody = body.GetFromRight(body.W() * 0.24f).GetPadded(-4.f);
+    const IRECT outCol = body.GetFromRight(body.W() * 0.24f).GetPadded(-4.f);
 
     // Single-patch output & FX sends column on the right (24% width)
-    attach(new skengui::ModulePanel(mixerBody, "PATCH OUTPUT"));
+    attach(new skengui::ModulePanel(outCol, "PATCH OUTPUT"));
     /* P8: reserve a strip at the bottom of the column for the live 8-up
      * PAGE inspector — the same PAGES[] the OLED is on (P8b lock). */
-    const float kPageInspH = std::clamp(mixerBody.H() * 0.36f, 96.f, 124.f);
-    const IRECT pageBox = mixerBody.GetFromBottom(kPageInspH).GetPadded(-2.f);
-    const IRECT outArea = mixerBody.GetReducedFromBottom(kPageInspH + 4.f).GetReducedFromTop(24.f).GetPadded(-4.f);
+    const float kPageInspH = std::clamp(outCol.H() * 0.36f, 96.f, 124.f);
+    const IRECT pageBox = outCol.GetFromBottom(kPageInspH).GetPadded(-2.f);
+    const IRECT outArea = outCol.GetReducedFromBottom(kPageInspH + 4.f).GetReducedFromTop(24.f).GetPadded(-4.f);
     attach(new skengui::ModulePanel(pageBox, "PAGE"));
     {
       const IRECT pg = pageBox.GetReducedFromTop(22.f).GetPadded(-4.f);
@@ -2120,8 +2118,8 @@ skoverlay::PatchBayWindow* StudioKEYS::PatchBay()
 }
 
 /* iPlug2 draws later-attached controls on top. The window is created early in
- * LayoutUI (so the strip button owns its construction), but the desk, mixer and
- * About overlay are attached after it. Re-attach on show so it sits above
+ * LayoutUI (so the strip button owns its construction), but the desk and About
+ * overlay are attached after it. Re-attach on show so it sits above
  * everything, preserving whether it is open. */
 void StudioKEYS::RaisePatchWindows()
 {
@@ -2318,7 +2316,7 @@ void StudioKEYS::MarkDeskDirty()
   if (!g)
     return;
   /* Every desk control: the engine editors (custom views + SkParamKnob / SkParamMenu), the
-   * mixer strips, the page inspector, the SETTINGS cards. They all draw the firmware's live
+   * output column, the page inspector, the SETTINGS cards. They all draw the firmware's live
    * values in Draw(), so a repaint is all they need. */
   for (int tag : mDeskCtrlTags)
     if (auto* c = g->GetControlWithTag(tag))

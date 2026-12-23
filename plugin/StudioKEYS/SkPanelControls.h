@@ -987,7 +987,7 @@ public:
   void Draw(IGraphics& g) override
   {
     /* Re-read every frame: the firmware page can change under us at any time
-     * (`<`/`>` select a track, GLO cycles MIXER→GLOBAL→SYSTEM), and this control
+     * (GLO cycles GLOBAL→SYSTEM), and this control
      * is only rebuilt on page-family changes. Reading here keeps the label, value
      * and needle in lock-step with the OLED without a dedicated poll. */
     RefreshFromHost();

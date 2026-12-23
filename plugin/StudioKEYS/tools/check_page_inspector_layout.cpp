@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Rinaldo Jonathan (LangitCinta! StageLabs) */
-// Layout verifier for the P8 PAGE inspector under the 4-track mixer (StudioKEYS.cpp RebuildDesk
-// and SkPageKnob in SkPanelControls.h).
+// Layout verifier for the P8 PAGE inspector under the PATCH OUTPUT column (StudioKEYS.cpp
+// RebuildDesk and SkPageKnob in SkPanelControls.h).
 //
 // The cells are 4 x 2 in a column ~290 px wide, so each one is ~64 x 39 px. The first version
 // drew an 18 px label and a 26 px value strip in that cell (44 px of content in 33 px of room)
@@ -79,22 +79,22 @@ static void PageBox(float winW, float winH, bool strict)
   const R b = R{10.f, 10.f, winW - 10.f, winH - 10.f};
   const R deskBand = b.GetReducedFromTop(chromeH + 4.f).GetFromTop(b.H() * deskFrac);
   const R body = deskBand.GetReducedFromTop(32.f).GetPadded(-8.f);
-  const R mixerBody = body.GetFromRight(body.W() * 0.24f).GetPadded(-4.f);
-  const R kPageInspH = mixerBody.GetFromBottom(std::clamp(mixerBody.H() * 0.36f, 96.f, 124.f));
+  const R outCol = body.GetFromRight(body.W() * 0.24f).GetPadded(-4.f);
+  const R kPageInspH = outCol.GetFromBottom(std::clamp(outCol.H() * 0.36f, 96.f, 124.f));
   const R pageBox = kPageInspH.GetPadded(-2.f);
-  const R strips = mixerBody.GetReducedFromBottom(kPageInspH.H() + 4.f).GetReducedFromTop(24.f).GetPadded(-2.f);
+  const R outArea = outCol.GetReducedFromBottom(kPageInspH.H() + 4.f).GetReducedFromTop(24.f).GetPadded(-4.f);
   const R pg = pageBox.GetReducedFromTop(22.f).GetPadded(-4.f);
 
-  std::printf("== %.0f x %.0f: mixer column %.0f x %.0f, page box %.0f x %.0f, strips %.0f x %.0f\n", winW, winH,
-              mixerBody.W(), mixerBody.H(), pageBox.W(), pageBox.H(), strips.W(), strips.H());
+  std::printf("== %.0f x %.0f: output column %.0f x %.0f, page box %.0f x %.0f, knobs %.0f x %.0f\n", winW, winH,
+              outCol.W(), outCol.H(), pageBox.W(), pageBox.H(), outArea.W(), outArea.H());
 
-  /* the mixer strips keep a fader: 56 px of header + 72 px of buttons at the bottom (Fm6Desk.h) */
+  /* the PATCH OUTPUT panel keeps usable room for its 3 x 2 knob grid (StudioKEYS.cpp) */
   {
-    const float fader = strips.H() - 56.f - 72.f;
+    const R kCell = outArea.GridCell(0, 3, 2).GetPadded(-2.f);
     if (strict)
-      Check(fader >= 40.f, "mixer strips keep a usable fader", "", strips.W(), fader);
-    else if (fader < 40.f)
-      std::printf("   note: at this size the mixer faders are already %.0f px (not this panel's doing)\n", fader);
+      Check(kCell.W() >= 38.f && kCell.H() >= 38.f, "output knobs keep a usable cell", "", kCell.W(), kCell.H());
+    else if (kCell.W() < 38.f || kCell.H() < 38.f)
+      std::printf("   note: at this size the output knob cells are %.0f x %.0f px\n", kCell.W(), kCell.H());
   }
 
   for (int i = 0; i < 8; ++i)
@@ -108,7 +108,7 @@ static void PageBox(float winW, float winH, bool strict)
     if (strict)
       Check(in.W() > 30.f && in.H() > 20.f, "cell has room", "", in.W(), in.H());
     else if (in.H() < 20.f)
-      std::printf("   note: at this size a cell is only %.0f px tall (the whole mixer column is cramped)\n", in.H());
+      std::printf("   note: at this size a cell is only %.0f px tall (the whole output column is cramped)\n", in.H());
     /* these hold at every size: the three strips are sized from the cell, so they can never
      * cross each other (the old fixed 18 + 26 px strips could, and did) */
     Check(!Overlaps(label, value), "label / value overlap", "", label.W(), value.H());
