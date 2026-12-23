@@ -175,6 +175,8 @@ class Song:
         self.record_mode = False
         self.metronome = False
         self.listeners = {"play": [], "rec": [], "metro": []}
+        self.appointed_device = None
+        self.appointed_device_listeners = []
         self.track_listeners = []
         self.visible_tracks_listeners = []
         self.view = types.SimpleNamespace(
@@ -190,6 +192,7 @@ class Song:
     def add_record_mode_listener(self, fn): self.listeners["rec"].append(fn)
     def add_metronome_listener(self, fn): self.listeners["metro"].append(fn)
     def add_visible_tracks_listener(self, fn): self.visible_tracks_listeners.append(fn)
+    def add_appointed_device_listener(self, fn): self.appointed_device_listeners.append(fn)
     def capture_midi(self): self.captured += 1
 
 
@@ -304,6 +307,27 @@ def main():
           cs._device.calls["set_device"][0] is dev2)
     inst.song.view.selected_track = inst.song.tracks[0]
     for fn in inst.song.track_listeners:
+        fn()
+
+    # ---- appointed_device (blue hand) takes precedence over track device[0] ----
+    dev_blue = types.SimpleNamespace(name="Wavetable", can_have_drum_pads=False, parameters=[])
+    inst.song.appointed_device = dev_blue
+    for fn in list(inst.song.appointed_device_listeners):
+        fn()
+    check("appointed_device listener binds device component to blue-hand device",
+          cs._device.calls["set_device"][0] is dev_blue)
+    inst.song.view.selected_track = inst.song.tracks[1]
+    for fn in list(inst.song.track_listeners):
+        fn()
+    check("selected_track change keeps blue-hand device when appointed",
+          cs._device.calls["set_device"][0] is dev_blue)
+    inst.song.appointed_device = None
+    for fn in list(inst.song.appointed_device_listeners):
+        fn()
+    check("clearing appointed_device falls back to selected track's first device",
+          cs._device.calls["set_device"][0] is dev2)
+    inst.song.view.selected_track = inst.song.tracks[0]
+    for fn in list(inst.song.track_listeners):
         fn()
 
     # ---- face toggle (PARA, note 70) ----

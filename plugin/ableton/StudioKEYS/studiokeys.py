@@ -51,6 +51,11 @@ class StudioKEYS(ControlSurface):
             self.set_highlighting_session_component(self._session)
             self._bind_device()                    # Session-face 8 knobs need a device to drive
             try:
+                if hasattr(self.song(), "add_appointed_device_listener"):
+                    self.song().add_appointed_device_listener(self._on_appointed_device)
+            except Exception:
+                pass
+            try:
                 self.song().view.add_selected_track_listener(self._on_selected_track)
             except Exception:
                 pass
@@ -197,11 +202,26 @@ class StudioKEYS(ControlSurface):
         return None
 
     def _bind_device(self):
+        song = self.song()
+        dev = None
         try:
-            track = self.song().view.selected_track
-            self._device.set_device(track.devices[0] if track is not None and len(track.devices) > 0 else None)
+            dev = song.appointed_device
+        except Exception:
+            dev = None
+        if dev is None:
+            try:
+                track = song.view.selected_track
+                if track is not None and len(track.devices) > 0:
+                    dev = track.devices[0]
+            except Exception:
+                dev = None
+        try:
+            self._device.set_device(dev)
         except Exception:
             pass
+
+    def _on_appointed_device(self, *_a):
+        self._bind_device()
 
     def _on_selected_track(self, *_a):
         self._bind_device()
