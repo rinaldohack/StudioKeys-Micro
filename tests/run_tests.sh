@@ -151,6 +151,9 @@ run "Mackie MCU surface (strips, bank, transport, v-pots, LCD SysEx, handshake)"
 $CC -Ibuild/gen -Ifirmware/src -o "$OUT/sk_surf_test" tests/sk_surf_test.c
 run "surface dispatcher (cable 1 -> Live, cable 2 -> MCU, plugin link outbound)" "$OUT/sk_surf_test"
 
+$CC -Ibuild/gen -Ifirmware/src -o "$OUT/smk_panel_test" tests/smk_panel_test.c
+run "panel routing (synth / Live / MCU / ctrl: keys vs pads, cable, CC queue)" "$OUT/smk_panel_test"
+
 $CC -Ibuild/gen -Ifirmware/src -o "$OUT/usb_midi_test" tests/usb_midi_test.c
 run "USB-MIDI cable routing (4 cables, SysEx assembly, EP1 back-pressure)" "$OUT/usb_midi_test"
 

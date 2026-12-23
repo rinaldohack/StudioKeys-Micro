@@ -103,7 +103,9 @@ static void smk_panel_poll(void)
             if (sk_is_pad(st, d1))
                 continue;
             if (sk_is_key(st, d1) || kind == 0xE0u || (kind == 0xB0u && (d1 == 1u || d1 == 64u))) {
-                if ((!quiet || kind == 0x80u) && !midi_enqueue(sk_pkt_on(0u, st, d1, d2), 3u))
+                /* smk_remote is set here, so `quiet` is always true: the keys must still play
+                 * the synth (they are not muted by the surface), as in Live mode. */
+                if (!midi_enqueue(sk_pkt_on(0u, st, d1, d2), 3u))
                     midi_in_overflow = 1;
                 continue;
             }
