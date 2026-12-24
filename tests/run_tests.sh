@@ -570,6 +570,9 @@ run "VA desk: the whole patch loads and reads back through the host (SKM_INFECT=
 cc -O1 -w -Ibuild/gen -Ifirmware/src -Itests -o "$OUT/patch_kill_test" tests/patch_kill_test.c -lm
 run "patch switch: instant kill (same-engine and cross-engine exact silence)" "$OUT/patch_kill_test"
 
+cc -O1 -w -Ibuild/gen -Ifirmware/src -Itests -o "$OUT/fader_takeover_test" tests/fader_takeover_test.c -lm
+run "4-fader system: PICKUP/RAMP/JUMP takeover, routing, F3 space, F4 global master, SVF bypass/LP" "$OUT/fader_takeover_test"
+
 # positive control: the routed LFO must be audible, or the comparison above proves nothing
 "$OUT/va_dump_float" 320 67=100 68=6 207=24 208=127 > "$OUT/va_wave.f32"
 "$OUT/va_dump_float" 320 67=100 68=0 207=24 208=127 > "$OUT/va_sine.f32"

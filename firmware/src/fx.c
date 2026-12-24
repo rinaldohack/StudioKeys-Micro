@@ -51,6 +51,35 @@ _Static_assert(sizeof rev_comb / 2u >= SP_LEN && sizeof rev_u.sp / 4u >= 4u * (S
  * (a little bias = even harmonics) -> tone low-pass that closes with drive ->
  * make-up gain (straight into tanh over the full band, it would sound like a
  * broken digital fuzz). State per part (track_t dist_*). */
+static int32_t perf_svf_ic1[NTRK], perf_svf_ic2[NTRK];
+
+/* Shared post-engine 12 dB/oct trapezoidal SVF (zero CPU when perf_cut >= 127 && perf_res == 0).
+ * Scaled >> 1 / * 2 with integrators clamped to +-65536 so full-scale poly chords and max Q cannot
+ * overflow 32-bit math (|a1*ic1 + a2*v3| <= 1.07e9, |a2*ic1 + a3*v3| <= 1.34e9). */
+static void track_perf_svf(track_t *t, int32_t *b, uint32_t n)
+{
+    uint32_t ti = (uint32_t)(t - trk), i;
+    int32_t cut = perf_cut, res = perf_res;
+    tsvf_t c;
+    int32_t ic1, ic2;
+    if (cut >= 127 && res == 0)
+        return;
+    tsvf_coef(&c, clamp(cut, 0, 127) << 8, clamp(res, 0, 127));
+    ic1 = perf_svf_ic1[ti];
+    ic2 = perf_svf_ic2[ti];
+    for (i = 0; i < n; i++) {
+        int32_t in = clamp(b[i] >> 1, -65536, 65536);
+        int32_t v3 = in - ic2;
+        int32_t v1 = (c.a1 * ic1 + c.a2 * v3) >> 13;
+        int32_t v2 = ic2 + ((c.a2 * ic1 + c.a3 * v3) >> 13);
+        ic1 = clamp(2 * v1 - ic1, -65536, 65536);
+        ic2 = clamp(2 * v2 - ic2, -65536, 65536);
+        b[i] = v2 * 2;
+    }
+    perf_svf_ic1[ti] = ic1;
+    perf_svf_ic2[ti] = ic2;
+}
+
 static void track_dist(track_t *t, int32_t *b, uint32_t n)
 {
     int32_t d = t->p[P_DIST], i, g, k, mk, bias = 2400, b0;
@@ -396,6 +425,7 @@ static void mix_part(track_t *t, uint32_t n)
         int32_t c = t->p[P_CHOR] * 258, d = t->p[P_DLY] * 258, r = t->p[P_REV] * 258, pk = t->peak;
         int32_t xmax = c > d ? c : d;
         xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);   /* sends: loud chords at a high LEVEL */
+        track_perf_svf(t, b, n);
         track_dist(t, b, n);
         slicer_track(t, b, n);                          /* slicer.c: before the level, pan and sends */
         if ((pf.mute >> (t - trk)) & 1u) {
@@ -518,6 +548,7 @@ static void fx_kill(void)
     for (i = 0; i < NTRK; i++) {
         trk[i].dist_hp = trk[i].dist_lp1 = trk[i].dist_lp2 = 0;
         trk[i].tail = 0;
+        perf_svf_ic1[i] = perf_svf_ic2[i] = 0;
     }
     slicer_kill();
     perf_kill_now();
@@ -528,6 +559,7 @@ static void patch_kill_now(track_t *t)
     patch_fx_kill_cb = fx_kill;
     patch_kill_voices(t);
     fx_kill();
+    smk_faders_on_patch_change();
 }
 
 static void mix_block(int32_t *out, uint32_t n){
