@@ -304,6 +304,29 @@ int main()
     check(msg, ok && n == 1347u && silent == 0u && bad == 0u);
   }
 
+  /* 2e. the patch's base cutoff (flags bits 2..7) moves the filter: a low setting is dark, a
+   * high one opens up. This is the field the VST desk's CUTOFF dial writes. */
+  {
+    uint8_t bp[SK_WT_PATCH_BYTES];
+    make_base_patch(bp);
+    bp[2] = 1u; bp[3] = 64u; bp[4] = 0u; bp[14] = 127u; bp[26] = 0u; bp[29] = 0u; bp[32] = 0u;
+    bp[33] = 0u; bp[37] = 127u; bp[39] = 0x0Fu; bp[40] = 0u; bp[41] = 0u; bp[43] = 0u;
+    const uint8_t cuts[3] = {6u, 20u, 60u};
+    double rmsAt[3];
+    for (int k = 0; k < 3; ++k) {
+      bp[1] = (uint8_t) (cuts[k] << 2);        /* base cutoff; keytrack bit 0 stays off */
+      sk_host_wt_patch_set(bp, SK_WT_PATCH_BYTES);
+      std::vector<float> L, R;
+      render_block(L, R, 4, 48);
+      rmsAt[k] = rms_of(L);
+    }
+    char msg[96];
+    std::snprintf(msg, sizeof msg, "base cutoff byte opens the filter (rms %.5f < %.5f < %.5f)",
+                  rmsAt[0], rmsAt[1], rmsAt[2]);
+    check(msg, rmsAt[0] > 1e-5 && rmsAt[0] < rmsAt[1] && rmsAt[1] < rmsAt[2]);
+  }
+
+
   /* 3. sk_host_wt_patch_get / set roundtrip & P_E sync */
   uint8_t p[SK_WT_PATCH_BYTES], back[SK_WT_PATCH_BYTES];
   make_base_patch(p);

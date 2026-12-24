@@ -370,8 +370,7 @@ private:
 class WtFilterGraph final : public IControl
 {
 public:
-  WtFilterGraph(const IRECT& bounds, const DeskState& st, uint32_t cutParamId)
-  : IControl(bounds), mState(st), mCutParam(cutParamId) {}
+  WtFilterGraph(const IRECT& bounds, const DeskState& st) : IControl(bounds), mState(st) {}
 
   void Draw(IGraphics& g) override
   {
@@ -387,7 +386,7 @@ public:
     }
 
     const int ft = mState.patch[off::kFltType] % 12;
-    const float cut = std::clamp((float) sk_host_get_param(mCutParam) / 127.f, 0.04f, 0.96f);
+    const float cut = std::clamp((float) ((mState.patch[off::kFlags] >> 2) & 0x3F) * 2.f / 127.f, 0.04f, 0.96f);
     const float res = std::clamp((float) mState.patch[off::kFltRes] / 127.f, 0.f, 1.f);
     const float qBoost = 0.0f + res * 0.44f;
     const float pad = 4.f;
@@ -465,7 +464,7 @@ public:
 
 private:
   const DeskState& mState;
-  uint32_t mCutParam;
+
 };
 
 /* ---- Compact Cyan ENV / LFO preview screens ---- */
@@ -972,9 +971,9 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
 
     const float fScrH = std::max(76.f, pF.H() * 0.42f);
     const IRECT fScr = pF.GetReducedFromTop(24.f).GetFromTop(fScrH).GetHPadded(-5.f);
-    /* Shared cutoff lives on firmware P_CUTOFF (id 5 in core.h); read/write via sk_host_get_param. */
-    constexpr uint32_t kCutId = 5u;
-    attach(new WtFilterGraph(fScr, st, kCutId));
+    /* Base cutoff lives in the patch flags bits 2..7 (0..63, read as 0..126 of the 0..127 curve):
+     * the engine adds it to the track's env/LFO cutoff (eng_wt.c wt_voice_render). */
+    attach(new WtFilterGraph(fScr, st));
     /* A / B / N / S routing toggle pills along the bottom edge of the filter screen */
     static const char* const kRt[4] = {"A", "B", "N", "S"};
     for (int i = 0; i < 4; ++i)
@@ -987,8 +986,11 @@ inline void AttachWavetableDesk(const skengui::AttachFn& attach, const IRECT& bo
 
     const IRECT fDeck = pF.GetReducedFromTop(28.f + fScrH).GetPadded(-4.f);
     attach(new WtDial(fDeck.GetGridCell(0, 2, 3).GetPadded(-1.f), "CUTOFF", pal::kCyanAlt,
-      []() { return (int) sk_host_get_param(kCutId); },
-      [](int v) { sk_host_set_param(kCutId, v); }, 0, 127));
+      [&st]() { return (int) ((st.patch[off::kFlags] >> 2) & 0x3F); },
+      [&st](int v) {
+        st.patch[off::kFlags] = (uint8_t) ((st.patch[off::kFlags] & 0x03u) | ((std::clamp(v, 0, 63) & 0x3F) << 2));
+        if (st.onPatchEdit) st.onPatchEdit();
+      }, 0, 63));
     attach(new WtDial(fDeck.GetGridCell(1, 2, 3).GetPadded(-1.f), "RES", pal::kCyanAlt,
       [getU]() { return getU(off::kFltRes); }, [setU](int v) { setU(off::kFltRes, v); }, 0, 127));
     attach(new WtDial(fDeck.GetGridCell(2, 2, 3).GetPadded(-1.f), "DRIVE", pal::kCyanAlt,
