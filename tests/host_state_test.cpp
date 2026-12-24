@@ -168,30 +168,48 @@ int main()
     chk("rolling the fader back restores it", sk_host_state_sig() == s0);
   }
 
-  /* 2d2. the desk still has four cap positions, but one patch has one level: every cap follows it,
-   * and an edit moves all four together. This is what used to go stale when a preset load or the
-   * CFW's fader scan moved the level. */
+  /* 2d2. the four faders now mirror the CFW's single-patch HUD (CUT | RES | FX | MST):
+   * labels, values, normalised caps, and mode getters/setters all track independently. */
   {
-    sk_host_select_track(3);                    /* (a selection cannot leave the one patch) */
-    sk_host_param_info info{};
-    float b0 = -1.f, b3 = -1.f;
-    const int old = sk_host_trk_param(0, skdesk::kP_LEVEL);
-    if (sk_host_get_param_info(skdesk::kP_LEVEL, &info) && info.max > info.min &&
-        sk_host_fader_norm(0, &b0) == 1 && sk_host_fader_norm(3, &b3) == 1) {
-      const int target = old > (info.min + info.max) / 2 ? info.min : info.max;
-      chk("every cap reads the patch's level", std::fabs(b0 - b3) < 1e-6f &&
-            sk_host_selected_track() == 0u);
-      sk_host_set_trk_param(0, skdesk::kP_LEVEL, target);
-      float a0 = -1.f, a3 = -1.f;
-      chk("an edit moves all four caps at once",
-          sk_host_fader_norm(3, &a3) == 1 && sk_host_fader_norm(0, &a0) == 1 &&
-              std::fabs(a3 - (target == info.min ? 0.f : 1.f)) < 0.01f &&
-              std::fabs(a0 - a3) < 1e-6f);
-      sk_host_set_trk_param(0, skdesk::kP_LEVEL, old);
-      sk_host_select_track(0);
-      chk("restoring the level leaves the signature alone", sk_host_state_sig() == s0);
-    } else
-      chk("the LEVEL descriptors resolve", 0);
+    static const char* kLbls[4] = {"CUT", "RES", "FX", "MST"};
+    bool lblOk = true;
+    for (uint32_t i = 0; i < 4u; ++i) {
+      const char* l = sk_host_fader_label(i);
+      char hlbl[8] = {0};
+      uint8_t hval = 0, htgt = 0, hlat = 0;
+      float fn = -1.f;
+      if (!l || std::strcmp(l, kLbls[i]) != 0) lblOk = false;
+      if (sk_host_fader_hud_get(i, hlbl, sizeof hlbl, &hval, &htgt, &hlat) != 1 ||
+          std::strcmp(hlbl, kLbls[i]) != 0)
+        lblOk = false;
+      if (sk_host_fader_norm(i, &fn) != 1 || std::fabs(fn - (float)hval / 127.0f) > 1e-3f)
+        lblOk = false;
+    }
+    chk("4-fader HUD reports CUT/RES/FX/MST with matching norms", lblOk);
+
+    const uint32_t oldRev = (uint32_t)sk_host_trk_param(0, 36u /* P_REV */);
+    float f2_before = -1.f, f0_before = -1.f, f2_after = -1.f, f0_after = -1.f;
+    sk_host_fader_norm(0, &f0_before);
+    sk_host_fader_norm(2, &f2_before);
+    const int revTarget = oldRev > 63u ? 10 : 110;
+    sk_host_set_trk_param(0, 36u /* P_REV */, revTarget);
+    sk_host_fader_norm(0, &f0_after);
+    sk_host_fader_norm(2, &f2_after);
+    chk("editing P_REV moves FX fader independently of CUT",
+        std::fabs(f2_after - f2_before) > 0.05f && std::fabs(f0_after - f0_before) < 1e-5f);
+    sk_host_set_trk_param(0, 36u /* P_REV */, (int)oldRev);
+
+    const uint32_t oldFm = sk_host_fader_mode_get();
+    const uint32_t oldPm = sk_host_pad_mode_get();
+    sk_host_fader_mode_set((oldFm + 1u) % 3u);
+    sk_host_pad_mode_set((oldPm + 1u) % 3u);
+    chk("fader mode and pad mode round-trip",
+        sk_host_fader_mode_get() == (oldFm + 1u) % 3u &&
+            sk_host_pad_mode_get() == (oldPm + 1u) % 3u);
+    sk_host_fader_mode_set(oldFm);
+    sk_host_pad_mode_set(oldPm);
+    sk_host_select_track(0);
+    chk("restoring HUD test edits leaves the signature alone", sk_host_state_sig() == s0);
   }
 
   /* 2e. a global (the BPM sits in the transport / settings) */

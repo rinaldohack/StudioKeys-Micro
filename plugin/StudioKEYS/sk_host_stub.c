@@ -186,9 +186,18 @@ const char *sk_host_knob_label(uint32_t slot0_7) { (void)slot0_7; return "—"; 
 int sk_host_knob_finite(uint32_t slot0_7) { (void)slot0_7; return 0; }
 int sk_host_knob_norm(uint32_t slot0_7, float *out01) { (void)slot0_7; if (out01) *out01 = 0.f; return 0; }
 const char *sk_host_knob_value(uint32_t slot0_7) { (void)slot0_7; return "—"; }
-const char *sk_host_fader_label(uint32_t visual0_3) { (void)visual0_3; return "—"; }
-const char *sk_host_fader_value(uint32_t visual0_3) { (void)visual0_3; return "—"; }
-int sk_host_fader_norm(uint32_t visual0_3, float *out01) { (void)visual0_3; if (out01) *out01 = 0.f; return 0; }
+const char *sk_host_fader_label(uint32_t visual0_3) {
+  static const char *lbls[4] = {"CUT", "RES", "FX", "MST"};
+  return visual0_3 < 4u ? lbls[visual0_3] : "—";
+}
+const char *sk_host_fader_value(uint32_t visual0_3) {
+  return visual0_3 < 4u ? (visual0_3 == 0u ? "127" : "0") : "—";
+}
+int sk_host_fader_norm(uint32_t visual0_3, float *out01) {
+  if (!out01 || visual0_3 >= 4u) return 0;
+  *out01 = visual0_3 == 0u ? 1.f : 0.f;
+  return 1;
+}
 uint32_t sk_host_master_get(void) { return 0; }
 uint32_t sk_host_state_sig(void) { return 0; }
 void sk_host_pad(uint32_t pad0_15, int down) { (void)pad0_15; (void)down; }
@@ -201,6 +210,21 @@ int sk_host_pad_level_set(uint32_t pad0_15, int32_t level0_8) { (void)pad0_15; (
 int sk_host_pad_level_nudge(uint32_t pad0_15, int32_t steps) { (void)pad0_15; (void)steps; return 0; }
 void sk_host_smk_extra(uint32_t down_mask) { (void)down_mask; }
 void sk_host_smk_fader(uint32_t idx0_7, int16_t adc0_1023) { (void)idx0_7; (void)adc0_1023; }
+static uint32_t g_fader_mode = 0, g_pad_mode = 0;
+uint32_t sk_host_fader_mode_get(void) { return g_fader_mode % 3u; }
+void sk_host_fader_mode_set(uint32_t mode0_2) { g_fader_mode = mode0_2 % 3u; }
+uint32_t sk_host_pad_mode_get(void) { return g_pad_mode % 3u; }
+void sk_host_pad_mode_set(uint32_t mode0_2) { g_pad_mode = mode0_2 % 3u; }
+int sk_host_fader_hud_get(uint32_t idx0_3, char *lbl, uint32_t lbl_sz,
+                          uint8_t *val, uint8_t *target, uint8_t *latched) {
+  static const char *lbls[4] = {"CUT", "RES", "FX", "MST"};
+  if (idx0_3 >= 4u) return 0;
+  if (lbl && lbl_sz > 0u) snprintf(lbl, lbl_sz, "%s", lbls[idx0_3]);
+  if (val) *val = idx0_3 == 0u ? 127u : 0u;
+  if (target) *target = idx0_3 == 0u ? 127u : 0u;
+  if (latched) *latched = 1u;
+  return 1;
+}
 void sk_host_set_param(uint32_t id, int32_t v) { (void)id; (void)v; (void)g_evt_apply; }
 int32_t sk_host_get_param(uint32_t id) { (void)id; return 0; }
 void sk_host_set_gparam(uint32_t id, int32_t v) { (void)id; (void)v; }

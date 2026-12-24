@@ -522,62 +522,46 @@ const char *sk_host_knob_value(uint32_t slot0_7)
 }
 
 /* The four faders are T1..T4 LEVEL, in that order. The panel numbers them 1..4 left to right
- * (fm1-to-smk37, analysis/elite_015/PROBE_MAP.md); only their *mux addresses* are permuted
- * (3, 0, 1, 2 — see SMK_FADER1..4 in ui_input.c), which is a wiring detail and never a track
- * reorder. So the companion's visual index is the track index. */
+/* The companion's four faders mirror the CFW's single-patch HUD (smk_fader_hud:
+ * CUT | RES | FX | MST). Only their *mux addresses* are permuted on the SMK-37
+ * (3, 0, 1, 2 — see SMK_FADER1..4 in ui_input.c), which is a wiring detail. */
 const char *sk_host_fader_label(uint32_t visual0_3)
 {
-    static char mix[4][8];
-    static const uint8_t vis_trk[4] = {0, 1, 2, 3};
+    static char lbls[4][8];
+    fader_hud_t hud[4];
     if (visual0_3 >= 4u)
         return "—";
     if (smk_remote == 1u)
         return "LIVE";
     if (smk_remote == 2u)
         return "MCU";
-    snprintf(mix[visual0_3], sizeof mix[visual0_3], "T%u LV", (unsigned)vis_trk[visual0_3] + 1u);
-    return mix[visual0_3];
+    smk_fader_hud(hud);
+    snprintf(lbls[visual0_3], sizeof lbls[visual0_3], "%s", hud[visual0_3].lbl ? hud[visual0_3].lbl : "—");
+    return lbls[visual0_3];
 }
 
 const char *sk_host_fader_value(uint32_t visual0_3)
 {
     static char buf[4][12];
-    static const uint8_t vis_trk[4] = {0, 1, 2, 3};
-    const param_desc_t *d;
-    const char *unit = "";
-    char val[8];
-    int32_t v;
-    uint32_t tr;
+    fader_hud_t hud[4];
     if (visual0_3 >= 4u)
         return "—";
     if (smk_remote)
         return "—";
-    tr = 0;
-    d = track_desc(&trk[tr], P_LEVEL);
-    if (!d)
-        return "—";
-    v = trk[tr].p[P_LEVEL];
-    param_format(d, v, val, &unit);
-    if (unit && unit[0])
-        snprintf(buf[visual0_3], sizeof buf[visual0_3], "%s%s", val, unit);
-    else
-        snprintf(buf[visual0_3], sizeof buf[visual0_3], "%s", val);
+    smk_fader_hud(hud);
+    snprintf(buf[visual0_3], sizeof buf[visual0_3], "%u", (unsigned)hud[visual0_3].val);
     return buf[visual0_3];
 }
 
-/* The cap of the same fader: P_LEVEL of the track it shows, 0..1 (0 = no absolute value: the
+/* The cap of the same fader: the CFW HUD's live value, 0..1 (0 = no absolute value: the
  * surfaces own the strip in LIVE / MCU). */
 int sk_host_fader_norm(uint32_t visual0_3, float *out01)
 {
-    const param_desc_t *d;
-    int32_t span;
+    fader_hud_t hud[4];
     if (!out01 || visual0_3 >= 4u || smk_remote)
         return 0;
-    d = track_desc(&trk[0], P_LEVEL);
-    if (!d || d->max <= d->min)
-        return 0;
-    span = (int32_t)d->max - (int32_t)d->min;
-    *out01 = (float)((int32_t)trk[0].p[P_LEVEL] - (int32_t)d->min) / (float)span;
+    smk_fader_hud(hud);
+    *out01 = (float)hud[visual0_3].val / 127.0f;
     if (*out01 < 0.f)
         *out01 = 0.f;
     if (*out01 > 1.f)
