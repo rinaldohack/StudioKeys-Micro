@@ -28,7 +28,7 @@ using namespace igraphics;
  * checks the alignment on every run. */
 enum {
   kMiColor = 0, kMiStyle, kMiLarge, kMiAnim, kMiLeds, kMiLang,
-  kMiHold, kMiAccel, kMiLatch, kMiBpmsync, kMiMaster,
+  kMiHold, kMiAccel, kMiLatch, kMiBpmsync, kMiFadermode, kMiMaster,
   kMiLowcut, kMiUsb, kMiRmaud, kMiMetro, kMiCountin, kMiSerial,
   kMiPanel, kMiFlappy, kMiTetris, kMiUpdate, kMiTest, kMiAbout,
   kMiExtClock = 99,

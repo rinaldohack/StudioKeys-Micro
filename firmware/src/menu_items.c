@@ -8,9 +8,9 @@
  * CALIBRATE PITCH BEND / CALIBRATE MOD WHEEL, their own flash object wheel_cal.h — live in its screen, ui_menu.c
  * menu_cal), TEST MODE (the panel's QA screen: a power cycle is the only way out) and ABOUT last, the rows with no
  * value (MI_VALUES: the rows before them hold one). 1.0.5: in tabs (MI_TAB) */
-enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_LANG, MI_HOLD, MI_ACCEL, MI_LATCH, MI_BPMSYNC, MI_MASTER, MI_LOWCUT, MI_USB, MI_RMAUD, MI_METRO, MI_COUNTIN, MI_SERIAL, MI_PANEL, MI_FLAPPY, MI_TETRIS, MI_UPDATE, MI_TEST, MI_ABOUT, MI_COUNT };
+enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_LANG, MI_HOLD, MI_ACCEL, MI_LATCH, MI_BPMSYNC, MI_FADERMODE, MI_MASTER, MI_LOWCUT, MI_USB, MI_RMAUD, MI_METRO, MI_COUNTIN, MI_SERIAL, MI_PANEL, MI_FLAPPY, MI_TETRIS, MI_UPDATE, MI_TEST, MI_ABOUT, MI_COUNT };
 #define MI_VALUES MI_PANEL
-    static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM", "LEDS", "LANG", "HOLD", "KNOB ACCEL", "FX LATCH", "BPM SYNC",
+    static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM", "LEDS", "LANG", "HOLD", "KNOB ACCEL", "FX LATCH", "BPM SYNC", "FADER MODE",
                                               "MASTER", "MASTER EQ", "USB LEVEL", "REMOTE OUT", "METRO", "COUNT-IN",
                                               "USB SERIAL", "CALIBRATION",
                                               "FLAPPY", "TETRIS", "UPDATE", "TEST MODE", "ABOUT"};
@@ -25,7 +25,7 @@ _Static_assert(MTAB_COUNT <= 5u, "ui.menu_row[5] (ui.c) needs a slot per MENU ta
 static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "SYSTEM"};
 static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, /* COLOR STYLE LARGE ANIM LEDS LANG */
-    MTAB_CONTROL, MTAB_CONTROL, MTAB_CONTROL, MTAB_CONTROL,                 /* HOLD KNOB ACCEL FX LATCH BPM SYNC */
+    MTAB_CONTROL, MTAB_CONTROL, MTAB_CONTROL, MTAB_CONTROL, MTAB_CONTROL,   /* HOLD KNOB ACCEL FX LATCH BPM SYNC FADER MODE */
     MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO,                         /* MASTER (volume), Master EQ, USB LEVEL, REMOTE OUT */
     MTAB_AUDIO, MTAB_AUDIO,                                                 /* METRO, COUNT-IN (P14) */
     MTAB_SYSTEM,                                                            /* USB SERIAL */
@@ -120,6 +120,7 @@ static const menu_flag_t MENU_FLAGS[] = {
  * jack and USB audio together (one DAC, uac_tap reads the master). FLAT is stored as 0.
  * There is no built-in speaker. */
 static const char *const SPK_EQ[3] = {"FLAT", "LOWCUT", "BASS+"};
+static const char *const FADER_MODE_N[FADER_MODE_COUNT] = {"PICKUP", "RAMP", "JUMP"};
 /* MASTER (MENU > AUDIO > MASTER, the first row): the virtual master volume. The device has no fitted
  * master pot (the fader bank is MIDI), so this row is the master knob: the level is 0..1023 as the ADC
  * would read it, applied to the DAC/USB output (host: k10 = adc >> 2; q12 = (k10*k10) >> 8). The VST
@@ -194,6 +195,7 @@ static const menu_flag_t *menu_flag(uint32_t row)
 static uint32_t menu_n(uint32_t row)
 {
     return row == MI_COLOR ? NPALETTES : row == MI_LOWCUT ? 3u : row == MI_HOLD ? 4u : row == MI_LEDS ? LEDS_COUNT
+         : row == MI_FADERMODE ? FADER_MODE_COUNT
          : row == MI_MASTER ? MASTER_STEPS : row == MI_METRO ? 5u : 2u;
 }
 /* MASTER's names: the level as a percentage of the top (0% .. 100%), so the menu and the editor show a number */
@@ -222,6 +224,7 @@ static uint32_t menu_get(uint32_t row)
     case MI_LOWCUT: return settings.lowcut % 3u;
     case MI_RMAUD: return favorites.factory[15][27] ? 1u : 0u;
     case MI_HOLD: return settings_hold % 4u;
+    case MI_FADERMODE: return settings_fader_mode % FADER_MODE_COUNT;
     case MI_METRO: return settings_metro % 5u;
     case MI_COUNTIN: return settings_countin ? 1u : 0u;
     case MI_LEDS:
@@ -243,6 +246,7 @@ static const char *menu_vname(uint32_t row, uint32_t v)
     case MI_LOWCUT: return SPK_EQ[v % 3u];
     case MI_RMAUD: return v ? "ON" : "OFF";
     case MI_HOLD: return HOLD_N[v & 3u];
+    case MI_FADERMODE: return FADER_MODE_N[v % FADER_MODE_COUNT];
     case MI_METRO: return v ? METRO_N[v % 5u] : "OFF";
     case MI_COUNTIN: return v ? "ON" : "OFF";
     case MI_LEDS: return LEDS_NAME[LEDS_MENU[v % LEDS_COUNT]];
@@ -297,6 +301,7 @@ static void menu_put(uint32_t row, uint32_t v)
         ui.force = 1;                                  /* redraw the switch while this row stays selected */
         break;
     case MI_HOLD: settings_hold = (uint8_t)v; break;
+    case MI_FADERMODE: settings_fader_mode = (uint8_t)(v % FADER_MODE_COUNT); break;
     case MI_LEDS: settings_leds = LEDS_MENU[v]; break;
     case MI_METRO: settings_metro = (uint8_t)(v % 5u); metro_set(settings_metro, settings_countin); break;
     case MI_COUNTIN: settings_countin = (uint8_t)(v ? 1u : 0u); metro_set(settings_metro, settings_countin); break;
