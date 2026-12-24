@@ -67,8 +67,11 @@ public:
     if (!mTitle.empty())
     {
       const IRECT hdr = mRECT.GetPadded(-8.f).GetFromTop(18.f);
-      g.DrawText(IText(14.f, skmint::kAccent, skmint::kFont, EAlign::Near, EVAlign::Top),
+      g.DrawText(IText(13.5f, skmint::kAccent, skmint::kFontSemiBold, EAlign::Near, EVAlign::Top),
                  mTitle.c_str(), hdr);
+      if (mRECT.H() > 40.f)
+        g.DrawLine(IColor(60, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B),
+                   hdr.L, hdr.B + 1.f, mRECT.R - 8.f, hdr.B + 1.f, 0, 1.f);
     }
   }
 

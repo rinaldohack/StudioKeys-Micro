@@ -266,8 +266,8 @@ public:
     /* Two lines that tile the button exactly (the old 0.40 / 0.64 split overlapped by 4% of the
      * height, which pushed the hint line into the printed name on the short under-screen keys). */
     Fitted(g, mLabel, mRECT.GetFromTop(mRECT.H() * 0.42f), 9.f, 6.f,
-           mDown ? ink : skmint::kTheme);
-    Fitted(g, fn, mRECT.GetFromBottom(mRECT.H() * 0.58f), 10.f, 6.f, ink);
+           mDown ? ink : skmint::kTheme, skmint::kFontSemiBold);
+    Fitted(g, fn, mRECT.GetFromBottom(mRECT.H() * 0.58f), 10.f, 6.f, ink, skmint::kFontMedium);
   }
 
   void OnMouseDown(float x, float y, const IMouseMod& mod) override
@@ -295,10 +295,10 @@ public:
 private:
   /* the face shrinks until the string fits the box (the printed names are long: NOTE REPEAT) */
   static void Fitted(IGraphics& g, const std::string& s, const IRECT& box, float maxSz, float minSz,
-                     const IColor& color)
+                     const IColor& color, const char* font = skmint::kFont)
   {
     float sz = maxSz;
-    IText text(maxSz, color, skmint::kFont);
+    IText text(maxSz, color, font);
     const float room = box.W() - 6.f;
     IRECT tb(0.f, 0.f, 0.f, 0.f);
     while (sz > minSz && g.MeasureText(text, s.c_str(), tb) > room)
@@ -428,7 +428,15 @@ public:
       led = lit ? led : skmint::kAccent;
 
     g.FillRoundRect(led, mRECT, 5.f);
-    g.DrawRoundRect(mDown ? skmint::kAccent : skmint::kTheme, mRECT, 5.f, 0, 1.25f);
+    if (!lit)
+    {
+      const IRECT strip = mRECT.GetFromTop(3.f).GetPadded(-1.f).GetHPadded(-5.f);
+      g.FillRoundRect(IColor(85, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B), strip, 1.5f);
+    }
+    const IColor border = mDown ? skmint::kAccent
+                        : mMouseIsOver ? IColor(255, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B)
+                        : IColor(145, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B);
+    g.DrawRoundRect(border, mRECT, 5.f, 0, mMouseIsOver || mDown ? 1.6f : 1.25f);
 
     /* lit pads put their legend on the LED; a dark one keeps the theme's ink */
     int lum = (r * 299 + gr * 587 + b * 114) / 1000;
@@ -440,15 +448,15 @@ public:
        * PERFORM page reads as a live set. Every other pad centres its one-line legend. */
       if (!mSub.empty())
       {
-        g.DrawText(IText(12.f, ink, skmint::kFont, EAlign::Center, EVAlign::Middle), mAbbr.c_str(),
+        g.DrawText(IText(12.f, ink, skmint::kFontSemiBold, EAlign::Center, EVAlign::Middle), mAbbr.c_str(),
                    mRECT.GetMidVPadded(mRECT.H() * 0.10f).GetReducedFromBottom(mRECT.H() * 0.16f));
-        g.DrawText(IText(8.5f, ink, skmint::kFont, EAlign::Center, EVAlign::Middle),
+        g.DrawText(IText(8.5f, ink, skmint::kFontMedium, EAlign::Center, EVAlign::Middle),
                    SkPadFit(g, mSub, 8.5f, mRECT.W() - 6.f).c_str(),
                    mRECT.GetMidVPadded(mRECT.H() * 0.10f).GetReducedFromTop(mRECT.H() * 0.30f));
       }
       else
       {
-        g.DrawText(IText(13.f, ink, skmint::kFont, EAlign::Center, EVAlign::Middle), mAbbr.c_str(),
+        g.DrawText(IText(13.f, ink, skmint::kFontSemiBold, EAlign::Center, EVAlign::Middle), mAbbr.c_str(),
                    mRECT.GetMidVPadded(mRECT.H() * 0.16f));
       }
     }
@@ -1169,33 +1177,81 @@ public:
 
   bool RefreshFromHost()
   {
+    const uint32_t idx = (uint32_t) (mVisual & 3);
+    const char* rawLab = sk_host_fader_label(idx);
+    const bool remote = rawLab && (strcmp(rawLab, "LIVE") == 0 || strcmp(rawLab, "MCU") == 0);
+
     std::string labStr;
-    const char* lab = sk_host_fader_label((uint32_t) (mVisual & 3));
-    if (lab && lab[0] && strcmp(lab, "—") != 0)
-      labStr = lab;
-    else if (!mFallbackLabel.empty())
-      labStr = mFallbackLabel;
+    std::string valStr = "—";
+    double valN = mValNorm;
+    double tgtN = mTargetNorm;
+    bool latched = true;
+
+    if (!remote)
+    {
+      char hlbl[12] = {0};
+      uint8_t hval = 0, htgt = 0, hlat = 1;
+      if (sk_host_fader_hud_get(idx, hlbl, sizeof hlbl, &hval, &htgt, &hlat) == 1)
+      {
+        labStr = hlbl[0] ? hlbl : "";
+        char vbuf[8];
+        snprintf(vbuf, sizeof vbuf, "%u", (unsigned) hval);
+        valStr = vbuf;
+        valN = (double) hval / 127.0;
+        tgtN = (double) htgt / 127.0;
+        latched = (hlat != 0);
+      }
+      else
+      {
+        if (rawLab && rawLab[0] && strcmp(rawLab, "—") != 0)
+          labStr = rawLab;
+        const char* val = sk_host_fader_value(idx);
+        valStr = (val && val[0]) ? val : "—";
+        float n = 0.f;
+        if (sk_host_fader_norm(idx, &n))
+          valN = tgtN = std::clamp((double) n, 0.0, 1.0);
+      }
+    }
     else
     {
-      char buf[8];
-      snprintf(buf, sizeof buf, "F%d", (mVisual & 3) + 1);   /* the printed panel number */
-      labStr = buf;
+      labStr = rawLab;
+      const char* val = sk_host_fader_value(idx);
+      valStr = (val && val[0]) ? val : "—";
+      valN = tgtN = mNorm;
+      latched = true;
     }
-    const char* val = sk_host_fader_value((uint32_t) (mVisual & 3));
-    std::string valStr = (val && val[0]) ? val : "—";
 
-    bool changed = (mLabel != labStr || mValueStr != valStr);
+    if (labStr.empty())
+    {
+      if (!mFallbackLabel.empty())
+        labStr = mFallbackLabel;
+      else
+      {
+        char buf[8];
+        snprintf(buf, sizeof buf, "F%u", (unsigned) idx + 1u);
+        labStr = buf;
+      }
+    }
+
+    bool changed = (mLabel != labStr || mValueStr != valStr ||
+                    mRemote != remote || mLatched != latched);
     mLabel = labStr;
     mValueStr = valStr;
-    /* The cap follows P_LEVEL like the value text does: a preset load, a pad, the link or the
-     * firmware's own fader scan moved the level and the cap used to stay where the mouse left
-     * it. Not while THIS fader is being dragged: sk_host_smk_fader() reaches P_LEVEL through
-     * the firmware's UI pass, so an immediate read would snap the cap back for a block. */
-    float n = 0.f;
-    if (!mDragging && sk_host_fader_norm((uint32_t) (mVisual & 3), &n) &&
-        std::fabs(mNorm - (double) n) > 0.002)
+    mRemote = remote;
+    mLatched = latched;
+    if (std::fabs(mValNorm - valN) > 0.002)
     {
-      mNorm = (double) n;
+      mValNorm = valN;
+      changed = true;
+    }
+    if (std::fabs(mTargetNorm - tgtN) > 0.002)
+    {
+      mTargetNorm = tgtN;
+      changed = true;
+    }
+    if (!mDragging && !remote && std::fabs(mNorm - valN) > 0.002)
+    {
+      mNorm = valN;
       changed = true;
     }
     return changed;
@@ -1206,22 +1262,39 @@ public:
     const IRECT scribble = mRECT.GetFromTop(18.f);
     const IRECT valStrip = mRECT.GetFromBottom(16.f);
     const IRECT body = mRECT.GetReducedFromTop(20.f).GetReducedFromBottom(18.f);
+    const IColor amber(255, 232, 160, 48);
+    const bool unlatched = !mRemote && !mLatched;
 
     g.FillRoundRect(skmint::kBg, scribble, 3.f);
-    g.DrawRoundRect(skmint::kTheme, scribble, 3.f, 0, 1.f);
-    g.DrawText(IText(12.f, skmint::InkOn(skmint::kBg), skmint::kFont, EAlign::Center, EVAlign::Middle),
+    g.DrawRoundRect(unlatched ? amber : skmint::kTheme, scribble, 3.f, 0, unlatched ? 1.5f : 1.f);
+    g.DrawText(IText(11.5f, unlatched ? amber : skmint::InkOn(skmint::kBg), skmint::kFontSemiBold, EAlign::Center, EVAlign::Middle),
                mLabel.c_str(), scribble.GetPadded(-1.f));
 
-    const IRECT rail = body.GetMidHPadded(3.f);
+    const IRECT rail = body.GetMidHPadded(4.f);
     g.FillRoundRect(skmint::kWell, rail, 2.f);
-    g.DrawRoundRect(skmint::kTheme, rail, 2.f, 0, 1.f);
-    const float y = body.B - body.H() * (float) mNorm;
+    if (!mRemote && mValNorm > 0.005)
+    {
+      const float yFill = body.B - body.H() * (float) std::clamp(mValNorm, 0.0, 1.0);
+      const IRECT fill(rail.L + 1.f, yFill, rail.R - 1.f, body.B - 1.f);
+      if (fill.H() > 1.f)
+        g.FillRoundRect(IColor(160, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B), fill, 1.5f);
+    }
+    g.DrawRoundRect(IColor(150, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B), rail, 2.f, 0, 1.f);
+
+    if (unlatched)
+    {
+      const float yTgt = body.B - body.H() * (float) std::clamp(mTargetNorm, 0.0, 1.0);
+      g.DrawLine(amber, body.MW() - 9.f, yTgt, body.MW() + 9.f, yTgt, 0, 2.f);
+    }
+
+    const float capNorm = (float) std::clamp(mDragging ? mNorm : mValNorm, 0.0, 1.0);
+    const float y = body.B - body.H() * capNorm;
     const IRECT cap(body.MW() - 12.f, y - 5.f, body.MW() + 12.f, y + 5.f);
     g.FillRoundRect(skmint::kAccent, cap, 2.f);
-    g.DrawRoundRect(skmint::kTheme, cap, 2.f, 0, 1.f);
+    g.DrawRoundRect(unlatched ? amber : skmint::kTheme, cap, 2.f, 0, unlatched ? 1.5f : 1.f);
 
     g.FillRoundRect(skmint::kWell, valStrip, 2.f);
-    g.DrawText(IText(12.f, skmint::kTheme, skmint::kFont, EAlign::Center, EVAlign::Middle),
+    g.DrawText(IText(11.5f, unlatched ? amber : skmint::kTheme, skmint::kFontMedium, EAlign::Center, EVAlign::Middle),
                mValueStr.c_str(), valStrip.GetPadded(-1.f));
   }
 
@@ -1229,16 +1302,14 @@ public:
   {
     (void) x; (void) dX; (void) dY; (void) mod;
     if (!mDragging)
-      mDragging = true;   /* RefreshFromHost() reads the cap from P_LEVEL, which the firmware
-                           * applies a block later: don't fight the mouse while it is held */
+      mDragging = true;   /* RefreshFromHost() reads live HUD val, which follows the firmware pass */
     const IRECT body = mRECT.GetReducedFromTop(20.f).GetReducedFromBottom(18.f);
     mNorm = std::clamp((double) ((body.B - y) / body.H()), 0.0, 1.0);
     const int16_t adc = (int16_t) std::lround(mNorm * 1023.0);
-    /* mHw is already the mux address smk_an[] is indexed by — no second permutation. */
+    /* mHw is already the mux address smk_an[] is indexed by — no second permutation.
+     * In synth mode the CFW routes F1..F4 to CUT / RES / FX / MST (global master). */
     sk_host_smk_fader((uint32_t) mHw, adc);
-    /* No master here: on the hardware the four faders are track levels only
-     * (main.c pins master_q12 full — there is no master pot). The master lives
-     * on the top-bar SkMasterFader instead. */
+    sk_host_ui_pump();
     RefreshFromHost();
     SetDirty(false);
   }
@@ -1248,7 +1319,7 @@ public:
   void OnMouseUp(float, float, const IMouseMod&) override
   {
     mDragging = false;
-    if (RefreshFromHost())   /* the firmware's quantised level, now that the mouse let go */
+    if (RefreshFromHost())
       SetDirty(false);
   }
 
@@ -1256,10 +1327,102 @@ private:
   int mVisual = 0;
   int mHw = 1;
   double mNorm = 0.7;
+  double mValNorm = 0.7;
+  double mTargetNorm = 0.7;
   bool mDragging = false;
+  bool mRemote = false;
+  bool mLatched = true;
   std::string mFallbackLabel;
   std::string mLabel;
   std::string mValueStr;
+};
+
+/* Compact clickable mode pill for the desk header (mirrors CFW's HOME mode bar):
+ * PadMode cycles SNAP / PFX / ENG (locked to ORGAN PADS on WHEEL);
+ * FaderMode cycles PICKUP / RAMP / JUMP. */
+class SkModePillControl final : public IControl
+{
+public:
+  enum class Kind { PadMode, FaderMode };
+
+  SkModePillControl(const IRECT& bounds, Kind kind, std::function<void()> onChanged = nullptr)
+  : IControl(bounds)
+  , mKind(kind)
+  , mOnChanged(std::move(onChanged))
+  {
+    RefreshFromHost();
+  }
+
+  bool RefreshFromHost()
+  {
+    std::string next;
+    bool locked = false;
+    if (mKind == Kind::PadMode)
+    {
+      sk_host_ui_t ui {};
+      sk_host_ui_get(&ui);
+      if (std::strcmp(ui.engine_name, "WHEEL") == 0)
+      {
+        next = "ORGAN PADS";
+        locked = true;
+      }
+      else
+      {
+        static const char* kModes[3] = {"PADS: SNAP", "PADS: PFX", "PADS: ENG"};
+        next = kModes[sk_host_pad_mode_get() % 3u];
+      }
+    }
+    else
+    {
+      static const char* kModes[3] = {"FDR: PICKUP", "FDR: RAMP", "FDR: JUMP"};
+      next = kModes[sk_host_fader_mode_get() % 3u];
+    }
+    if (next == mText && locked == mLocked)
+      return false;
+    mText = next;
+    mLocked = locked;
+    return true;
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    const IColor fill = mLocked ? IColor(255, skmint::kAccent.R, skmint::kAccent.G, skmint::kAccent.B)
+                      : mMouseIsOver ? skmint::kRaise
+                      : skmint::kWell;
+    const IColor border = mLocked ? skmint::kAccent
+                        : mMouseIsOver ? skmint::kTheme
+                        : IColor(135, skmint::kTheme.R, skmint::kTheme.G, skmint::kTheme.B);
+    const IColor ink = mLocked ? skmint::InkOn(skmint::kAccent) : skmint::kText;
+    g.FillRoundRect(fill, mRECT, 4.f);
+    g.DrawRoundRect(border, mRECT, 4.f, 0, 1.f);
+    g.DrawText(IText(10.5f, ink, skmint::kFontSemiBold, EAlign::Center, EVAlign::Middle),
+               mText.c_str(), mRECT.GetPadded(-3.f));
+  }
+
+  void OnMouseDown(float, float, const IMouseMod&) override
+  {
+    if (mKind == Kind::PadMode)
+    {
+      if (mLocked)
+        return;
+      sk_host_pad_mode_set((sk_host_pad_mode_get() + 1u) % 3u);
+    }
+    else
+    {
+      sk_host_fader_mode_set((sk_host_fader_mode_get() + 1u) % 3u);
+    }
+    sk_host_ui_pump();
+    RefreshFromHost();
+    if (mOnChanged)
+      mOnChanged();
+    SetDirty(false);
+  }
+
+private:
+  Kind mKind;
+  std::string mText;
+  bool mLocked = false;
+  std::function<void()> mOnChanged;
 };
 
 /* Top-bar master volume. A horizontal fader that drives the firmware's MASTER

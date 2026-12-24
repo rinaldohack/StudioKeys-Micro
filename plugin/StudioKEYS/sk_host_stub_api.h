@@ -55,6 +55,12 @@ int sk_host_pad_level_set(uint32_t pad0_15, int32_t level0_8);
 int sk_host_pad_level_nudge(uint32_t pad0_15, int32_t steps);
 void sk_host_smk_extra(uint32_t down_mask);
 void sk_host_smk_fader(uint32_t idx0_7, int16_t adc0_1023);
+uint32_t sk_host_fader_mode_get(void);
+void sk_host_fader_mode_set(uint32_t mode0_2);
+uint32_t sk_host_pad_mode_get(void);
+void sk_host_pad_mode_set(uint32_t mode0_2);
+int sk_host_fader_hud_get(uint32_t idx0_3, char *lbl, uint32_t lbl_sz,
+                          uint8_t *val, uint8_t *target, uint8_t *latched);
 void sk_host_set_param(uint32_t id, int32_t v);
 int32_t sk_host_get_param(uint32_t id);
 void sk_host_set_gparam(uint32_t id, int32_t v);
