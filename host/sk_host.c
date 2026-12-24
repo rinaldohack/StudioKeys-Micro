@@ -602,6 +602,32 @@ void sk_host_smk_fader(uint32_t idx0_7, int16_t adc0_1023)
     sk_host_smk_an_set(idx0_7, adc0_1023);
 }
 
+uint32_t sk_host_fader_mode_get(void) { return settings_fader_mode % FADER_MODE_COUNT; }
+void sk_host_fader_mode_set(uint32_t mode)
+{
+    settings_fader_mode = (uint8_t)(mode % FADER_MODE_COUNT);
+    favorites.factory[15][22] = settings_fader_mode;
+}
+uint32_t sk_host_pad_mode_get(void) { return smk_pad_mode % PADM_COUNT; }
+void sk_host_pad_mode_set(uint32_t mode) { smk_pad_mode = (uint8_t)(mode % PADM_COUNT); }
+int sk_host_fader_hud_get(uint32_t idx0_3, char *lbl, uint32_t lbl_sz,
+                          uint8_t *val, uint8_t *target, uint8_t *latched)
+{
+    fader_hud_t hud[4];
+    if (idx0_3 >= 4u)
+        return 0;
+    smk_fader_hud(hud);
+    if (lbl && lbl_sz > 0u)
+        snprintf(lbl, lbl_sz, "%s", hud[idx0_3].lbl ? hud[idx0_3].lbl : "");
+    if (val)
+        *val = hud[idx0_3].val;
+    if (target)
+        *target = hud[idx0_3].target;
+    if (latched)
+        *latched = hud[idx0_3].latched;
+    return 1;
+}
+
 /* ------------------------------------------------------------------ undo / redo
  * P18: the companion's UNDO/REDO, the CFW's SAVE-held swap (firmware ui.c undo_swap) applied to
  * the *selected track's sound*: engine, preset, user slot, every parameter a load may change (the

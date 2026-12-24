@@ -230,7 +230,7 @@ static void menu_head(void)
                 T_THEME, T_BG);                                                                /* (as draw_head's) */
     GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
     cv_text(30, HEAD_MY, &AF_M,
-            ui.menu == 2 ? "ABOUT / CREDITS" : ui.menu == MENU_CAL ? lang_str("CALIBRATION") : "MENU", T_TEXT);
+            ui.menu == 2 ? lang_str("ABOUT / CREDITS") : ui.menu == MENU_CAL ? lang_str("CALIBRATION") : "MENU", T_TEXT);
     if (ui.menu >= 2) {                               /* the way back at the right, the REC mark before it (then */
         const char *w = "BACK";                       /* the keycap goes without its word: no room for both) */
         int32_t x = 232 - kh_w(KC_OCTDN, w);
@@ -488,6 +488,7 @@ static void draw_menu(void)
     sig = ui.menu * 7u + ui.menu_sel * 131u + settings.palette * 1009u + settings.lowcut * 7919u + settings_hold * 3511u +
           settings_leds * 6151u + ui_prefs * 4099u + ui_style * 257u + song.sel * 13u +
           favorites.factory[15][27] * 8191u + settings_metro * 12289u + settings_countin * 2053u +
+          settings_fader_mode * 16381u +
           (ui.menu == 2 ? ui.menu_scroll * 48611u : 0u);
     if (!ui.force && sig == ui.menu_sig) {
         if (ui.menu == 1 && mt.pos != pos0) {          /* only the tabs slid: their strip */

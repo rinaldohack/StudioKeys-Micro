@@ -590,7 +590,7 @@ static void eng(uint32_t e) { set_engine_of(TSEL, e); }
  * OP LEVEL pages and the algorithm charts, exist only there: fm4_screen) */
 #define E_FM (SKM_FM4 ? ENGI_DIGITAL : ENGI_FM6)
 
-enum { S_HOME, S_HOME_WHEEL, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NOFILE, S_PRESETS, S_PRESETS_NOFAV, S_USER,
+enum { S_HOME, S_HOME_WHEEL, S_HOME_PFX, S_HOME_ENG, S_HOME_FADER, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NOFILE, S_PRESETS, S_PRESETS_NOFAV, S_USER,
        S_PROJECT, S_TOOLS,
        S_ENV, S_ENVDEST, S_LFO, S_MOD, S_FX, S_SLICER, S_DLY, S_SCL, S_CHORD, S_CHORD_WIDE, S_CHORD_OFF, S_CHORD_KIT, S_ARP, S_VOICE, S_GLOBAL, S_SYSTEM,
        S_EDIT_ANALOG, S_EDIT_DIGITAL, S_OP_ENV, S_EDIT_WHEEL, S_EDIT_SAMPLE, S_EDIT_GRAIN, S_EDIT_PHYS,
@@ -607,7 +607,7 @@ enum { S_HOME, S_HOME_WHEEL, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NO
        S_DIAG,
        S_REMOTE_LIVE, S_REMOTE_MCU, S_REMOTE_MCU_OFF,
        S_MOCK_HOME, S_MOCK_PRESETS, S_MOCK_DIALOG, S_MOCK_MENU, S_COUNT };
-static const char *const S_NAME[] = {"home", "home_wheel", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
+static const char *const S_NAME[] = {"home", "home_wheel", "home_pfx", "home_eng", "home_fader", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "project", "tools",
     "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
     "voice", "global", "system", "edit_analog", SKM_FM4 ? "edit_digital" : "edit_fm6", "op_env", "edit_wheel", "edit_sample",
@@ -671,7 +671,29 @@ static void setup(int s)
     }
     state();
     switch (s) {
-    case S_HOME: song.octave = 2; usb.config = 1; break;
+    case S_HOME: song.octave = 2; usb.config = 1; smk_pad_mode = PADM_SNAP; settings_fader_mode = FADER_MODE_PICKUP; break;
+    case S_HOME_PFX:
+        smk_pad_mode = PADM_PFX;
+        settings_fader_mode = FADER_MODE_RAMP;
+        break;
+    case S_HOME_ENG:
+        eng(5u); go_home(); /* VOICE (FORMANT) */
+        smk_pad_mode = PADM_ENG;
+        settings_fader_mode = FADER_MODE_JUMP;
+        TSEL->p[P_E0] = 64;
+        break;
+    case S_HOME_FADER:
+        smk_pad_mode = PADM_SNAP;
+        settings_fader_mode = FADER_MODE_PICKUP;
+        song.playing = 0;
+        up_store(0, "LEAD"); up_store(1, "BASS");
+        song.playing = 1;
+        TSEL->user = 1;
+        smk_fader_latched[0] = 0; smk_fader_val[0] = 42; smk_fader_tgt[0] = 96; smk_fader_raw[0] = 336;
+        smk_fader_latched[1] = 1; smk_fader_val[1] = 64; smk_fader_tgt[1] = 64; smk_fader_raw[1] = 512;
+        smk_fader_latched[2] = 0; smk_fader_val[2] = 20; smk_fader_tgt[2] = 88; smk_fader_raw[2] = 160;
+        smk_fader_latched[3] = 1; smk_fader_val[3] = 100; smk_fader_tgt[3] = 100; smk_fader_raw[3] = 800;
+        break;
     case S_HOME_WHEEL:                             /* P5g: the WHEEL's own cards (2 2/3', REG, DRV, CHOR) and its
                                                     * pad guide (yellow drawbars, red/amber/green Leslie) */
         eng(ENGI_WHEEL); go_home();

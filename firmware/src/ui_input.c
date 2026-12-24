@@ -258,7 +258,12 @@ static int32_t accel(uint32_t role, int32_t s, int32_t range)
 
 static void rec_tap(void)
 {
-    /* Finalized as Tap Tempo in Commit 3C. */
+    static const char *const PADM_MSG[PADM_COUNT] = {
+        "PADS: SNAP", "PADS: PUNCH FX", "PADS: ENGINE"
+    };
+    smk_pad_mode = (uint8_t)((smk_pad_mode + 1u) % PADM_COUNT);
+    ui_message(PADM_MSG[smk_pad_mode]);
+    ui.force = 1;
 }
 
 /* the OCT- / OCT+ dialog (ui_draw.c draws it); trk: the track or the slot it is about */
@@ -726,29 +731,212 @@ static void smk_ctrl_surface(void)
 static uint8_t smk_ctrl_on(void) { return smk_ctrl; }
 static uint8_t smk_cc_bank(void) { return smk_fbank; }
 
+/* Native cutoff/resonance parameter mapping verified against eng_*.c edit[] tables:
+ *   ANALOG/INFECT (0): CUT = P_E4, RES = P_E5
+ *   SAMPLE        (4): CUT = P_E4, RES = shared SVF (no native res param)
+ *   TRIO          (6): CUT = P_E5, RES = P_E6
+ *   NOISE        (11): CUT = P_E2 (FREQ), RES = P_E3
+ *   WTABLE       (13): CUT = shared SVF (no native cut param in P_E0..11), RES = P_E6
+ *   All others (FM6, PHASE, LOFI, VOICE, WHEEL, GRAIN, PHYS): shared SVF (perf_cut / perf_res). */
+static int smk_native_cut_id(const track_t *t)
+{
+    switch (t->eng_req) {
+    case 0u:  return P_E4;
+    case 4u:  return P_E4;
+    case 6u:  return P_E5;
+    case 11u: return P_E2;
+    default:  return -1;
+    }
+}
+
+static int smk_native_res_id(const track_t *t)
+{
+    switch (t->eng_req) {
+    case 0u:  return P_E5;
+    case 6u:  return P_E6;
+    case 11u: return P_E3;
+    case 13u: return P_E6;
+    default:  return -1;
+    }
+}
+
+static uint32_t smk_isqrt_u32(uint32_t x)
+{
+    uint32_t r = 0u, bit = 1u << 30;
+    while (bit > x)
+        bit >>= 2;
+    while (bit) {
+        if (x >= r + bit) {
+            x -= r + bit;
+            r = (r >> 1) + bit;
+        } else {
+            r >>= 1;
+        }
+        bit >>= 2;
+    }
+    return r;
+}
+
+static uint8_t smk_fader_read(uint32_t i)
+{
+    track_t *t = &trk[0];
+    int id;
+    int32_t v;
+    switch (i) {
+    case 0u:
+        id = smk_native_cut_id(t);
+        v = id >= 0 ? t->p[id] : (int32_t)perf_cut;
+        break;
+    case 1u:
+        id = smk_native_res_id(t);
+        v = id >= 0 ? t->p[id] : (int32_t)perf_res;
+        break;
+    case 2u:
+        v = t->p[P_REV];
+        break;
+    case 3u:
+        if (song.master_q12 == 0u)
+            v = 0;
+        else if (song.master_q12 >= 4096u)
+            v = 127;
+        else
+            v = (int32_t)((smk_isqrt_u32(song.master_q12 << 8) * 127u + 511u) / 1023u);
+        break;
+    default:
+        v = 0;
+        break;
+    }
+    return (uint8_t)clamp(v, 0, 127);
+}
+
+static void smk_fader_write(uint32_t i, uint8_t v)
+{
+    track_t *t = &trk[0];
+    int id;
+    v = (uint8_t)clamp((int32_t)v, 0, 127);
+    switch (i) {
+    case 0u:
+        id = smk_native_cut_id(t);
+        if (id >= 0) {
+            t->p[id] = (int16_t)v;
+        } else {
+            perf_cut = v;
+        }
+        ui.force = 1;
+        break;
+    case 1u:
+        id = smk_native_res_id(t);
+        if (id >= 0) {
+            t->p[id] = (int16_t)v;
+        } else {
+            perf_res = v;
+        }
+        ui.force = 1;
+        break;
+    case 2u:
+        t->p[P_REV] = (int16_t)v;
+        t->p[P_DLY] = (int16_t)((uint32_t)v * 3u / 4u);
+        ui.force = 1;
+        break;
+    case 3u: {
+        uint32_t adc = ((uint32_t)v * 1023u + 63u) / 127u;
+        uint32_t idx = ((uint32_t)v * (MASTER_STEPS - 1u) + 63u) / 127u;
+        MASTER_BYTE = (uint8_t)master_to_stored(idx);
+#if defined(SKM_WEB) || defined(SKM_SMK_PANEL)
+        web_master(adc);
+#endif
+        song.master_q12 = (adc * adc) >> 8;
+        ui.force = 1;
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static void smk_fader_hud(fader_hud_t out[4])
+{
+    static const char *const LBL[4] = {"CUT", "RES", "FX", "MST"};
+    uint32_t i;
+    for (i = 0; i < 4u; i++) {
+        uint8_t cur = smk_fader_read(i);
+        uint8_t phys = smk_fader_raw[i] >= 0
+            ? (uint8_t)clamp((smk_fader_raw[i] * 127 + 511) / 1023, 0, 127)
+            : cur;
+        out[i].lbl = LBL[i];
+        out[i].val = cur;
+        out[i].latched = smk_fader_latched[i];
+        out[i].target = smk_fader_latched[i] ? cur : phys;
+    }
+}
+
 static void smk_faders(void)
 {
-    static int16_t held[4] = {-1, -1, -1, -1};
     static const uint8_t addr[4] = {SMK_FADER1, SMK_FADER2, SMK_FADER3, SMK_FADER4};
-    uint32_t i;
+    uint32_t i, mode = settings_fader_mode % FADER_MODE_COUNT;
     if (smk_ctrl)
         return;
-    /* Single-patch mode: fader 0 controls patch LEVEL (Commit 3C adds TONE & SPACE / ADSR bank toggle). */
     for (i = 0; i < 4u; i++) {
         int raw = smk_an[addr[i]];
-        int d;
+        int32_t phys, prev_phys, cur, gap, diff;
         if (raw < 0)
             continue;
-        if (held[i] < 0) {
-            held[i] = (int16_t)raw;
+        if (raw > 1023)
+            raw = 1023;
+        phys = (raw * 127 + 511) / 1023;
+        cur = (int32_t)smk_fader_read(i);
+        if (smk_fader_raw[i] < 0) {
+            smk_fader_raw[i] = (int16_t)raw;
+            smk_fader_val[i] = (uint8_t)cur;
+            smk_fader_tgt[i] = (uint8_t)phys;
+            diff = phys > cur ? phys - cur : cur - phys;
+            smk_fader_latched[i] = (diff <= 2) ? 1u : 0u;
             continue;
         }
-        d = raw > held[i] ? raw - held[i] : held[i] - raw;
-        if (d < 12)
+        diff = raw > smk_fader_raw[i] ? raw - smk_fader_raw[i] : smk_fader_raw[i] - raw;
+        if (diff < 12)
             continue;
-        held[i] = (int16_t)raw;
-        if (i == 0u)
-            smk_set_raw(&trk[0], P_LEVEL, raw);
+        prev_phys = (smk_fader_raw[i] * 127 + 511) / 1023;
+        smk_fader_raw[i] = (int16_t)raw;
+        smk_fader_tgt[i] = (uint8_t)phys;
+        if (mode == FADER_MODE_JUMP || smk_fader_latched[i]) {
+            smk_fader_latched[i] = 1u;
+            smk_fader_write(i, (uint8_t)phys);
+            smk_fader_val[i] = (uint8_t)phys;
+            smk_fader_tgt[i] = (uint8_t)phys;
+            continue;
+        }
+        gap = phys - cur;
+        if (gap < 0 ? -gap <= 2 : gap <= 2) {
+            smk_fader_latched[i] = 1u;
+            smk_fader_write(i, (uint8_t)phys);
+            smk_fader_val[i] = (uint8_t)phys;
+            smk_fader_tgt[i] = (uint8_t)phys;
+            continue;
+        }
+        if (mode == FADER_MODE_PICKUP) {
+            int crossed = (prev_phys < cur && phys >= cur) || (prev_phys > cur && phys <= cur);
+            if (crossed) {
+                smk_fader_latched[i] = 1u;
+                smk_fader_write(i, (uint8_t)phys);
+                smk_fader_val[i] = (uint8_t)phys;
+                smk_fader_tgt[i] = (uint8_t)phys;
+            }
+        } else {
+            /* FADER_MODE_RAMP: proportional catch-up toward physical fader position. */
+            int32_t step = gap / 4;
+            int32_t next;
+            if (!step)
+                step = gap > 0 ? 1 : -1;
+            next = clamp(cur + step, 0, 127);
+            if ((phys > next ? phys - next : next - phys) <= 2) {
+                next = phys;
+                smk_fader_latched[i] = 1u;
+                smk_fader_tgt[i] = (uint8_t)phys;
+            }
+            smk_fader_write(i, (uint8_t)next);
+            smk_fader_val[i] = (uint8_t)next;
+        }
     }
 }
 
@@ -785,10 +973,13 @@ static void smk_side_buttons(void)
                 smk_fbank ^= 1u;
                 ui_message(smk_fbank ? "FADERS CC 45-48" : "FADERS CC 41-44");
             } else {
-                /* P3: the four physical faders are permanently T1..T4 LEVEL in synth mode; the
-                 * old CUT/RES/ATK/REL bank toggle is retired so the rule cannot be broken. */
-                smk_fader_mode = 0;
-                ui_message("FADERS: T1..T4 LEVEL");
+                static const char *const FM_MSG[FADER_MODE_COUNT] = {
+                    "FADERS: PICKUP", "FADERS: RAMP", "FADERS: JUMP"
+                };
+                settings_fader_mode = (uint8_t)((settings_fader_mode + 1u) % FADER_MODE_COUNT);
+                favorites.factory[15][22] = settings_fader_mode;
+                settings_save();
+                ui_message(FM_MSG[settings_fader_mode]);
             }
             ui.force = 1;
         }
@@ -1560,7 +1751,7 @@ cancel:
 static const uint8_t TM_FAD[TM_FADER] = {SMK_FADER1, SMK_FADER2, SMK_FADER3, SMK_FADER4};
 static const char *const TM_TXT[2][3] = {                 /* EN / ID (MENU > LANG): the instruction, verbatim */
     {"Testing Mode - touch any button, faders,", "keys, or drumpads.", "Restart keyboard to exit."},
-    {"mode testing - tekan tombol, faders, keys,", "atau drumpad yang mana aja.", "restart keyboard buat exit."},
+    {"Mode testing - pencet tombol, fader, key,", "atau pad yang mana aja.", "Restart keyboard buat keluar."},
 };
 static struct {
     uint8_t k_lvl[TM_KEYS];                             /* 0 up, 1 first contact only, 2 down */

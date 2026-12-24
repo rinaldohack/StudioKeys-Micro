@@ -21,7 +21,7 @@
  * ui_message / TSEL / track_desc. */
 
 enum {
-    PAD_NONE, PAD_STEP, PAD_LANE, PAD_HIT, PAD_ACC, PAD_PGDN, PAD_PGUP,
+    PAD_NONE, PAD_LANE, PAD_HIT, PAD_ACC, PAD_PGDN, PAD_PGUP,
     PAD_FX_DIST, PAD_FX_CHOR, PAD_FX_DLY, PAD_FX_REV,
     PAD_WAVE0, PAD_WAVE1, PAD_PARAM0, PAD_PARAM1, PAD_PARAM2,
     PAD_TOGGLE,                  /* param: on / off enum, tap flips it */
@@ -29,7 +29,15 @@ enum {
     PAD_RECALL, PAD_EDITJUMP, PAD_PANIC,
     PAD_QNT, PAD_CHRD, PAD_VOIC,  /* P17: the SCL / CHORD pages' direct picks */
     PAD_DBAR,                    /* P5: a drawbar pair: param = bar (0..8) | up (1) << 4 */
-    PAD_LESLIE, PAD_PERC, PAD_PERCHAR, PAD_PDEC, PAD_CLICK   /* P5: WHEEL's switch half */
+    PAD_LESLIE, PAD_PERC, PAD_PERCHAR, PAD_PDEC, PAD_CLICK,   /* P5: WHEEL's switch half */
+    PAD_SNAP,                    /* PADM_SNAP: instant setlist recall of user slots U01..U08 */
+    PAD_PFX,                     /* PADM_PFX: momentary performance FX (perform.c PF_*) */
+    PAD_SLCR_HOLD,               /* PADM_PFX: momentary slicer gate/stut hold */
+    PAD_SET,                     /* PADM_ENG: discrete direct parameter value (param = id, val = target) */
+    PAD_FLIP,                    /* PADM_ENG: discrete toggle between param min and val */
+    PAD_MONO,                    /* right 4x2: POLY <-> MONO toggle (P_VOICE) */
+    PAD_ARPON,                   /* right 4x2: ARP ON <-> OFF toggle (P_AMODE) */
+    PAD_HOLD                     /* right 4x2: ARP HOLD toggle (P_AHOLD) */
 };
 
 /* the colour language: index into PAD_RGB (R, G, B; pad_rgb_value packs it 0xRRGGBB for the
@@ -51,116 +59,126 @@ typedef struct {
     uint8_t param;               /* act's data: a param id, a lane, an offset */
     const char *abbr;            /* <= 4 chars: the legend cell */
     const char *full;            /* the hint line */
+    uint8_t val;                 /* target value for PAD_SET / PAD_FLIP (0 if omitted) */
 } pad_action_t;
 
-/* Default: loose pages (a page with no map of its own) show the STEP helpers, the FX toggles and the
- * octave pair, so no pad is ever blank. */
-static const pad_action_t PAD_DEF[16] = {
-    {PAD_STEP,  PC_GRN, 0, "ST", "STEP"},  {PAD_STEP,  PC_GRN, 1, "ST", "STEP"},
-    {PAD_STEP,  PC_GRN, 2, "ST", "STEP"},  {PAD_STEP,  PC_GRN, 3, "ST", "STEP"},
-    {PAD_STEP,  PC_GRN, 4, "ST", "STEP"},  {PAD_STEP,  PC_GRN, 5, "ST", "STEP"},
-    {PAD_STEP,  PC_GRN, 6, "ST", "STEP"},  {PAD_STEP,  PC_GRN, 7, "ST", "STEP"},
-    {PAD_FX_DIST, PC_RED, P_DIST, "DST", "DISTORTION"}, {PAD_FX_CHOR, PC_RED, P_CHOR, "CHR", "CHORUS"},
-    {PAD_FX_DLY,  PC_RED, P_DLY, "DLY", "DELAY"},       {PAD_FX_REV, PC_RED, P_REV, "REV", "REVERB"},
-    {PAD_OCTDN,  PC_AMB, 0, "OCT-", "OCTAVE DOWN"},      {PAD_OCTUP, PC_AMB, 0, "OCT+", "OCTAVE UP"},
-    {PAD_FREEZE, PC_BLU, 0, "FRZ", "FREEZE"},            {PAD_PANIC, PC_RED, 0, "PNC", "PANIC"},
-};
-
-/* The four shared track FX toggles, reused by every engine map (P5b): DIST / CHOR / DLY / REV. */
+/* The four shared track FX toggles, reused by dedicated pages and the right 4x2 block. */
 #define FX4 \
     {PAD_FX_DIST, PC_RED, P_DIST, "DST", "DISTORTION"}, {PAD_FX_CHOR, PC_RED, P_CHOR, "CHR", "CHORUS"}, \
     {PAD_FX_DLY, PC_RED, P_DLY, "DLY", "DELAY"}, {PAD_FX_REV, PC_RED, P_REV, "REV", "REVERB"}
 
-/* A pad the engine has no use for: still a cell (the legend never shows a hole), but inert. */
-#define SPARE {PAD_NONE, PC_DIM, 0, "--", "SPARE"}
-/* The tail every engine page shares (P5b): the four FX toggles, then OCT- / OCT+ / FREEZE / PANIC. */
-#define PAD_TAIL \
-    FX4, \
-    {PAD_OCTDN, PC_AMB, 0, "OCT-", "OCTAVE DOWN"}, {PAD_OCTUP, PC_AMB, 0, "OCT+", "OCTAVE UP"}, \
-    {PAD_FREEZE, PC_BLU, 0, "FRZ", "FREEZE"}, {PAD_PANIC, PC_RED, 0, "PNC", "PANIC"}
-
-/* Per-engine maps (P5b). Only the shared FX4 is common; everything else is tailored to the
- * engine's real edit[] params. The layout is 4 + 4 + 4 + 4: the first four are the engine's own
- * shortcuts (cycles / toggles), then the STEP helpers, the four shared FX toggles and the octave pair.
- * PAD_PARAM0..2 / PAD_WAVE0..1 cycle a value; PAD_TOGGLE flips a two-state enum. */
-static const pad_action_t PAD_ANALOG[16] = {
-    {PAD_WAVE0, PC_AMB, P_E0, "WAV", "WAVE CYCLE"}, {PAD_PARAM0, PC_YEL, P_E4, "CUT", "CUTOFF"},
-    {PAD_PARAM1, PC_YEL, P_E5, "RES", "RESONANCE"}, {PAD_PARAM2, PC_YEL, P_E6, "DRV", "DRIVE"},
-    {PAD_PARAM0, PC_YEL, P_E3, "NOI", "NOISE"}, {PAD_PARAM1, PC_YEL, P_E1, "DTN", "DETUNE"},
-    {PAD_PARAM2, PC_YEL, P_E2, "MIX", "MIX"}, {PAD_PARAM0, PC_YEL, P_E7, "KTR", "KEY TRACK"},
-    PAD_TAIL,
+/* Consistent Right 4x2 block shared across all 11 non-Organ engines (pads 5-8 top, 13-16 bottom). */
+static const pad_action_t PAD_RIGHT[8] = {
+    FX4,
+    {PAD_MONO,  PC_RED, P_VOICE, "MON", "POLY / MONO"},
+    {PAD_ARPON, PC_RED, P_AMODE, "ARP", "ARP ON / OFF"},
+    {PAD_HOLD,  PC_RED, P_AHOLD, "HLD", "HOLD / FREEZE"},
+    {PAD_PANIC, PC_RED, 0,       "PNC", "PANIC"},
 };
 
-static const pad_action_t PAD_FM6[16] = {
-    {PAD_PARAM0, PC_GRN, P_E0, "ALG", "ALGORITHM"}, {PAD_PARAM1, PC_YEL, P_E1, "FB", "FEEDBACK"},
-    {PAD_PARAM2, PC_YEL, P_E2, "MLV", "MOD LEVEL"}, {PAD_PARAM0, PC_YEL, P_E3, "MRT", "MOD RATIO"},
-    {PAD_PARAM1, PC_YEL, P_E4, "MEG", "MOD EG"}, {PAD_PARAM2, PC_YEL, P_E5, "VMD", "VIB DEPTH"},
-    {PAD_PARAM0, PC_YEL, P_E6, "DTN", "DETUNE"}, {PAD_FREEZE, PC_BLU, 0, "HLD", "FREEZE ENV"},
-    PAD_TAIL,
+/* PADM_SNAP (0, default): 8 instant setlist patch recall pads mapped to user slots U01..U08. */
+static const pad_action_t PAD_SNAP_L[8] = {
+    {PAD_SNAP, PC_AMB, 0, "S1", "SNAP U01"}, {PAD_SNAP, PC_AMB, 1, "S2", "SNAP U02"},
+    {PAD_SNAP, PC_AMB, 2, "S3", "SNAP U03"}, {PAD_SNAP, PC_AMB, 3, "S4", "SNAP U04"},
+    {PAD_SNAP, PC_AMB, 4, "S5", "SNAP U05"}, {PAD_SNAP, PC_AMB, 5, "S6", "SNAP U06"},
+    {PAD_SNAP, PC_AMB, 6, "S7", "SNAP U07"}, {PAD_SNAP, PC_AMB, 7, "S8", "SNAP U08"},
 };
 
-static const pad_action_t PAD_PHASE[16] = {
-    {PAD_WAVE0, PC_AMB, P_E0, "WAV", "WAVE CYCLE"}, {PAD_WAVE1, PC_AMB, P_E1, "WV2", "WAVE 2 CYCLE"},
-    {PAD_PARAM0, PC_YEL, P_E2, "DCW", "DCW DEPTH"}, {PAD_PARAM1, PC_YEL, P_E3, "ENV", "ENV AMOUNT"},
-    {PAD_PARAM2, PC_YEL, P_E4, "DTN", "DETUNE"}, {PAD_PARAM0, PC_YEL, P_E5, "LIN", "LINE / RING"},
-    {PAD_TOGGLE, PC_RED, P_E6, "SUB", "SUB OSC"}, SPARE,
-    PAD_TAIL,
+/* PADM_PFX (1): 8 momentary performance FX wired to perform.c / slicer so keys stay playable. */
+static const pad_action_t PAD_PFX_L[8] = {
+    {PAD_PFX,       PC_BLU, PF_R8,   "1/8",  "REPEAT 1/8"},
+    {PAD_PFX,       PC_BLU, PF_R16,  "1/16", "REPEAT 1/16"},
+    {PAD_PFX,       PC_BLU, PF_REV,  "REV",  "REVERSE"},
+    {PAD_PFX,       PC_BLU, PF_TAPE, "STOP", "TAPE STOP"},
+    {PAD_PFX,       PC_BLU, PF_FRZ,  "FRZ",  "FREEZE"},
+    {PAD_PFX,       PC_BLU, PF_OUP,  "+OCT", "OCT UP"},
+    {PAD_PFX,       PC_BLU, PF_ODN,  "-OCT", "OCT DN"},
+    {PAD_SLCR_HOLD, PC_BLU, 0,       "SLCR", "SLICER HOLD"},
 };
 
-static const pad_action_t PAD_LOFI[16] = {
-    {PAD_WAVE0, PC_AMB, P_E0, "CHP", "CHIP CYCLE"}, {PAD_WAVE1, PC_AMB, P_E1, "WAV", "WAVE CYCLE"},
-    {PAD_PARAM0, PC_YEL, P_E2, "DUT", "DUTY / WRAM"}, {PAD_PARAM1, PC_YEL, P_E3, "CRS", "CRUSH"},
-    {PAD_PARAM2, PC_YEL, P_E4, "SWP", "SWEEP"}, {PAD_PARAM0, PC_YEL, P_E5, "VIB", "VIBRATO"},
-    {PAD_PARAM1, PC_YEL, P_E6, "ARP", "ARP CYCLE"}, {PAD_PARAM2, PC_YEL, P_E7, "TNE", "TONE"},
-    PAD_TAIL,
+/* PADM_ENG (2): engine-native discrete switches (Left 4x2: 0..3 top, 4..7 bottom). */
+static const pad_action_t PAD_ENG_DEF[8] = {
+    {PAD_NONE, PC_DIM, 0, "--", "SPARE"}, {PAD_NONE, PC_DIM, 0, "--", "SPARE"},
+    {PAD_NONE, PC_DIM, 0, "--", "SPARE"}, {PAD_NONE, PC_DIM, 0, "--", "SPARE"},
+    {PAD_NONE, PC_DIM, 0, "--", "SPARE"}, {PAD_NONE, PC_DIM, 0, "--", "SPARE"},
+    {PAD_NONE, PC_DIM, 0, "--", "SPARE"}, {PAD_NONE, PC_DIM, 0, "--", "SPARE"},
 };
 
-static const pad_action_t PAD_SAMPLE[16] = {
-    {PAD_WAVE0, PC_AMB, P_E0, "SET", "SAMPLE SET"}, {PAD_PARAM0, PC_YEL, P_E1, "TUN", "TUNE"},
-    {PAD_PARAM1, PC_YEL, P_E2, "BIT", "BITS"}, {PAD_TOGGLE, PC_RED, P_E3, "LP", "LOOP"},
-    {PAD_PARAM2, PC_YEL, P_E4, "CUT", "TONE / CUT"}, {PAD_PARAM0, PC_YEL, P_E6, "DRV", "DRIVE"},
-    SPARE, SPARE,
-    PAD_TAIL,
+static const pad_action_t PAD_ENG_ANALOG[8] = {
+    {PAD_SET, PC_GRN, P_E0, "SAW",  "WAVE SAW",  0}, {PAD_SET, PC_GRN, P_E0, "SQR",  "WAVE SQR",  1},
+    {PAD_SET, PC_GRN, P_E0, "TRI",  "WAVE TRI",  2}, {PAD_SET, PC_GRN, P_E0, "SUP",  "WAVE SUP",  5},
+    {PAD_SET, PC_GRN, P_E0, "PWM",  "WAVE PWM",  4}, {PAD_SET, PC_GRN, P_E0, "SYNC", "WAVE SYNC", 6},
+    {PAD_SET, PC_GRN, P_E0, "RING", "WAVE RING", 7}, {PAD_SET, PC_GRN, P_E0, "HYPE", "WAVE HYPE", 8},
 };
 
-static const pad_action_t PAD_VOICE[16] = {
-    {PAD_PARAM0, PC_YEL, P_E0, "VW1", "VOWEL 1"}, {PAD_PARAM1, PC_YEL, P_E1, "VW2", "VOWEL 2"},
-    {PAD_PARAM2, PC_YEL, P_E2, "TLK", "TALK / MORPH"}, {PAD_PARAM0, PC_YEL, P_E3, "SFT", "SHIFT"},
-    {PAD_PARAM1, PC_YEL, P_E4, "BUZ", "BUZZ"}, {PAD_PARAM2, PC_YEL, P_E5, "BRH", "BREATH"},
-    {PAD_PARAM0, PC_YEL, P_E6, "Q", "RESONANCE"}, {PAD_PARAM1, PC_YEL, P_E7, "RND", "RANDOMIZE"},
-    PAD_TAIL,
+static const pad_action_t PAD_ENG_FM6[8] = {
+    {PAD_SET, PC_GRN, P_E0, "A1",  "ALG 1",       1}, {PAD_SET, PC_GRN, P_E0, "A5",  "ALG 5",       5},
+    {PAD_SET, PC_GRN, P_E0, "A16", "ALG 16",     16}, {PAD_SET, PC_GRN, P_E0, "A32", "ALG 32",     32},
+    {PAD_SET, PC_AMB, P_E7, "EP",  "SLOT TINE",   0}, {PAD_SET, PC_AMB, P_E7, "BEL", "SLOT BELL",   1},
+    {PAD_SET, PC_AMB, P_E7, "BAS", "SLOT BASS",   2}, {PAD_SET, PC_AMB, P_E7, "BRS", "SLOT BRASS",  3},
 };
 
-static const pad_action_t PAD_TRIO[16] = {
-    {PAD_WAVE0, PC_AMB, P_E0, "WAV", "WAVE CYCLE"}, {PAD_PARAM0, PC_YEL, P_E1, "I2", "INT2 NUDGE"},
-    {PAD_PARAM1, PC_YEL, P_E2, "I3", "INT3 NUDGE"}, {PAD_PARAM2, PC_YEL, P_E3, "DTN", "DETUNE"},
-    {PAD_PARAM0, PC_YEL, P_E4, "MOD", "MODE CYCLE"}, {PAD_PARAM1, PC_YEL, P_E5, "CUT", "CUTOFF"},
-    {PAD_PARAM2, PC_YEL, P_E6, "RES", "RESONANCE"}, {PAD_PARAM0, PC_YEL, P_E7, "PW", "PULSE WIDTH"},
-    PAD_TAIL,
+static const pad_action_t PAD_ENG_PHASE[8] = {
+    {PAD_SET,  PC_GRN, P_E0, "SAW", "WAVE SAW",  0}, {PAD_SET,  PC_GRN, P_E0, "SQR", "WAVE SQR",  1},
+    {PAD_SET,  PC_GRN, P_E0, "DSI", "WAVE DSIN", 3}, {PAD_SET,  PC_GRN, P_E0, "RSW", "WAVE RSAW", 5},
+    {PAD_SET,  PC_AMB, P_E1, "W2-", "WAVE2 OFF", 0}, {PAD_SET,  PC_AMB, P_E1, "W2S", "WAVE2 SAW", 1},
+    {PAD_FLIP, PC_RED, P_E5, "RNG", "RING MOD",  1}, {PAD_FLIP, PC_RED, P_E6, "SUB", "SUB OSC",  80},
 };
 
-static const pad_action_t PAD_GRAIN[16] = {
-    {PAD_WAVE0, PC_AMB, P_E0, "SRC", "SOURCE BANK"}, {PAD_PARAM0, PC_YEL, P_E1, "POS", "POSITION"},
-    {PAD_PARAM1, PC_YEL, P_E2, "SIZ", "GRAIN SIZE"}, {PAD_PARAM2, PC_YEL, P_E3, "DNS", "DENSITY"},
-    {PAD_PARAM0, PC_YEL, P_E4, "PIT", "PITCH"}, {PAD_PARAM1, PC_YEL, P_E5, "SPR", "SPRAY"},
-    {PAD_PARAM2, PC_YEL, P_E6, "RND", "RANDOMIZE"}, {PAD_PARAM0, PC_YEL, P_E7, "TNE", "TONE"},
-    PAD_TAIL,
+static const pad_action_t PAD_ENG_LOFI[8] = {
+    {PAD_SET,    PC_GRN, P_E0, "4B",  "CHIP 4BIT", 0}, {PAD_SET,    PC_GRN, P_E0, "8B",  "CHIP 8BIT", 2},
+    {PAD_SET,    PC_GRN, P_E0, "1B",  "CHIP 1BIT", 3}, {PAD_SET,    PC_GRN, P_E0, "STP", "CHIP STEP", 4},
+    {PAD_SET,    PC_AMB, P_E1, "PLS", "WAVE PLS",  0}, {PAD_SET,    PC_AMB, P_E1, "TRI", "WAVE TRI",  1},
+    {PAD_SET,    PC_AMB, P_E1, "SAW", "WAVE SAW",  2}, {PAD_PARAM0, PC_BLU, P_E6, "ARP", "CHIP ARP",  0},
 };
 
-static const pad_action_t PAD_PHYS[16] = {
-    {PAD_WAVE0, PC_AMB, P_E0, "MDL", "MODEL CYCLE"}, {PAD_PARAM0, PC_YEL, P_E1, "STR", "STRUCTURE"},
-    {PAD_PARAM1, PC_YEL, P_E2, "BRT", "BRIGHTNESS"}, {PAD_PARAM2, PC_YEL, P_E3, "DMP", "DAMPING"},
-    {PAD_PARAM0, PC_YEL, P_E4, "POS", "STRIKE POS"}, {PAD_PARAM1, PC_YEL, P_E5, "ACC", "ACCENT"},
-    {PAD_PARAM2, PC_YEL, P_E6, "BOW", "BOW / SUSTAIN"}, {PAD_PARAM0, PC_YEL, P_E7, "EXC", "EXCITER"},
-    PAD_TAIL,
+static const pad_action_t PAD_ENG_SAMPLE[8] = {
+    {PAD_SET,  PC_GRN, P_E0, "STR", "SET STRINGS", 5}, {PAD_SET,  PC_GRN, P_E0, "FLT", "SET FLUTE",   2},
+    {PAD_SET,  PC_GRN, P_E0, "SAX", "SET SAX",     3}, {PAD_SET,  PC_GRN, P_E0, "HRN", "SET HORN",    6},
+    {PAD_SET,  PC_AMB, P_E0, "U1",  "USER SMP 1",  7}, {PAD_SET,  PC_AMB, P_E0, "U2",  "USER SMP 2",  8},
+    {PAD_FLIP, PC_RED, P_E3, "LP",  "LOOP TOGGLE", 1}, {PAD_FLIP, PC_RED, P_E2, "BIT", "BITS CRUSH", 48},
 };
 
-static const pad_action_t PAD_NOISE[16] = {
-    {PAD_WAVE0, PC_AMB, P_E0, "MOD", "MODE CYCLE"}, {PAD_PARAM0, PC_YEL, P_E1, "CLR", "COLOUR"},
-    {PAD_PARAM1, PC_YEL, P_E2, "FRQ", "FREQUENCY"}, {PAD_PARAM2, PC_YEL, P_E3, "RES", "RESONANCE"},
-    {PAD_PARAM0, PC_YEL, P_E4, "TRK", "KEY TRACK"}, {PAD_PARAM1, PC_YEL, P_E5, "DNS", "LFSR / DENSITY"},
-    {PAD_PARAM2, PC_YEL, P_E6, "DFT", "DRIFT"}, {PAD_PARAM0, PC_YEL, P_E7, "CRS", "CLOCK / CRUSH"},
-    PAD_TAIL,
+static const pad_action_t PAD_ENG_VOICE[8] = {
+    {PAD_SET, PC_GRN, P_E0, "A",  "VOWEL A",   0}, {PAD_SET, PC_GRN, P_E0, "E",  "VOWEL E",  32},
+    {PAD_SET, PC_GRN, P_E0, "I",  "VOWEL I",  64}, {PAD_SET, PC_GRN, P_E0, "O",  "VOWEL O",  95},
+    {PAD_SET, PC_GRN, P_E0, "U",  "VOWEL U", 127}, {PAD_SET, PC_AMB, P_E0, "AE", "VOWEL AE", 16},
+    {PAD_SET, PC_AMB, P_E0, "EI", "VOWEL EI", 48}, {PAD_SET, PC_AMB, P_E0, "OU", "VOWEL OU",111},
+};
+
+static const pad_action_t PAD_ENG_TRIO[8] = {
+    {PAD_SET, PC_GRN, P_E4, "LP",  "MODE LP",    0}, {PAD_SET, PC_GRN, P_E4, "BP",  "MODE BP",    1},
+    {PAD_SET, PC_GRN, P_E4, "HP",  "MODE HP",    2}, {PAD_SET, PC_GRN, P_E4, "NOT", "MODE NOTCH", 3},
+    {PAD_SET, PC_AMB, P_E0, "SAW", "WAVE SAW3",  0}, {PAD_SET, PC_AMB, P_E0, "PLS", "WAVE PLS3",  1},
+    {PAD_SET, PC_AMB, P_E0, "TRI", "WAVE TRI3",  4}, {PAD_SET, PC_AMB, P_E0, "P+N", "WAVE P+N",   7},
+};
+
+static const pad_action_t PAD_ENG_GRAIN[8] = {
+    {PAD_SET, PC_GRN, P_E0, "STR", "SRC STRINGS", 5}, {PAD_SET, PC_GRN, P_E0, "FLT", "SRC FLUTE",   2},
+    {PAD_SET, PC_GRN, P_E0, "SAX", "SRC SAX",     3}, {PAD_SET, PC_GRN, P_E0, "HRN", "SRC HORN",    6},
+    {PAD_SET, PC_AMB, P_E1, "P0",  "POS 0%",      0}, {PAD_SET, PC_AMB, P_E1, "P33", "POS 33%",    42},
+    {PAD_SET, PC_AMB, P_E1, "P66", "POS 66%",    85}, {PAD_SET, PC_AMB, P_E1, "P99", "POS 99%",   127},
+};
+
+static const pad_action_t PAD_ENG_PHYS[8] = {
+    {PAD_SET,  PC_GRN, P_E0,    "MDL", "MODEL MODAL",   0}, {PAD_SET,  PC_GRN, P_E0, "STR", "MODEL STRING", 1},
+    {PAD_SET,  PC_GRN, P_E0,    "MEM", "MODEL MEMB",    2}, {PAD_SET,  PC_GRN, P_E0, "SYM", "MODEL SYMP",   3},
+    {PAD_FLIP, PC_RED, P_VOICE, "UNI", "UNISON TOGGLE", V_UNISON}, {PAD_FLIP, PC_RED, P_E6, "BOW", "BOW SUSTAIN", 96},
+    {PAD_FLIP, PC_RED, P_E7,    "EXC", "EXCITER",      96}, {PAD_FLIP, PC_RED, P_E2, "BRI", "BRIGHTNESS", 120},
+};
+
+static const pad_action_t PAD_ENG_NOISE[8] = {
+    {PAD_SET, PC_GRN, P_E0, "ANL", "MODE ANLG", 0}, {PAD_SET, PC_GRN, P_E0, "DST", "MODE DUST", 1},
+    {PAD_SET, PC_GRN, P_E0, "LFS", "MODE LFSR", 2}, {PAD_SET, PC_GRN, P_E0, "MTA", "MODE META", 3},
+    {PAD_SET, PC_AMB, P_E5, "L23", "REG L23",   0}, {PAD_SET, PC_AMB, P_E5, "L15", "REG L15",  48},
+    {PAD_SET, PC_AMB, P_E5, "L9",  "REG L9",   96}, {PAD_SET, PC_AMB, P_E5, "L7",  "REG L7",  112},
+};
+
+static const pad_action_t PAD_ENG_WT[8] = {
+    {PAD_SET,  PC_GRN, P_E11, "LP",  "FILT LP",    0}, {PAD_SET,  PC_GRN, P_E11, "BP",  "FILT BP",    1},
+    {PAD_SET,  PC_GRN, P_E11, "HP",  "FILT HP",    2}, {PAD_SET,  PC_GRN, P_E11, "NTC", "FILT NOTCH", 3},
+    {PAD_FLIP, PC_RED, P_E1,  "UNI", "UNISON 4",   4}, {PAD_FLIP, PC_RED, P_E4,  "SUB", "SUB OSC",  100},
+    {PAD_FLIP, PC_RED, P_E10, "WRP", "WARP FOLD",  5}, {PAD_FLIP, PC_RED, P_E7,  "E>F", "ENV->FLT",  96},
 };
 
 /* WHEEL (organ), P5: all nine drawbars live on 5 knobs (K1..K5 on SOUND) *and* four pad pairs — pad
@@ -261,41 +279,73 @@ static const pad_action_t PAD_ARP[16] = {
     {PAD_TOGGLE, PC_RED, P_AHOLD, "HOLD", "ARP HOLD"}, {PAD_PANIC, PC_RED, 0, "PNC", "PANIC"},
 };
 
-/* a page's map: the engine's tailored map, then PAD_DEF (P5b) */
-static const pad_action_t *pad_engine_map(const engine_t *e)
+/* Left 4x2 discrete engine-native switch bank for PADM_ENG. */
+static const pad_action_t *pad_eng_left(const engine_t *e)
 {
-    if (e == &ENG_ANALOG)  return PAD_ANALOG;
-    if (e == &ENG_PHASE)   return PAD_PHASE;
-    if (e == &ENG_LOFI)    return PAD_LOFI;
-    if (e == &ENG_SAMPLE)  return PAD_SAMPLE;
-    if (e == &ENG_FORMANT) return PAD_VOICE;
-    if (e == &ENG_TRIO)    return PAD_TRIO;
-    if (e == &ENG_GRAIN)   return PAD_GRAIN;
-    if (e == &ENG_PHYS)    return PAD_PHYS;
-    if (e == &ENG_NOISE)   return PAD_NOISE;
-    if (e == &ENG_WHEEL)   return PAD_WHEEL;
-    if (e == &ENG_FM6)     return PAD_FM6;
-    return PAD_DEF;
+#if SKM_INFECT
+    if (e == &ENG_INFECT)  return PAD_ENG_ANALOG;
+#else
+    if (e == &ENG_ANALOG)  return PAD_ENG_ANALOG;
+#endif
+    if (e == &ENG_PHASE)   return PAD_ENG_PHASE;
+    if (e == &ENG_LOFI)    return PAD_ENG_LOFI;
+    if (e == &ENG_SAMPLE)  return PAD_ENG_SAMPLE;
+    if (e == &ENG_FORMANT) return PAD_ENG_VOICE;
+    if (e == &ENG_TRIO)    return PAD_ENG_TRIO;
+    if (e == &ENG_GRAIN)   return PAD_ENG_GRAIN;
+    if (e == &ENG_PHYS)    return PAD_ENG_PHYS;
+    if (e == &ENG_NOISE)   return PAD_ENG_NOISE;
+    if (e == &ENG_FM6)     return PAD_ENG_FM6;
+    if (e == &ENG_WT)      return PAD_ENG_WT;
+    return PAD_ENG_DEF;
 }
 
-/* The engine's own map is the fallback for a page with no tailored map, so the legend is never blank. */
-static const pad_action_t *pad_map(void)
+/* Momentary PFX / slicer hold state (tracks only what the pads themselves engaged). */
+static uint32_t pad_pfx_held;
+static uint8_t pad_slcr_active;
+static int16_t pad_slcr_prev;
+static uint8_t pad_last_arp = 1u;   /* remembered non-zero arp mode for PAD_ARPON */
+
+static void pad_pfx_release_all(void)
 {
-    const engine_t *e = ENGINES[TSEL->eng_req % NENGINES];
-    if (!ui.home && cur_page()->graph == GR_ARP)      /* P17: the arp's modes, rate, octave, gate, hold */
-        return PAD_ARP;
-    if (!ui.home && cur_page()->graph == GR_SCALE)    /* P17: root / scale / transpose + the key lock */
-        return PAD_SCL;
-    if (!ui.home && cur_page()->graph == GR_CHORD)    /* P17: chord type + the five voicings */
-        return PAD_CHORD;
-    return pad_engine_map(e);
+    uint32_t e;
+    if (pad_pfx_held) {
+        for (e = 0; e < PF_M1; e++)
+            if ((pad_pfx_held >> e) & 1u)
+                perf_press(e, 0);
+        pad_pfx_held = 0;
+    }
+    if (pad_slcr_active) {
+        TSEL->p[P_SLCR] = pad_slcr_prev;
+        pad_slcr_active = 0;
+        ui.force = 1;
+    }
 }
 
 static const pad_action_t *pad_get(uint32_t pad)
 {
+    const engine_t *e = ENGINES[TSEL->eng_req % NENGINES];
+    uint32_t p = pad & 15u;
     if (!ui.home && cur_page()->graph == GR_PERF)   /* P5d: the recall surface builds its pad on demand */
-        return perf_pad(pad & 15u);
-    return &pad_map()[pad & 15u];
+        return perf_pad(p);
+    if (!ui.home && cur_page()->graph == GR_ARP)    /* P17: the arp's modes, rate, octave, gate, hold */
+        return &PAD_ARP[p];
+    if (!ui.home && cur_page()->graph == GR_SCALE)  /* P17: root / scale / transpose + the key lock */
+        return &PAD_SCL[p];
+    if (!ui.home && cur_page()->graph == GR_CHORD)  /* P17: chord type + the five voicings */
+        return &PAD_CHORD[p];
+    if (e == &ENG_WHEEL)                            /* P5: Organ keeps its dedicated drawbar / Leslie map */
+        return &PAD_WHEEL[p];
+    {   /* All 11 non-Organ engines: symmetric Left 4x2 (smk_pad_mode) + Right 4x2 (FX / performance). */
+        uint32_t idx = ((p >> 3) << 2) | (p & 3u);
+        if ((p & 7u) >= 4u)
+            return &PAD_RIGHT[idx];
+        switch (smk_pad_mode % PADM_COUNT) {
+        case PADM_PFX: return &PAD_PFX_L[idx];
+        case PADM_ENG: return &pad_eng_left(e)[idx];
+        default:       return &PAD_SNAP_L[idx];
+        }
+    }
 }
 
 /* P5e: a drawbar pad is a virtual drawbar. The pad's value is its bar's level 0..8, so the same
@@ -322,10 +372,27 @@ static int pad_active(const pad_action_t *a)
         return t->p[a->param] > 0;
     case PAD_LANE:
     case PAD_HIT:
-    case PAD_STEP:
         return 0;
     case PAD_TOGGLE:
         return t->p[a->param] != 0;
+    case PAD_MONO:
+        return t->p[P_VOICE] == V_MONO || t->p[P_VOICE] == V_LEGATO;
+    case PAD_ARPON:
+        return t->p[P_AMODE] != 0;
+    case PAD_HOLD:
+        return t->p[P_AHOLD] != 0;
+    case PAD_SET:
+        return t->p[a->param] == (int16_t)a->val;
+    case PAD_FLIP: {
+        const param_desc_t *d = track_desc(t, a->param);
+        return t->p[a->param] != d->min;
+    }
+    case PAD_SNAP:
+        return t->user == a->param + 1u;
+    case PAD_PFX:
+        return !perf_kill && (((perf_held | perf_latched | perf_act) >> a->param) & 1u);
+    case PAD_SLCR_HOLD:
+        return pad_slcr_active != 0;
     case PAD_FREEZE:
         return 0;
     case PAD_QNT:                                    /* P17: the key lock picked outright */
@@ -373,7 +440,8 @@ static int pad_is_switch(uint8_t act)
     switch (act) {
     case PAD_FX_DIST: case PAD_FX_CHOR: case PAD_FX_DLY: case PAD_FX_REV:
     case PAD_PERC: case PAD_CLICK:
-    case PAD_TOGGLE:
+    case PAD_TOGGLE: case PAD_FLIP:
+    case PAD_MONO: case PAD_ARPON: case PAD_HOLD:
         return 1;
     default:
         return 0;
@@ -386,6 +454,18 @@ static uint32_t pad_colour(const pad_action_t *a)
 {
     if (a->act == PAD_NONE)
         return PC_OFF;
+    if (a->act == PAD_SNAP) {                      /* PADM_SNAP: dim if empty, amber if populated, green if active */
+        if (!up_used(a->param))
+            return PC_DIM;
+        return TSEL->user == a->param + 1u ? PC_GRN : PC_AMB;
+    }
+    if (a->act == PAD_PFX) {                       /* PADM_PFX: off if tempo too slow, green while held/active, blue ready */
+        if (!((perf_avail() >> a->param) & 1u))
+            return PC_DIM;
+        return pad_active(a) ? PC_GRN : PC_BLU;
+    }
+    if (a->act == PAD_SLCR_HOLD)
+        return pad_slcr_active ? PC_GRN : PC_BLU;
     if (a->act == PAD_RECALL) {                    /* P5d: empty dark, stored red, this track's green, armed blinks */
         if (pad_arm_slot == a->param)
             return ((fm1_ms / 250u) & 1u) ? PC_GRN : PC_OFF;
@@ -423,9 +503,9 @@ static char pad_sub_buf[16];
 static const char *pad_sub_label(uint32_t pad)
 {
     const pad_action_t *a = pad_get(pad);
-    if (a->act != PAD_RECALL)
+    if (a->act != PAD_RECALL && a->act != PAD_SNAP)
         return "";
-    if (pad_arm_slot == a->param)
+    if (a->act == PAD_RECALL && pad_arm_slot == a->param)
         return "HOLD TO SAVE";
     if (!up_used((uint32_t)a->param))
         return "EMPTY";
@@ -630,12 +710,70 @@ static void pad_do(const pad_action_t *a)
 {
     uint32_t pad = pad_do_idx;
     switch (a->act) {
-    case PAD_STEP:
     case PAD_LANE:
         break;
     case PAD_HIT:
         pad_strike(pad, TSEL, a->param);
         break;
+    case PAD_SNAP: {
+        char l[5];
+        uint32_t slot = a->param;
+        up_slot_label(l, slot);
+        if (!up_used(slot)) {
+            ui_say(l, " EMPTY");
+            ui.force = 1;
+            break;
+        }
+        patch_kill_now(TSEL);
+        if (up_load(slot))
+            ui_say(l, " EMPTY");
+        else
+            ui_say("SNAP ", l);
+        ui.force = 1;
+        break;
+    }
+    case PAD_MONO: {
+        int32_t mono = TSEL->p[P_VOICE] == V_MONO || TSEL->p[P_VOICE] == V_LEGATO;
+        pad_param_write(P_VOICE, mono ? V_POLY : V_MONO);
+        ui_message(mono ? "POLY" : "MONO");
+        ui.force = 1;
+        break;
+    }
+    case PAD_ARPON: {
+        if (TSEL->p[P_AMODE] != 0) {
+            pad_last_arp = (uint8_t)clamp(TSEL->p[P_AMODE], 1, 6);
+            pad_param_write(P_AMODE, 0);
+            ui_message("ARP OFF");
+        } else {
+            pad_param_write(P_AMODE, pad_last_arp ? pad_last_arp : 1);
+            ui_message("ARP ON");
+        }
+        ui.force = 1;
+        break;
+    }
+    case PAD_HOLD: {
+        int32_t on = TSEL->p[P_AHOLD] != 0 ? 0 : 1;
+        pad_param_write(P_AHOLD, on);
+        ui_message(on ? "HOLD ON" : "HOLD OFF");
+        ui.force = 1;
+        break;
+    }
+    case PAD_SET:
+        pad_param_write(a->param, (int32_t)a->val);
+        ui_message(a->full);
+        ui.force = 1;
+        break;
+    case PAD_FLIP: {
+        const param_desc_t *d = track_desc(TSEL, a->param);
+        int32_t on = TSEL->p[a->param] != d->min;
+        pad_param_write(a->param, on ? d->min : (int32_t)a->val);
+        ui_message(on ? "OFF" : a->full);
+        ui.force = 1;
+        break;
+    }
+    case PAD_PFX:
+    case PAD_SLCR_HOLD:
+        break;                                   /* momentary: handled on press & release in smk_pads_run */
     case PAD_FX_DIST: case PAD_FX_CHOR: case PAD_FX_DLY: case PAD_FX_REV: {
         int32_t on = TSEL->p[a->param] > 0 ? 0 : 64;
         pad_param_write(a->param, on);
@@ -761,6 +899,12 @@ static void smk_pads_run(void)
     static uint32_t pad_t0[16];                     /* P5d: press time | 1 (the recall pads act on release) */
     uint32_t rel = 0, ed = smk_pad_edges(&rel), i;
     int perf = !ui.home && cur_page()->graph == GR_PERF;
+    int pfx_ok = !ui.game && !ui.menu && !ui.confirm && !name_on() && !smk_remote &&
+                 smk_pad_mode == PADM_PFX && ENGINES[TSEL->eng_req % NENGINES] != &ENG_WHEEL &&
+                 (ui.home || (cur_page()->graph != GR_PERF && cur_page()->graph != GR_ARP &&
+                              cur_page()->graph != GR_SCALE && cur_page()->graph != GR_CHORD));
+    if (!pfx_ok)
+        pad_pfx_release_all();
     if (ui.game) {                                  /* P19/P20: the pads belong to the game */
         for (i = 0; i < 16u; i++)
             if ((ed >> i) & 1u)
@@ -799,6 +943,37 @@ static void smk_pads_run(void)
                     pad_perf_save((uint32_t)a->param);
                 else
                     pad_perf_recall((uint32_t)a->param);
+            }
+            continue;
+        }
+        if (a->act == PAD_PFX) {                     /* PADM_PFX: momentary performance FX */
+            if ((ed >> i) & 1u) {
+                pad_pfx_held |= PF_BIT(a->param);
+                perf_press(a->param, 1);
+                ui_message(a->full);
+                ui.force = 1;
+            }
+            if ((rel >> i) & 1u) {
+                pad_pfx_held &= ~PF_BIT(a->param);
+                perf_press(a->param, 0);
+                ui.force = 1;
+            }
+            continue;
+        }
+        if (a->act == PAD_SLCR_HOLD) {               /* PADM_PFX: momentary slicer hold */
+            if ((ed >> i) & 1u) {
+                if (!pad_slcr_active) {
+                    pad_slcr_prev = TSEL->p[P_SLCR];
+                    pad_slcr_active = 1;
+                }
+                TSEL->p[P_SLCR] = (int16_t)(pad_slcr_prev == SL_GATE ? SL_STUT : SL_GATE);
+                ui_message(a->full);
+                ui.force = 1;
+            }
+            if ((rel >> i) & 1u && pad_slcr_active) {
+                TSEL->p[P_SLCR] = pad_slcr_prev;
+                pad_slcr_active = 0;
+                ui.force = 1;
             }
             continue;
         }
@@ -910,7 +1085,7 @@ static void smk_pads_guide(int32_t y, uint32_t h)
         ink = (lit && lum > 96) ? (mono ? ux.bg : T_BG) : T_TEXT;
         GFX_HOOK_ALIGN(x, yy, x + (int32_t)cw, yy + (int32_t)ch, AL_HV, "pad guide cell");
         cv_rrect(x, yy, (int32_t)cw, (int32_t)ch, 2, fill, T_SURF);
-        cv_text_in(x, yy, (int32_t)cw, &AF_XS, a->abbr, ink, fill);
+        cv_text_in(x, yy - 1, (int32_t)cw, &AF_XS, a->abbr, ink, fill);
     }
     cv_blit(0, (uint32_t)y);
 }

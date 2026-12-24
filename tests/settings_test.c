@@ -105,6 +105,24 @@ int main(void)
         settings_metro = settings_countin = 0;
         p = original; assert(settings_import(&p, sizeof p) == 1);
     }
+    {   /* FADER MODE rides in factory[15][22]; 0 in older records = PICKUP, 1 = RAMP, 2 = JUMP */
+        uint32_t m;
+        p = original;
+        p.favorites.factory[15][22] = 0;
+        p.favorites.factory[15][23] = 2;                /* remote mode neighbor stays intact */
+        assert(settings_import(&p, sizeof p) == 1 && settings_fader_mode == 0u && favorites.factory[15][23] == 2u);
+        for (m = 0; m < 3u; m++) {
+            settings_fader_mode = (uint8_t)m;
+            settings_export(&p);
+            assert(p.favorites.factory[15][22] == m && p.favorites.factory[15][23] == 2u);
+            settings_fader_mode = 0u;
+            assert(settings_import(&p, sizeof p) == 1 && settings_fader_mode == m && favorites.factory[15][23] == 2u);
+        }
+        p.favorites.factory[15][22] = 0xFF;             /* corrupt byte clamps % 3 */
+        assert(settings_import(&p, sizeof p) == 1 && settings_fader_mode == (0xFFu % 3u));
+        settings_fader_mode = 0u;
+        p = original; assert(settings_import(&p, sizeof p) == 1);
+    }
     settings.lowcut = 0;
     settings_export(&p);
     assert(!p.lowcut && p.bold == 1 && p.favorites.user[0] == (1u << 31));   /* bold: kept as saved */
