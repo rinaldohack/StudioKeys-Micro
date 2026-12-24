@@ -215,9 +215,27 @@ def map_preset(p):
         if src and dst and amt:
             cand.append((abs(amt), n, src, dst, amt))
     cand.sort(reverse=True)
-    mods = [(src, dst, amt) for _, _, src, dst, amt in cand[:4]]
+    kept = cand[:4]
+    mods = [(src, dst, amt) for _, _, src, dst, amt in kept]
     while len(mods) < 4:
         mods.append((0, 0, 0))
+    # LFO motion must not vanish with the trim: for LFO1 (src 2) and LFO2 (src 3), if their strongest
+    # row did not make the 4 slots, drive the LFO's own destination/amount instead (the engine applies
+    # lfo_dest/lfo_depth in a second path beside the matrix). Depth 0 = 0..127 of that LFO's amount.
+    lfo_dest = [0, 0]
+    lfo_depth = [0, 0]
+    for li, src_l in enumerate((2, 3)):
+        best = next((c for c in cand if c[2] == src_l), None)
+        if best is None:
+            continue
+        if any(k[2] == src_l and k[3] == best[3] for k in kept):
+            continue                                   # already carried by a matrix slot
+        depth_key = "L1_DEPTH" if li == 0 else "L2_DEPTH"
+        depth = r127(v[depth_key])
+        if depth <= 0:
+            continue
+        lfo_dest[li] = best[3]
+        lfo_depth[li] = depth
 
     # base cutoff: the reference's own filter cutoff, in its 0..127 curve, on flags bits 2..7 (* 2)
     cut_idx = cutoff_to_idx(v["CUTOFF"])
@@ -258,9 +276,9 @@ def map_preset(p):
         "lfo_rate": [l1r if l1r is not None else r127(v["L1_RATE"]), l2r if l2r is not None else r127(v["L2_RATE"])],
         "lfo_shape": [shape1, shape2],
         "lfo_mode": [l1m, l2m],
-        "lfo_depth": [0, 0],   # the reference's LFOs act only through the matrix; mapping them twice doubled the motion
+        "lfo_depth": lfo_depth,   # 0 unless this LFO's matrix row fell outside the 4 kept slots
         "lfo_smooth": [0, 0],
-        "lfo_dest": [0, 0],
+        "lfo_dest": lfo_dest,
         "mod_sd": [m[0] | (m[1] << 4) for m in mods],
         "mod_amt": [m[2] for m in mods],
     }
