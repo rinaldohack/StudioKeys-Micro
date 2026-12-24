@@ -923,7 +923,7 @@ static int test_menu_tabs(void)
     ui_prefs = 0;
     bad += check("MENU tabs: DISPLAY CONTROL AUDIO SYSTEM, 1..7 rows each in a run, fit the page; tab gaps constant (S, LARGE)",
                  ok && MTAB_COUNT == 4u && str_eq(MTAB_NAME[0], "DISPLAY") && mtab_rows(MTAB_DISPLAY) == 6u &&
-                 mtab_rows(MTAB_CONTROL) == 4u && mtab_rows(MTAB_AUDIO) == 6u && mtab_rows(MTAB_SYSTEM) == 7u);
+                 mtab_rows(MTAB_CONTROL) == 5u && mtab_rows(MTAB_AUDIO) == 6u && mtab_rows(MTAB_SYSTEM) == 7u);
 
     ui_power_on();
     hold(B_HOME);
@@ -5209,13 +5209,14 @@ static int test_button_hints(void)
          str_eq(h[B_SAVE].act, "SAVE") && str_eq(h[B_SAVE].hold, "PERFORM");
     bad += check("HINTS: on HOME KNOB BANK is MORE / SETTINGS, PATCH SAVE / PERFORM", ok);
     ok = str_eq(h[B_EDIT].act, PAGES[hint_edit_page()].title) && str_eq(h[B_EDIT].hold, "SET") &&
-         str_eq(h[B_PLAY].act, "PLAY") && !h[B_REC].act[0] &&
+         str_eq(h[B_PLAY].act, "PLAY") && str_eq(h[B_REC].act, "PAD MODE") &&
          str_eq(h[B_SEQ].act, "PERFORM") && str_eq(h[B_SEQ].hold, "USER");
-    bad += check("HINTS: PARA names the next EDIT page and holds SET; PLAY, REC inert, SEQ is PERFORM / USER", ok);
+    bad += check("HINTS: PARA names the next EDIT page and holds SET; PLAY, REC is PAD MODE, SEQ is PERFORM / USER", ok);
     ok = str_eq(h[B_LEFT].act, "PREV") && str_eq(h[B_RIGHT].act, "NEXT") &&
-         str_eq(h[B_RIGHT].hold, "LIVE") && str_eq(h[B_FADER].hold, "MCU") &&
+         str_eq(h[B_RIGHT].hold, "LIVE") && str_eq(h[B_FADER].act, "FADER MODE") &&
+         str_eq(h[B_FADER].hold, "MCU") &&
          str_eq(h[B_REPEAT].act, "REPEAT ON") && str_eq(h[B_BT].hold, "CTRL");
-    bad += check("HINTS: < > PATCH (PREV / NEXT), LIVE / MCU, NOTE REPEAT and BT's hold", ok);
+    bad += check("HINTS: < > PATCH (PREV / NEXT), LIVE / FADER MODE (MCU), NOTE REPEAT and BT's hold", ok);
 
     go_page(GR_FX);
     frame();
@@ -5337,6 +5338,108 @@ static int test_wt_persist(void)
     return bad;
 }
 
+static int test_pad_modes(void)
+{
+    int bad = 0, ok = 1;
+    uint32_t e, m, p;
+    track_t *t;
+    ui_power_on();
+    t = TSEL;
+    /* Right 4x2 symmetry + zero PAD_NONE holes on all 11 non-Organ engines across all 3 pad modes */
+    for (e = 0; e < NENGINES; e++) {
+        if (ENGINES[e] == &ENG_WHEEL || e == 1u || e == 10u)
+            continue;
+        t->eng_req = t->engine = (uint8_t)e;
+        for (m = 0; m < PADM_COUNT; m++) {
+            smk_pad_mode = (uint8_t)m;
+            ok &= pad_get(4)->act == PAD_FX_DIST && str_eq(pad_get(4)->abbr, "DST");
+            ok &= pad_get(5)->act == PAD_FX_CHOR && str_eq(pad_get(5)->abbr, "CHR");
+            ok &= pad_get(6)->act == PAD_FX_DLY  && str_eq(pad_get(6)->abbr, "DLY");
+            ok &= pad_get(7)->act == PAD_FX_REV  && str_eq(pad_get(7)->abbr, "REV");
+            ok &= pad_get(12)->act == PAD_MONO   && str_eq(pad_get(12)->abbr, "MON");
+            ok &= pad_get(13)->act == PAD_ARPON  && str_eq(pad_get(13)->abbr, "ARP");
+            ok &= pad_get(14)->act == PAD_HOLD   && str_eq(pad_get(14)->abbr, "HLD");
+            ok &= pad_get(15)->act == PAD_PANIC  && str_eq(pad_get(15)->abbr, "PNC");
+            for (p = 0; p < 16u; p++)
+                ok &= pad_get(p)->act != PAD_NONE;
+        }
+    }
+    bad += check("PADS: all 11 non-Organ engines share symmetric Right 4x2 across SNAP/PFX/ENG", ok);
+
+    /* Organ keeps PAD_WHEEL 100% intact across every pad mode */
+    t->eng_req = t->engine = ENGI_WHEEL;
+    ok = 1;
+    for (m = 0; m < PADM_COUNT; m++) {
+        smk_pad_mode = (uint8_t)m;
+        ok &= pad_get(0)->act == PAD_DBAR && pad_get(8)->act == PAD_DBAR &&
+              pad_get(4)->act == PAD_LESLIE && pad_get(15)->act == PAD_CLICK;
+    }
+    bad += check("PADS: Organ keeps PAD_WHEEL intact regardless of smk_pad_mode", ok);
+
+    /* PADM_SNAP: dim if empty, amber if populated, green if active, instant recall */
+    t->eng_req = t->engine = 0u; /* ANALOG */
+    smk_pad_mode = PADM_SNAP;
+    up_store(0, "LEAD1");
+    t->user = 0;
+    ok = pad_get(0)->act == PAD_SNAP && str_eq(pad_get(0)->abbr, "S1") &&
+         pad_colour(pad_get(0)) == PC_AMB && pad_colour(pad_get(1)) == PC_DIM &&
+         str_eq(pad_sub_label(0), "LEAD1") && str_eq(pad_sub_label(1), "EMPTY");
+    t->p[P_E4] = 17;
+    pad_do_idx = 0;
+    pad_do(pad_get(0));
+    ok &= t->user == 1u && pad_colour(pad_get(0)) == PC_GRN;
+    bad += check("PADS: SNAP S1..S8 colours (dim/amber/green) and instant recall", ok);
+
+    /* PADM_PFX: 8 momentary performance FX labels and actions */
+    smk_pad_mode = PADM_PFX;
+    ok = pad_get(0)->act == PAD_PFX && pad_get(0)->param == PF_R8 && str_eq(pad_get(0)->abbr, "1/8") &&
+         pad_get(1)->act == PAD_PFX && pad_get(1)->param == PF_R16 && str_eq(pad_get(1)->abbr, "1/16") &&
+         pad_get(2)->act == PAD_PFX && pad_get(2)->param == PF_REV && str_eq(pad_get(2)->abbr, "REV") &&
+         pad_get(3)->act == PAD_PFX && pad_get(3)->param == PF_TAPE && str_eq(pad_get(3)->abbr, "STOP") &&
+         pad_get(8)->act == PAD_PFX && pad_get(8)->param == PF_FRZ && str_eq(pad_get(8)->abbr, "FRZ") &&
+         pad_get(9)->act == PAD_PFX && pad_get(9)->param == PF_OUP && str_eq(pad_get(9)->abbr, "+OCT") &&
+         pad_get(10)->act == PAD_PFX && pad_get(10)->param == PF_ODN && str_eq(pad_get(10)->abbr, "-OCT") &&
+         pad_get(11)->act == PAD_SLCR_HOLD && str_eq(pad_get(11)->abbr, "SLCR");
+    bad += check("PADS: PADM_PFX exposes 8 momentary FX (1/8 1/16 REV STOP FRZ +OCT -OCT SLCR)", ok);
+
+    /* PADM_ENG: VOICE 8 direct vowels, ANALOG 8 waves, WTABLE filter/switches */
+    smk_pad_mode = PADM_ENG;
+    t->eng_req = t->engine = 5u; /* VOICE (FORMANT) */
+    pad_do_idx = 2; pad_do(pad_get(2));
+    ok = t->p[P_E0] == 64 && pad_active(pad_get(2)) && str_eq(pad_get(2)->abbr, "I");
+    t->eng_req = t->engine = 0u; /* ANALOG */
+    pad_do_idx = 11; pad_do(pad_get(11));
+    ok &= t->p[P_E0] == 8 && pad_active(pad_get(11)) && str_eq(pad_get(11)->abbr, "HYPE");
+    t->eng_req = t->engine = 13u; /* ENG_WT */
+    t->p[P_E1] = 1;
+    pad_do_idx = 8; pad_do(pad_get(8)); /* UNI toggle 1 <-> 4 */
+    ok &= t->p[P_E1] == 4 && pad_active(pad_get(8));
+    pad_do(pad_get(8));
+    ok &= t->p[P_E1] == 1 && !pad_active(pad_get(8));
+    bad += check("PADS: PADM_ENG discrete switches (VOICE vowels, ANALOG waves, WTABLE)", ok);
+
+    /* Right 4x2 performance toggles: MON / ARP / HLD */
+    t->p[P_VOICE] = V_POLY;
+    pad_do_idx = 12; pad_do(pad_get(12));
+    ok = t->p[P_VOICE] == V_MONO && pad_colour(pad_get(12)) == PC_GRN;
+    pad_do(pad_get(12));
+    ok &= t->p[P_VOICE] == V_POLY && pad_colour(pad_get(12)) == PC_RED;
+    t->p[P_AMODE] = 0;
+    pad_do_idx = 13; pad_do(pad_get(13));
+    ok &= t->p[P_AMODE] != 0 && pad_colour(pad_get(13)) == PC_GRN;
+    pad_do(pad_get(13));
+    ok &= t->p[P_AMODE] == 0 && pad_colour(pad_get(13)) == PC_RED;
+    t->p[P_AHOLD] = 0;
+    pad_do_idx = 14; pad_do(pad_get(14));
+    ok &= t->p[P_AHOLD] == 1 && pad_colour(pad_get(14)) == PC_GRN;
+    pad_do(pad_get(14));
+    ok &= t->p[P_AHOLD] == 0 && pad_colour(pad_get(14)) == PC_RED;
+    bad += check("PADS: Right 4x2 MON / ARP / HLD toggles flip real state and RGB colour", ok);
+
+    smk_pad_mode = PADM_SNAP;
+    return bad;
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -5390,6 +5493,7 @@ int main(void)
     bad += test_fm6_charts();
     bad += test_ctrl_mode();
     bad += test_button_hints();
+    bad += test_pad_modes();
 #if SKM_FM4
     bad += test_fm_charts();                        /* (DIGITAL's charts: built with SKM_FM4=1 only) */
 #else

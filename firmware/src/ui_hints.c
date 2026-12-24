@@ -123,7 +123,7 @@ static void ui_hints(ui_hint_t h[NB])
 
     /* transport */
     h[B_PLAY].act = song.playing ? "STOP" : "PLAY";
-    h[B_REC].act = "";
+    h[B_REC].act = "PAD MODE";
     h[B_REC].hold = "";
 
     /* the six extra keys */
@@ -135,7 +135,7 @@ static void ui_hints(ui_hint_t h[NB])
         h[B_RIGHT].act = "NEXT";
     }
     h[B_RIGHT].hold = smk_remote ? "SYNTH" : "LIVE";
-    h[B_FADER].act = "FADERS";
+    h[B_FADER].act = "FADER MODE";
     h[B_FADER].hold = smk_remote ? "SYNTH" : "MCU";
     h[B_CHRD].act = "CHORD+";
     h[B_REPEAT].act = TSEL->p[P_AMODE] != 6 ? "REPEAT ON" : "REPEAT OFF";
