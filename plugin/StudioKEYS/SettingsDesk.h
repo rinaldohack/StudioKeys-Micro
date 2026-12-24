@@ -836,8 +836,8 @@ private:
       if (sk_host_lang())
       {
         line(8, "ngapain anjir butuh Bluetooth di VST?", skmint::kTheme, 15.f);
-        line(34, "pairing di hardware sana!", skmint::kTheme, 15.f);
-        line(66, "companion ini nggak ada radionya.", skmint::kInk);
+        line(34, "pairing di keyboard fisiknya sono!", skmint::kTheme, 15.f);
+        line(66, "plugin ini nggak ada radionya.", skmint::kInk);
         line(84, "BLE-MIDI itu buat keyboard fisiknya:", skmint::kInk);
         line(102, "tombol BT di keyboard statusnya NO RADIO YET.", skmint::kInk);
       }
@@ -857,14 +857,14 @@ private:
        * firmware's TEST screen is the keyboard's (ui_input.c sk_test_mode), and a power cycle leaves it. */
       if (sk_host_lang())
       {
-        line(8, "seriusan dah, lu mau ngapain disini?", skmint::kTheme, 15.f);
+        line(8, "seriusan dah, lu mau ngapain di sini?", skmint::kTheme, 15.f);
         line(34, "ini tuh VST. VIRTUAL. STUDIO. TECHNOLOGY.", skmint::kTheme, 15.f);
-        line(66, "KAMU MAU NGETES APA DISINI?", skmint::kAccent, 16.f);
+        line(66, "MAU NGETES APA COBA DI SINI?", skmint::kAccent, 16.f);
         line(110, "mode testing cuma ada di keyboard fisik.", skmint::kInk, 13.f);
-        line(130, "MENU > SISTEM > MODE TEST, lalu restart", skmint::kInk, 13.f);
-        line(148, "keyboardnya buat keluar.", skmint::kInk, 13.f);
-        line(184, "yang bisa dites disini cuma plugin-nya:", skmint::kText, 12.f);
-        line(200, "knob, fader, pad, sama keyboard layar.", skmint::kText, 12.f);
+        line(130, "MENU > SISTEM > MODE TESTING, abis itu restart", skmint::kInk, 13.f);
+        line(148, "keyboard-nya buat keluar.", skmint::kInk, 13.f);
+        line(184, "yang bisa dites di sini cuma plugin-nya:", skmint::kText, 12.f);
+        line(200, "knob, fader, pad, sama tuts di layar.", skmint::kText, 12.f);
       }
       else
       {
@@ -892,11 +892,11 @@ private:
       {
         line(6, "mau ngapain? di sini nggak ada potensio.", skmint::kTheme, 15.f);
         line(30, "ini VST. angka doang, nggak ada yang muter.", skmint::kTheme, 15.f);
-        line(62, "YANG MAU LU KALIBRASI ITU WIPER SAMA", skmint::kAccent, 15.f);
+        line(62, "YANG MAU LU KALIBRASI ITU POTENSIO SAMA", skmint::kAccent, 15.f);
         line(80, "PEGAS WHEEL DI KEYBOARD FISIK.", skmint::kAccent, 15.f);
-        line(114, "di layar sini wheel-nya cuma 0..1023 yang", skmint::kInk, 13.f);
-        line(132, "lu drag. nggak ada yang bisa diukur.", skmint::kInk, 13.f);
-        line(164, "yang beneran: MENU > SISTEM >", skmint::kText, 13.f);
+        line(114, "di layar sini wheel-nya cuma angka 0..1023", skmint::kInk, 13.f);
+        line(132, "yang lu geser. nggak ada yang bisa diukur.", skmint::kInk, 13.f);
+        line(164, "yang bener: MENU > SISTEM >", skmint::kText, 13.f);
         line(182, row, skmint::kText, 13.f);
         line(200, "terus puter wheel-nya sampe mentok.", skmint::kText, 13.f);
         line(218, "pelan-pelan aja, jangan dipaksa.", skmint::kText, 13.f);
@@ -920,9 +920,9 @@ private:
     {
       if (sk_host_lang())
       {
-        line(20, "MODE UBOOT di device.", skmint::kTheme, 16.f);
-        line(52, "Hardware masuk mode UBOOT.", skmint::kInk);
-        line(80, "Jendela companion ini bakal nutup otomatis.", skmint::kInk, 12.f);
+        line(20, "Keyboard masuk mode UBOOT.", skmint::kTheme, 16.f);
+        line(52, "Hardware udah masuk UBOOT.", skmint::kInk);
+        line(80, "Jendela companion bakal nutup otomatis.", skmint::kInk, 12.f);
       }
       else
       {
@@ -935,10 +935,10 @@ private:
     if (sk_host_lang())
     {
       line(8, "ngapain anjir mau UBOOT di VST?", skmint::kTheme, 14.f);
-      line(32, "bikin di hardware sana!", skmint::kTheme, 14.f);
-      line(64, "buat developer: ini BUKAN emulator", skmint::kInk);
+      line(32, "lakuin di keyboard aslinya sono!", skmint::kTheme, 14.f);
+      line(64, "buat dev: ini BUKAN emulator", skmint::kInk);
       line(82, "1:1 JieLi AC791N. main-mainnya", skmint::kInk);
-      line(100, "di tempat lain aja.", skmint::kInk);
+      line(100, "di tempat lain aja ya.", skmint::kInk);
       return;
     }
     line(8, "why the fuck you wanted UBOOT on VST?", skmint::kTheme, 14.f);

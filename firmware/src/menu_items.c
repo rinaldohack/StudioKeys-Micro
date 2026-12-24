@@ -48,30 +48,33 @@ static const char *lang_str(const char *en)
     static const char *const MAP[][2] = {
         {"COLOR", "WARNA"}, {"LANG", "BAHASA"},
         {"DISPLAY", "LAYAR"}, {"CONTROL", "KONTROL"}, {"AUDIO", "SUARA"}, {"SYSTEM", "SISTEM"},
-        {"TEST MODE", "MODE TEST"}, {"RESTART TO EXIT", "RESTART BUAT EXIT"},
-        {"START TEST MODE?", "MULAI MODE TEST?"},
-        {"ABOUT", "TENTANG"}, {"CALIBRATION", "KALIBRASI"},
+        {"TEST MODE", "MODE TESTING"}, {"RESTART TO EXIT", "RESTART BUAT KELUAR"},
+        {"START TEST MODE?", "MULAI MODE TESTING?"},
+        {"ENTER UBOOT MODE?", "MASUK MODE UBOOT?"},
+        {"POWER CYCLE TO EXIT", "RESTART BUAT KELUAR"},
+        {"ABOUT", "TENTANG"}, {"ABOUT / CREDITS", "TENTANG / KREDIT"},
+        {"CALIBRATION", "KALIBRASI"},
         {"HARDWARE + KNOBS", "HARDWARE + KNOB"},
         {"CALIBRATE PITCH BEND", "KALIBRASI PITCH BEND"},
         {"CALIBRATE MOD WHEEL", "KALIBRASI MOD WHEEL"},
         {"CENTRE", "TENGAH"}, {"TOP", "ATAS"}, {"BOTTOM", "BAWAH"},
-        {"LET THE WHEEL GO", "LEPAS WHEELNYA"}, {"HANDS OFF", "JANGAN DIPEGANG"},
-        {"PUSH IT TO THE TOP", "DORONG SAMPAI ATAS"}, {"PULL IT TO THE BOTTOM", "TARIK SAMPAI BAWAH"},
+        {"LET THE WHEEL GO", "LEPAS WHEEL-NYA"}, {"HANDS OFF", "JANGAN DIPEGANG"},
+        {"PUSH IT TO THE TOP", "DORONG POL KE ATAS"}, {"PULL IT TO THE BOTTOM", "TARIK POL KE BAWAH"},
         {"DON'T FORCE IT", "JANGAN DIPAKSA"},
-        {"WHEEL ALL THE WAY DOWN", "WHEEL SAMPAI BAWAH"}, {"WHEEL ALL THE WAY UP", "WHEEL SAMPAI ATAS"},
+        {"WHEEL ALL THE WAY DOWN", "WHEEL POL KE BAWAH"}, {"WHEEL ALL THE WAY UP", "WHEEL POL KE ATAS"},
         {"> SET    < CANCEL", "> SET    < BATAL"},
-        {"NOT ENOUGH TRAVEL", "TRAVEL KURANG"},
-        {"PITCH BEND CALIBRATED", "PITCH BEND TERKALIBRASI"},
-        {"MOD WHEEL CALIBRATED", "MOD WHEEL TERKALIBRASI"},
-        {"CALIBRATION NOT SAVED", "KALIBRASI GAGAL DISIMPAN"},
-        {"CALIBRATION CANCELLED", "KALIBRASI DIBATALKAN"},
-        {"SAVED WHEN STOPPED", "DISIMPAN SAAT STOP"},
-        {"STYLE", "GAYA"}, {"LARGE", "BESAR"}, {"ANIM", "ANIMASI"}, {"LEDS", "LAMPU"},
-        {"HOLD", "TAHAN"}, {"KNOB ACCEL", "AKSEL KNOB"}, {"FX LATCH", "KUNCI FX"},
-        {"BPM SYNC", "SINKRON BPM"},
-        {"USB LEVEL", "LEVEL USB"}, {"USB SERIAL", "SERIAL USB"},
-        {"DEBUG PORT", "PORT DEBUG"}, {"AUDIO OUT ON REMOTE MODE", "AUDIO OUT PAS REMOTE"},
-        {"METRO", "METRONOM"}, {"COUNT-IN", "HITUNG MASUK"},
+        {"NOT ENOUGH TRAVEL", "GERAKNYA KURANG"},
+        {"PITCH BEND CALIBRATED", "PITCH BEND BERES"},
+        {"MOD WHEEL CALIBRATED", "MOD WHEEL BERES"},
+        {"CALIBRATION NOT SAVED", "GAGAL SIMPAN KALIBRASI"},
+        {"CALIBRATION CANCELLED", "KALIBRASI BATAL"},
+        {"SAVED WHEN STOPPED", "DISIMPAN PAS STOP"},
+        {"STYLE", "STYLE"}, {"LARGE", "BESAR"}, {"ANIM", "ANIMASI"}, {"LEDS", "LED"},
+        {"HOLD", "TAHAN"}, {"KNOB ACCEL", "KNOB ACCEL"}, {"FX LATCH", "FX LATCH"},
+        {"BPM SYNC", "BPM SYNC"}, {"FADER MODE", "FADER MODE"},
+        {"USB LEVEL", "USB LEVEL"}, {"USB SERIAL", "USB SERIAL"},
+        {"DEBUG PORT", "DEBUG PORT"}, {"AUDIO OUT ON REMOTE MODE", "AUDIO OUT PAS REMOTE"},
+        {"METRO", "METRO"}, {"COUNT-IN", "COUNT-IN"},
     };
     uint32_t i;
     if (!(ui_prefs & PREF_LANG) || !en)
@@ -317,7 +320,7 @@ static uint32_t menu_step(uint32_t row, int32_t s)
 static const char *menu_row_label(uint32_t row)
 {
     if (row == MI_UPDATE)
-        return (ui_prefs & PREF_LANG) ? "PERBAHARUI / UBOOT" : "UPGRADE / UBOOT";
+        return (ui_prefs & PREF_LANG) ? "UPDATE / UBOOT" : "UPGRADE / UBOOT";
     if (row == MI_RMAUD)
         return lang_str("AUDIO OUT ON REMOTE MODE");
     if (row == MI_SERIAL)
@@ -336,11 +339,11 @@ static void uboot_screen(void)
     draw_text_box(0, 94, 240, &AF_S, "WHILE SENDING FIRMWARE.", T_ACCENT, 1);
     draw_text_box(0, 112, 240, &AF_S, "The upgrader will restart", T_TEXT, 1);
     draw_text_box(0, 128, 240, &AF_S, "your keyboard by itself.", T_TEXT, 1);
-    draw_text_box(0, 148, 240, &AF_S, "Gak sengaja kesini?", T_TEXT, 1);
-    draw_text_box(0, 164, 240, &AF_S, "Keluar pakai tombol power (Restart)", T_TEXT, 1);
-    draw_text_box(0, 182, 240, &AF_S, "JANGAN EXIT KALAU LAGI", T_ACCENT, 1);
-    draw_text_box(0, 198, 240, &AF_S, "UPGRADE FIRMWARE!", T_ACCENT, 1);
-    draw_text_box(0, 216, 240, &AF_S, "Upgrader nanti restart keyboardnya sendiri.", T_TEXT, 1);
+    draw_text_box(0, 148, 240, &AF_S, "Gak sengaja ke sini?", T_TEXT, 1);
+    draw_text_box(0, 164, 240, &AF_S, "Restart pake tombol power buat keluar.", T_TEXT, 1);
+    draw_text_box(0, 182, 240, &AF_S, "JANGAN MATIIN POWER PAS", T_ACCENT, 1);
+    draw_text_box(0, 198, 240, &AF_S, "LAGI UPDATE FIRMWARE!", T_ACCENT, 1);
+    draw_text_box(0, 216, 240, &AF_S, "Nanti upgrader restart keyboard sendiri.", T_TEXT, 1);
 }
 /* MENU > SYSTEM > UPDATE (OCT+): the same UBOOT entry as OCT- + OCT+ held in main.c. Does not return.
  * Host tests include this file without the device HAL, so the body stays empty there.
@@ -419,12 +422,12 @@ static void sk_uboot_roast_draw(void)
         draw_text_box(0, 4, 240, &AF_M, id ? "UBOOT DITOLAK" : "UBOOT REJECTED", T_ACCENT, 1);
         if (id) {
             draw_text_box(0, 28, 240, &AF_S, "lu ngapain anjir mau UBOOT", T_THEME, 1);
-            draw_text_box(0, 44, 240, &AF_S, "disini? disana tuh di", T_THEME, 1);
-            draw_text_box(0, 60, 240, &AF_S, "keyboard beneran nya!", T_THEME, 1);
-            draw_text_box(0, 88, 240, &AF_S, "untuk developer, ini BUKAN", T_TEXT, 1);
+            draw_text_box(0, 44, 240, &AF_S, "di sini? sono tuh di", T_THEME, 1);
+            draw_text_box(0, 60, 240, &AF_S, "keyboard aslinya!", T_THEME, 1);
+            draw_text_box(0, 88, 240, &AF_S, "buat dev: ini BUKAN", T_TEXT, 1);
             draw_text_box(0, 104, 240, &AF_S, "emulator JieLi AC791N", T_TEXT, 1);
-            draw_text_box(0, 120, 240, &AF_S, "beneran, jadi jangan", T_TEXT, 1);
-            draw_text_box(0, 136, 240, &AF_S, "ngerusuh disini yah.", T_TEXT, 1);
+            draw_text_box(0, 120, 240, &AF_S, "1:1, jadi jangan", T_TEXT, 1);
+            draw_text_box(0, 136, 240, &AF_S, "ngerusuh di sini ya.", T_TEXT, 1);
         } else {
             draw_text_box(0, 28, 240, &AF_S, "why the fuck you wanted", T_THEME, 1);
             draw_text_box(0, 44, 240, &AF_S, "UBOOT on VST? go do that", T_THEME, 1);
