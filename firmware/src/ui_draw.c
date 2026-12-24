@@ -863,6 +863,97 @@ static void draw_pad_guide(void)
     smk_pads_guide((int32_t)graph_y() + (int32_t)graph_h() - (int32_t)SMK_PGUIDE, SMK_PGUIDE);
 }
 
+/* HOME HUD (normal height, non-CTRL): compact 4-fader strip (y 76..101), scaled oscilloscope
+ * (y 102..159), and pad/fader mode bar (y 160..173) right above the 24 px 16-pad RGB legend (y 174..197). */
+#define HUD_FADER_H 26u
+#define HUD_SCOPE_H 58u
+#define HUD_MODE_H  14u
+static uint32_t ui_hud_sig;
+static void draw_home_hud(int graph_repainted)
+{
+    static const char *const FMODE_NM[FADER_MODE_COUNT] = {"FDR: PICKUP", "FDR: RAMP", "FDR: JUMP"};
+    static const char *const PMODE_NM[PADM_COUNT] = {"PADS: SNAP", "PADS: PFX", "PADS: ENG"};
+    fader_hud_t fh[4];
+    uint32_t i, sig, gy = graph_y();
+    uint32_t is_wheel = ENGINES[TSEL->eng_req % NENGINES] == &ENG_WHEEL;
+    const char *pl = is_wheel ? "ORGAN PADS" : PMODE_NM[smk_pad_mode % PADM_COUNT];
+    const char *fl = FMODE_NM[settings_fader_mode % FADER_MODE_COUNT];
+    smk_fader_hud(fh);
+    sig = 0x51F7u ^ (ux.gen * 131u) ^ (smk_pad_mode * 17u) ^ (settings_fader_mode * 37u) ^ (is_wheel * 97u);
+    for (i = 0; i < 4u; i++) {
+        sig = sig * 16777619u ^ (uint32_t)fh[i].val ^ ((uint32_t)fh[i].target << 8) ^ ((uint32_t)fh[i].latched << 16);
+        if (fh[i].lbl)
+            sig = str_hash(sig, fh[i].lbl);
+    }
+    if (!ui.force && !graph_repainted && sig == ui_hud_sig)
+        return;
+    ui_hud_sig = sig;
+
+    /* 1) 4-Fader HUD strip: CUT | RES | SPC | MST */
+    cv_begin(240u, HUD_FADER_H, T_BG);
+    cv_rrect(3, 0, 234, (int32_t)HUD_FADER_H, 5, T_SURF, T_BG);
+    cv_rect(3, 6, 234, (int32_t)HUD_FADER_H - 6, T_SURF);
+    cv_bg = T_SURF;
+    for (i = 0; i < 4u; i++) {
+        char vb[8];
+        const int32_t x = 8 + (int32_t)i * 57;
+        const int32_t fw = 53;
+        const int32_t bar_y = 16, bar_h = 4;
+        const int32_t fill = (int32_t)fh[i].val * fw / 127;
+        const uint16_t lc = fh[i].latched ? T_MID : T_ACCENT;
+        const uint16_t fc = fh[i].latched ? T_THEME : T_MID;
+        const char *lbl = fh[i].lbl ? fh[i].lbl : "";
+        fmt_int(vb, (int32_t)fh[i].val);
+        cv_text_on(x, 2, &AF_XS, lbl, lc, T_SURF);
+        cv_text_r(x + fw, 2, &AF_XS, vb, T_TEXT, T_SURF);
+        cv_rrect(x, bar_y, fw, bar_h, 1, T_BG, T_SURF);
+        if (fill > 0)
+            cv_rrect(x, bar_y, fill < 2 ? 2 : fill, bar_h, 1, fc, T_BG);
+        if (!fh[i].latched) {
+            int32_t tx = x + (int32_t)fh[i].target * (fw - 2) / 127;
+            cv_rect(tx, bar_y - 2, 2, bar_h + 4, T_ACCENT);
+        }
+    }
+    cv_rect(8, (int32_t)HUD_FADER_H - 1, 224, 1, T_RAISE);
+    cv_blit(0, gy);
+
+    /* 2) Cleanly scaled oscilloscope between the fader strip and mode bar (only when graph updated) */
+    if (graph_repainted) {
+        static int16_t snap[SCOPE_N];
+        uint32_t w = scope_w, trig = 0;
+        int32_t cy = (int32_t)HUD_SCOPE_H / 2, py = cy, x, peak = 1500, a = 22;
+        cv_begin(240u, HUD_SCOPE_H, T_BG);
+        cv_rect(3, 0, 234, (int32_t)HUD_SCOPE_H, T_SURF);
+        for (i = 0; i < SCOPE_N; i++) {
+            snap[i] = scope_buf[(w + i) & (SCOPE_N - 1u)];
+            if (snap[i] > peak) peak = snap[i];
+            else if (-snap[i] > peak) peak = -snap[i];
+        }
+        for (i = 1; i < SCOPE_N - 240u; i++)
+            if (snap[i - 1] < 0 && snap[i] >= 0) {
+                trig = i;
+                break;
+            }
+        cv_rect(PANEL_X0, cy, PANEL_W, 1, T_RAISE);
+        for (x = 0; x < PANEL_W; x++) {
+            int32_t y = cy - snap[trig + (uint32_t)x] * a / peak;
+            if (x)
+                cv_line_t(PANEL_X0 - 1 + x, py, PANEL_X0 + x, y, ACC, 2);
+            py = y;
+        }
+        cv_blit(0, gy + HUD_FADER_H);
+    }
+
+    /* 3) Pad & fader mode bar directly above the 16-pad RGB legend */
+    cv_begin(240u, HUD_MODE_H, T_BG);
+    cv_rect(3, 0, 234, (int32_t)HUD_MODE_H, T_SURF);
+    cv_rect(8, 0, 224, 1, T_RAISE);
+    cv_bg = T_SURF;
+    cv_text_on(8, CAP_IN(XS, (int32_t)HUD_MODE_H), &AF_XS, pl, T_THEME, T_SURF);
+    cv_text_r(232, CAP_IN(XS, (int32_t)HUD_MODE_H), &AF_XS, fl, T_MID, T_SURF);
+    cv_blit(0, gy + HUD_FADER_H + HUD_SCOPE_H);
+}
+
 static void draw_columns(void)
 {
     uint32_t c;
@@ -1265,7 +1356,13 @@ static void ui_draw(void)
     skm_dbg.stage = 4;
     draw_columns();
     skm_dbg.stage = 5;
-    draw_graph();
+    {
+        uint32_t prev_gsig = ui.graph_sig;
+        int forced = ui.force;
+        draw_graph();
+        if (ui.home && !smk_ctrl_on() && large_kind() != LK_TALL)
+            draw_home_hud(forced || ui.graph_sig != prev_gsig);
+    }
     if (ui.msg_t && !--ui.msg_t && ui.msg2[0]) {     /* the second message (ui_notices) */
         str_cpy(ui.msg, ui.msg2, sizeof ui.msg);
         ui.msg2[0] = 0;

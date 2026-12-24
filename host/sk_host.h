@@ -120,6 +120,14 @@ int sk_host_device_present(void);
 /* SMK extras: side keys (Live/HUI holds) and fader ADCs 0..1023. */
 void sk_host_smk_extra(uint32_t down_mask);
 void sk_host_smk_fader(uint32_t idx0_7, int16_t adc0_1023);
+/* 4-fader takeover mode (0 PICKUP, 1 RAMP, 2 JUMP), pad performance mode (0 SNAP, 1 PFX, 2 ENG),
+ * and live HUD snapshot for visual faders 0..3 (CUT, RES, FX, MST). */
+uint32_t sk_host_fader_mode_get(void);
+void sk_host_fader_mode_set(uint32_t mode);
+uint32_t sk_host_pad_mode_get(void);
+void sk_host_pad_mode_set(uint32_t mode);
+int sk_host_fader_hud_get(uint32_t idx0_3, char *lbl, uint32_t lbl_sz,
+                          uint8_t *val, uint8_t *target, uint8_t *latched);
 
 /* Selected-track parameters (match firmware core.h ids). */
 void sk_host_set_param(uint32_t id, int32_t v);

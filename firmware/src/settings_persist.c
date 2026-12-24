@@ -11,6 +11,7 @@
  * favorites.factory[15][24..25]: the key split (P13): [24] = split note, 0 = off; [25] = low | high << 4.
  * favorites.factory[15][17..18] / [19..20]: FLAPPY's / TETRIS' best score, little endian (game.c); 0 = never played.
  * favorites.factory[15][23]: saved remote mode smk_remote (0 synth, 1 Live, 2 MCU; moved off [19] which collided with TETRIS).
+ * favorites.factory[15][22]: saved fader takeover mode settings_fader_mode (0 PICKUP, 1 RAMP, 2 JUMP).
  * favorites.factory[15][29..31]: STYLE, MENU's flags, the layers seen (bytes no engine uses; 0 in older settings).
  * MENU's flags (ui.c PREF_*) are append-only bits whose 0 is the default: BPM SYNC (16) is clear in every older setting
  * = unlocked, LARGE (32) = OFF, read as saved (nothing to migrate, so importing twice changes nothing). */
@@ -23,6 +24,10 @@ typedef struct {
 #define PERSIST_MAGIC 0x50455235u
 #define PERSIST_MAGIC4 0x50455234u                /* the 32-bit user presets' favorites */
 #define PERSIST_SIZE4 (sizeof(persist_t) - (UP_FAV_WORDS - 1u) * 4u)
+#ifndef SKM_FADER_CONTRACT
+/* Standalone tests (e.g. tests/settings_test.c) include settings_persist.c without core.h. */
+static uint8_t settings_fader_mode;
+#endif
 
 /* Normalize in place; 1 = current, 2 = migrated, 0 = invalid. */
 static int settings_import(persist_t *p, int n)
@@ -85,6 +90,8 @@ static int settings_import(persist_t *p, int n)
     settings_metro = (uint8_t)((p->favorites.factory[15][26] & 7u) % 5u);
     settings_countin = (uint8_t)((p->favorites.factory[15][26] >> 4) & 1u);
     metro_set(settings_metro, settings_countin);
+    /* Fader takeover mode: 0 = PICKUP (default in older records), 1 = RAMP, 2 = JUMP. */
+    settings_fader_mode = (uint8_t)(p->favorites.factory[15][22] % 3u);
     return current ? 1 : 2;
 }
 
@@ -105,4 +112,5 @@ static void settings_export(persist_t *p)
     /* P14: the metronome's level and the count-in switch, from the live settings */
     p->favorites.factory[15][26] = favorites.factory[15][26] =
         (uint8_t)((settings_metro % 5u) | (settings_countin << 4));
+    p->favorites.factory[15][22] = favorites.factory[15][22] = (uint8_t)(settings_fader_mode % 3u);
 }

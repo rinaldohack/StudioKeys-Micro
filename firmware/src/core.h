@@ -513,3 +513,30 @@ typedef struct {
     uint32_t prev_stage;        /* breadcrumbs as the last boot left them */
     uint32_t prev_page, prev_home, prev_rst;
 } skm_diag_t;
+
+/* ------------------------------------ 4-fader & pad mode contract --- */
+#define SKM_FADER_CONTRACT 1
+enum { FADER_MODE_PICKUP = 0, FADER_MODE_RAMP = 1, FADER_MODE_JUMP = 2, FADER_MODE_COUNT = 3 };
+static uint8_t settings_fader_mode;   /* persisted in favorites.factory[15][22], default 0 = PICKUP */
+
+enum { PADM_SNAP = 0, PADM_PFX = 1, PADM_ENG = 2, PADM_COUNT = 3 };
+static uint8_t smk_pad_mode;          /* 0 = Snapshots, 1 = Punch-In FX, 2 = Engine Tactile */
+
+/* Live HUD snapshot for the 4 physical faders (F1 CUTOFF, F2 RESO, F3 FX SPACE, F4 MASTER).
+ * Values are 0..127; latched = 1 when caught/active, 0 when waiting or ramping to target. */
+typedef struct { const char *lbl; uint8_t val, target, latched; } fader_hud_t;
+static uint8_t perf_cut = 127u;       /* shared post-engine SVF cutoff (0..127; 127 = open/bypassed) */
+static uint8_t perf_res = 0u;         /* shared post-engine SVF resonance (0..127; 0 = bypassed) */
+static uint8_t smk_fader_latched[4];  /* 1 = caught/tracking, 0 = waiting/ramping to target */
+static int16_t smk_fader_raw[4] = {-1, -1, -1, -1};  /* last raw ADC seen (0..1023, -1 = unseen) */
+static uint8_t smk_fader_val[4];      /* last live 0..127 value */
+static uint8_t smk_fader_tgt[4];      /* target 0..127 value while unlatched */
+static void smk_fader_hud(fader_hud_t out[4]);
+static void smk_faders_on_patch_change(void)
+{
+    /* F1..F3 reset catch state and shared SVF on patch switch; F4 MASTER is global and never resets. */
+    perf_cut = 127u;
+    perf_res = 0u;
+    smk_fader_latched[0] = smk_fader_latched[1] = smk_fader_latched[2] = 0u;
+    smk_fader_raw[0] = smk_fader_raw[1] = smk_fader_raw[2] = -1;
+}
