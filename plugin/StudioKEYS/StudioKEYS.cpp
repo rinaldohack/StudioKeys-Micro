@@ -252,6 +252,28 @@ void StudioKEYS::LayoutUI(IGraphics* pGraphics)
 
   /* Quick action buttons on desk top right: Init / Load / Save / Store */
   const IRECT actR = deskHdr.GetFromRight(310.f).GetPadded(-2.f);
+  /* Live CFW mode pills beside the action buttons (mirrors HOME's mode bar) */
+  auto markHudDirty = [this]() {
+    IGraphics* g = GetUI();
+    if (!g)
+      return;
+    for (int i = 0; i < 16; ++i)
+      if (auto* p = dynamic_cast<SkPadControl*>(g->GetControlWithTag(kCtrlTagPad0 + i)))
+        if (p->RefreshFromHost())
+          p->SetDirty(false);
+    for (int i = 0; i < 4; ++i)
+      if (auto* f = dynamic_cast<SkFaderControl*>(g->GetControlWithTag(kCtrlTagFader0 + i)))
+        if (f->RefreshFromHost())
+          f->SetDirty(false);
+    if (auto* s = g->GetControlWithTag(kCtrlTagScreen))
+      s->SetDirty(false);
+  };
+  const IRECT fdrPillR(actR.L - 8.f - 116.f, actR.T + 1.f, actR.L - 8.f, actR.B - 1.f);
+  const IRECT padPillR(fdrPillR.L - 6.f - 112.f, actR.T + 1.f, fdrPillR.L - 6.f, actR.B - 1.f);
+  pGraphics->AttachControl(new SkModePillControl(padPillR, SkModePillControl::Kind::PadMode, markHudDirty),
+                           kCtrlTagPadModePill);
+  pGraphics->AttachControl(new SkModePillControl(fdrPillR, SkModePillControl::Kind::FaderMode, markHudDirty),
+                           kCtrlTagFaderModePill);
   pGraphics->AttachControl(new IVButtonControl(actR.GetGridCell(0, 1, 4).GetPadded(-2.f),
     [this](IControl*) {
       for (int i = 0; i < 8; ++i)
@@ -2605,6 +2627,14 @@ void StudioKEYS::RefreshPanelScribbles()
       }
     }
   }
+  if (auto* c = g->GetControlWithTag(kCtrlTagPadModePill))
+    if (auto* mp = dynamic_cast<SkModePillControl*>(c))
+      if (mp->RefreshFromHost())
+        c->SetDirty(false);
+  if (auto* c = g->GetControlWithTag(kCtrlTagFaderModePill))
+    if (auto* mf = dynamic_cast<SkModePillControl*>(c))
+      if (mf->RefreshFromHost())
+        c->SetDirty(false);
   /* The top-bar MASTER cap follows the same ADC the firmware reads, so a change from anywhere
    * (the SETTINGS card, a linked panel) moves it instead of leaving the mouse's last position. */
   if (auto* c = g->GetControlWithTag(kCtrlTagMasterFader))

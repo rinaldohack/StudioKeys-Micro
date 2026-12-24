@@ -111,6 +111,8 @@ enum EControlTags
   kCtrlTagPad15 = kCtrlTagPad0 + 15,
   kCtrlTagSettingsPanel, /* the SETTINGS cards: their UBOOT notice closes on a timer (OnGUIIdle) */
   kCtrlTagLogo,
+  kCtrlTagPadModePill,
+  kCtrlTagFaderModePill,
   kCtrlTagDeskKnob0,
   kNumCtrlTags = kCtrlTagDeskKnob0 + 200
 };
